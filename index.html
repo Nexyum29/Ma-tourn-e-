@@ -261,7 +261,9 @@ function googleLayer(){
 }
 if(gmode){
  let started=false;const go=()=>{if(started)return;started=true;window.L=googleLayer();boot()};
- window.gmReady=go;window.gm_authFailure=()=>alert("Google refuse la clé : vérifie les API activées, la facturation et les restrictions.");
+ window.gmReady=go;
+ let gErr="";for(const k of ["error","warn"]){const old=console[k].bind(console);console[k]=(...x)=>{const m=x.join(" ").match(/[A-Za-z]+MapError/);if(m)gErr=m[0];old(...x)}}
+ window.gm_authFailure=()=>setTimeout(()=>alert("Google refuse la clé. Code : "+(gErr||"inconnu")),500);
  const s=document.createElement("script");s.src="https://maps.googleapis.com/maps/api/js?libraries=places&loading=async&language=fr&region=FR&callback=gmReady&key="+encodeURIComponent(gKey);s.onerror=go;document.head.append(s);
 }else boot();
 </script>
