@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08111f">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Ma Tournée</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#08111f;--panel:#111c2e;--muted:#a9bad4;--blue:#1677ff;--green:#08a65a;--line:#28364c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:14px 16px;display:flex;align-items:center;justify-content:space-between;background:#07101d}
+.brand{font-size:25px;font-weight:850;font-style:italic}.brand span{color:#3990ff}
+header small{color:#b8c7dc}
+main{max-width:760px;margin:auto;padding-bottom:24px}
+#map{height:42vh;min-height:280px;width:100%;background:#18263a}
+.panel{background:var(--panel);margin:10px;border:1px solid var(--line);border-radius:18px;padding:14px}
+.row{display:flex;gap:8px;align-items:center}.row>*{min-width:0}
+input,select{width:100%;padding:13px;border-radius:12px;border:1px solid #3b4c66;background:#0b1525;color:white;font-size:16px}
+button{border:0;border-radius:13px;padding:13px 15px;font-weight:750;font-size:15px;color:white;background:var(--blue);cursor:pointer}
+button.secondary{background:#26354d}button.green{background:var(--green)}button.red{background:#9e3441}
+button:disabled{opacity:.5}
+label{display:block;color:var(--muted);font-size:13px;margin:10px 0 5px}
+h2{font-size:18px;margin:0 0 10px}.muted{color:var(--muted);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px}
+.stat{background:#111c2e;border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.stat b{display:block;font-size:22px}.stat span{font-size:12px;color:var(--muted)}
+.stop{border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center}
+.num{background:#1769d8;border:2px solid #fff;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-weight:800}
+.stop strong{display:block;font-size:15px}.stop small{color:var(--muted)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}.actions button{padding:8px 10px;font-size:12px}
+.notice{padding:10px 12px;color:#ffdf91;background:#3a2b12;border-radius:12px;font-size:12px;margin:10px}
+#message{font-size:13px;color:#b9d5ff;min-height:18px;margin-top:8px}
+@media(min-width:650px){#map{height:460px}.panel{margin:14px}.stats{margin:14px}}
+.late{color:#ff8a8a!important;font-weight:700}input[type=checkbox]{width:auto}
+.sugg button{display:block;width:100%;text-align:left;background:#26354d;margin-top:4px;font-weight:600}.sugg small{color:var(--muted);margin-left:6px}
+</style>
+</head>
+<body>
+<header><div class="brand">🚚 Ma <span>Tournée</span></div><small>VERSION TEST</small></header>
+<main>
+<div id="map"></div>
+<div class="stats">
+ <div class="stat"><b id="stopsCount">0</b><span>Arrêts actifs</span></div>
+ <div class="stat"><b id="parcelsCount">0</b><span>Colis restants</span></div>
+ <div class="stat"><b id="doneCount">0</b><span>Livrés</span></div>
+</div>
+<section class="panel">
+ <h2>📍 Départ de tournée</h2>
+ <div class="row"><button id="gpsBtn" class="secondary">Ma position GPS</button><button id="startBtn" class="secondary">Départ manuel</button></div>
+ <div id="startManual" style="display:none;margin-top:8px"><input id="startAddress" placeholder="Adresse de départ" autocomplete="off"><div class="sugg" id="startSugg"></div><button id="saveStart" style="margin-top:8px;width:100%">Définir le départ</button></div>
+ <div class="muted" id="startLabel" style="margin-top:8px">Départ non défini</div>
+</section>
+<section class="panel">
+ <h2>➕ Ajouter un arrêt</h2>
+ <label for="address">Adresse ou nom d'entreprise</label><input id="address" placeholder="Ex. 12 rue de la Gare, Carhaix-Plouguer" autocomplete="off"><div class="sugg" id="addressSugg"></div>
+ <div class="row">
+  <div style="flex:1"><label for="parcels">Nombre de colis</label><input id="parcels" type="number" min="1" value="1"></div>
+  <div style="flex:1"><label for="constraint">Contrainte</label><select id="constraint"><option value="">Aucune</option><option>Entreprise : horaires à respecter</option><option>Fermeture entre midi et deux</option><option>Horaire personnalisé</option></select></div>
+ </div>
+ <div class="row"><div style="flex:1"><label for="from">Pas avant</label><input id="from" type="time"></div><div style="flex:1"><label for="to">Au plus tard</label><input id="to" type="time"></div></div>
+ <button id="addBtn" style="width:100%;margin-top:12px">Ajouter l'adresse</button>
+ <div id="message"></div>
+</section>
+<section class="panel">
+ <div class="row" style="justify-content:space-between"><h2>🧭 Mes arrêts</h2><button class="secondary" id="routeBtn">Tracer le parcours</button></div>
+ <div class="row"><div style="flex:1"><label for="dep">Départ à (vide = maintenant)</label><input id="dep" type="time"></div><div style="flex:1"><label for="svc">Minutes par arrêt</label><input id="svc" type="number" min="0" value="5"></div></div>
+ <label><input type="checkbox" id="ret"> Revenir au point de départ</label>
+ <button id="optBtn" class="green" style="width:100%">Optimiser la tournée</button>
+ <div id="routeInfo" class="muted" style="margin-top:8px"></div>
+ <div id="stopsList" style="margin-top:8px"></div>
+ <div id="absentList"></div>
+ <button id="clearBtn" class="red" style="width:100%;margin-top:10px">Effacer la tournée</button>
+</section>
+<section class="panel"><h2>Google Maps</h2><div class="muted" id="gState"></div><input id="gKey" type="password" placeholder="Coller la clé API Google" autocomplete="off"><div class="row" style="margin-top:8px"><button id="gSave">Activer</button><button id="gDel" class="secondary">Retirer la clé</button></div></section>
+<div class="notice">Prototype de test : le géocodage et le tracé utilisent des services publics OpenStreetMap / OSRM. Ils sont soumis à leurs limites d'utilisation. Ne saisis pas de données personnelles de clients réels dans cette version.</div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const stored=localStorage.getItem("mt_gkey"),gKey=stored==="off"?"":stored||"AIzaSyBgxt_RCLzhF4z2BnpFnmfWhQGsjbC3pY0",gmode=!!gKey;
+function boot(){
+var map; let startG=0, start=null, startName="Départ non défini", stops=[], absents=[], etas=[], done=0, routeLayer=null, markers=[];
+try{stops=JSON.parse(localStorage.getItem("mt_stops")||"[]");absents=JSON.parse(localStorage.getItem("mt_absents")||"[]");done=+(localStorage.getItem("mt_done")||0);let s=JSON.parse(localStorage.getItem("mt_start")||"null");if(s){start=s.point;startName=s.name;startG=s.g||0}}catch(e){}
+map=L.map('map').setView([48.275,-3.57],11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+function persist(){localStorage.setItem("mt_stops",JSON.stringify(stops));localStorage.setItem("mt_done",done);localStorage.setItem("mt_absents",JSON.stringify(absents));localStorage.setItem("mt_start",JSON.stringify(start?{point:start,name:startName,g:startG}:null))}
+function say(t){$("message").textContent=t}
+function pin(point,label,color="#1677ff"){return L.circleMarker([point.lat,point.lon],{radius:10,color:"#fff",weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindPopup(label)}
+const mins=v=>v?+v.slice(0,2)*60+ +v.slice(3):null;
+const hm=m=>{m=Math.round(m);return String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
+function stale(){etas=[];if(routeLayer){map.removeLayer(routeLayer);routeLayer=null}$("routeInfo").textContent=""}
+function remove(i){const s=stops.splice(i,1)[0];stale();persist();redraw();return s}
+function redraw(){
+ markers.forEach(m=>map.removeLayer(m));markers=[];
+ if(start)markers.push(pin(start,"Départ : "+startName,"#08a65a"));
+ stops.forEach((s,i)=>markers.push(pin(s.point,(i+1)+". "+s.address+" ("+s.parcels+" colis)")));
+ $("stopsCount").textContent=stops.length;$("parcelsCount").textContent=stops.concat(absents).reduce((a,s)=>a+s.parcels,0);$("doneCount").textContent=done;
+ $("startLabel").textContent=startName;
+ $("stopsList").innerHTML=stops.length?"":"<p class='muted'>Aucun arrêt pour le moment.</p>";
+ stops.forEach((s,i)=>{
+  const div=document.createElement("div");div.className="stop";
+  const n=document.createElement("div");n.className="num";n.textContent=i+1;
+  const info=document.createElement("div");const strong=document.createElement("strong");strong.textContent=s.address;const small=document.createElement("small");small.textContent=s.parcels+" colis"+(s.constraint?" · "+s.constraint:"")+(s.from?" · dès "+s.from:"")+(s.to?" · avant "+s.to:"");info.append(strong,small);
+  if(etas[i]!=null){const e=document.createElement("small"),late=s.to&&etas[i]>mins(s.to);e.style.display="block";if(late)e.className="late";e.textContent="Arrivée vers "+hm(etas[i])+(late?" : en retard":"");info.append(e)}
+  const acts=document.createElement("div");acts.className="actions";
+  const delivered=document.createElement("button");delivered.className="green";delivered.textContent="Livré";delivered.onclick=()=>{done+=s.parcels;remove(i)};
+  const absent=document.createElement("button");absent.className="secondary";absent.textContent="Absent";absent.onclick=()=>{absents.push(remove(i));persist();redraw();say("Absent : les colis restent à traiter.")};
+  const del=document.createElement("button");del.className="red";del.textContent="✕";del.onclick=()=>remove(i);
+  const nav=document.createElement("button");nav.textContent="Y aller";nav.onclick=()=>window.open("https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination="+s.point.lat+","+s.point.lon,"_blank","noopener");
+  acts.append(nav,delivered,absent,del);div.append(n,info,acts);$("stopsList").append(div);
+ });
+ $("absentList").innerHTML=absents.length?"<h2 style='margin-top:14px'>Absents à repasser</h2>":"";
+ absents.forEach((s,i)=>{const d=document.createElement("div");d.className="row stop";d.style.display="flex";const t=document.createElement("span");t.style.flex=1;t.textContent=s.address+" ("+s.parcels+" colis)";const b=document.createElement("button");b.className="secondary";b.textContent="Remettre";b.onclick=()=>{absents.splice(i,1);stops.push(s);stale();persist();redraw()};d.append(t,b);$("absentList").append(d)});
+}
+let last=null,token=null;const picked={};
+try{last=JSON.parse(localStorage.getItem("mt_last")||"null")}catch(e){}
+function near(){return last||(stops.length?stops[stops.length-1].point:start)||{lat:map.getCenter().lat,lon:map.getCenter().lng}}
+function km(a,b){const k=Math.PI/180;return 6371*Math.hypot((b.lon-a.lon)*k*Math.cos((a.lat+b.lat)*k/2),(b.lat-a.lat)*k)}
+async function json(url){const r=await fetch(url);if(!r.ok)throw Error();return r.json()}
+const depts={};
+async function dept(c){
+ const k=c.lat.toFixed(1)+c.lon.toFixed(1);
+ if(!depts[k]){const d=await json("https://data.geopf.fr/geocodage/reverse?limit=1&lat="+c.lat+"&lon="+c.lon);depts[k]=(d.features[0]?.properties.citycode||"").slice(0,2)}
+ return depts[k];
+}
+async function addresses(q,c){
+ const d=await json("https://data.geopf.fr/geocodage/search?autocomplete=1&limit=15&q="+encodeURIComponent(q)+"&lat="+c.lat+"&lon="+c.lon);
+ return d.features.map(f=>{const point={lon:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]};return {label:f.properties.label,point,d:km(c,point),score:f.properties.score}})
+  .sort((a,b)=>(b.score-b.d/500)-(a.score-a.d/500)).slice(0,4);
+}
+async function companies(q,c){
+ const url="https://recherche-entreprises.api.gouv.fr/search?etat_administratif=A&per_page=10&limite_matching_etablissements=10&q="+encodeURIComponent(q);
+ const dp=await dept(c).catch(()=>"");
+ const res=await Promise.allSettled([dp?json(url+"&departement="+dp):null,json(url)]);
+ const found=new Map();
+ for(const x of res)for(const u of x.value?.results||[])for(const e of u.matching_etablissements||[]){
+  if(!e.latitude||!e.longitude||e.etat_administratif==="F")continue;
+  const point={lat:+e.latitude,lon:+e.longitude},name=e.liste_enseignes?.[0]||u.nom_complet;
+  found.set(e.siret,{label:name+", "+e.adresse,point,d:km(c,point)});
+ }
+ return [...found.values()].sort((a,b)=>a.d-b.d).slice(0,4);
+}
+function suggest(id){
+ const input=$(id),box=$(id+"Sugg");let timer,n=0;
+ input.addEventListener("input",()=>{
+  clearTimeout(timer);const mine=++n,q=input.value.trim();delete picked[id];box.textContent="";
+  if(q.length<3)return;
+  timer=setTimeout(async()=>{
+   const c=near(),lists=[[],[]];
+   const show=()=>{if(mine!==n)return;box.textContent="";lists.flat().forEach(s=>{
+     const b=document.createElement("button"),d=document.createElement("small");b.type="button";b.textContent=s.label;d.textContent=(s.d==null?"":Math.round(s.d)+" km ")+(s.g?"Google":"");b.append(d);
+     b.onclick=()=>{n++;input.value=s.label;if(s.resolve){s.point=s.resolve();s.point.catch(()=>{delete picked[id];say("Lieu Google indisponible, choisis-le à nouveau.")})}picked[id]=s;box.textContent=""};box.append(b)})};
+   (gmode?[google_]:[companies,addresses]).forEach((f,i)=>f(q,c).then(l=>{lists[i]=l;show()}).catch(()=>{if(gmode)say("Suggestions Google indisponibles : vérifie la clé et la connexion.")}));
+  },400);
+ });
+ return ()=>{n++;clearTimeout(timer);box.textContent=""};
+}
+const closeAddress=suggest("address"),closeStart=suggest("startAddress");
+async function google_(q,c){
+ const P=google.maps.places,at={lat:c.lat,lng:c.lon};
+ token=token||new P.AutocompleteSessionToken();
+ const {suggestions}=await P.AutocompleteSuggestion.fetchAutocompleteSuggestions({input:q,sessionToken:token,origin:at,locationBias:{center:at,radius:30000},language:"fr",region:"fr"});
+ return suggestions.filter(x=>x.placePrediction).map(x=>{const p=x.placePrediction;return {label:p.text.toString(),d:p.distanceMeters==null?null:p.distanceMeters/1000,g:true,
+  resolve:async()=>{const place=p.toPlace();await place.fetchFields({fields:["location"]});token=null;return {lat:place.location.lat(),lon:place.location.lng()}}}});
+}
+async function geocode(q){
+ const hit=Object.values(picked).find(s=>s.label===q);if(hit)return hit.point;
+ const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(q));
+ if(!r.ok)throw Error("Recherche d'adresse indisponible");const d=await r.json();if(!d.length)throw Error("Adresse introuvable. Essaie avec code postal et commune.");
+ return {lat:+d[0].lat,lon:+d[0].lon};
+}
+$("addBtn").onclick=async()=>{
+ const q=$("address").value.trim(),p=Math.max(1,parseInt($("parcels").value||"1",10));
+ if(!q){say("Saisis une adresse.");return}
+ closeAddress();$("addBtn").disabled=true;say("Recherche de l'adresse…");
+ try{const point=await geocode(q);last=point;if(!Object.values(picked).some(s=>s.g&&s.label===q))localStorage.setItem("mt_last",JSON.stringify(point));const g=Object.values(picked).some(s=>s.g&&s.label===q);stops.push({...(g?{g:Date.now()}:{}),address:q,parcels:p,constraint:$("constraint").value,from:$("from").value,to:$("to").value,point});$("from").value=$("to").value="";stale();persist();redraw();map.setView([point.lat,point.lon],14);$("address").value="";say("Arrêt ajouté !")}
+ catch(e){say(e.message)}finally{$("addBtn").disabled=false}
+};
+$("gpsBtn").onclick=()=>{
+ if(!navigator.geolocation){say("GPS non disponible dans ce navigateur.");return}
+ say("Recherche de ta position…");navigator.geolocation.getCurrentPosition(pos=>{start={lat:pos.coords.latitude,lon:pos.coords.longitude};startName="Ma position GPS";startG=0;stale();persist();redraw();map.setView([start.lat,start.lon],14);say("Départ GPS défini.")},()=>say("Position GPS refusée ou indisponible."),{enableHighAccuracy:true,timeout:15000});
+};
+$("startBtn").onclick=()=>{$("startManual").style.display=$("startManual").style.display==="none"?"block":"none"};
+$("saveStart").onclick=async()=>{closeStart();try{const q=$("startAddress").value.trim();if(!q)throw Error("Saisis une adresse de départ.");say("Recherche du départ…");const point=await geocode(q);start=point;startName=q;startG=picked.startAddress?.g&&picked.startAddress.label===q?Date.now():0;stale();persist();redraw();map.setView([point.lat,point.lon],13);say("Départ défini.")}catch(e){say(e.message)}};
+function simulate(order,M,list,dep,svc,ret){
+ let t=dep,prev=0,late=0,drive=0;const at=[];
+ for(const i of order){const s=list[i];let a=t+M[prev][i+1];drive+=M[prev][i+1];
+  if(s.from)a=Math.max(a,mins(s.from));
+  if(s.constraint==="Fermeture entre midi et deux"&&a>=720&&a<840)a=840;
+  at.push(a);if(s.to)late+=Math.max(0,a-mins(s.to));t=a+svc;prev=i+1}
+ if(ret){t+=M[prev][0];drive+=M[prev][0]}
+ return {at,late,end:t,drive,cost:late*1000+t+drive*0.1};
+}
+function optimize(M,list,dep,svc,ret){
+ const cost=o=>simulate(o,M,list,dep,svc,ret).cost,ids=list.map((_,i)=>i);
+ const near=[],left=[...ids];let p=0;
+ while(left.length){left.sort((a,b)=>M[p][a+1]-M[p][b+1]);const n=left.shift();near.push(n);p=n+1}
+ const due=[...ids].sort((a,b)=>(mins(list[a].to)??1e4)-(mins(list[b].to)??1e4));
+ let best=null,bc=Infinity;
+ for(let o of [ids,near,due]){let c=cost(o),better=true;
+  while(better){better=false;
+   for(let i=0;i<o.length;i++)for(let j=0;j<o.length;j++){if(i===j)continue;
+    const moved=[...o];moved.splice(j,0,moved.splice(i,1)[0]);
+    const tries=[moved];if(i<j)tries.push([...o.slice(0,i),...o.slice(i,j+1).reverse(),...o.slice(j+1)]);
+    for(const n of tries){const v=cost(n);if(v<c-1e-6){o=n;c=v;better=true}}}}
+  if(c<bc){best=o;bc=c}}
+ return best;
+}
+async function osrm(service,pts,query){
+ const coords=pts.map(p=>p.lon+","+p.lat).join(";");
+ const r=await fetch("https://router.project-osrm.org/"+service+"/v1/driving/"+coords+query);
+ const d=await r.json();if(d.code!=="Ok")throw Error("Parcours indisponible.");return d;
+}
+async function route(reorder){
+ if(!start){say("Définis d'abord ton point de départ.");return}if(!stops.length){say("Ajoute au moins un arrêt.");return}
+ if(stops.length>60){say("60 arrêts maximum dans cette version.");return}
+ $("routeBtn").disabled=$("optBtn").disabled=true;say("Calcul du parcours…");
+ try{
+  const list=[...stops],now=new Date(),dep=mins($("dep").value)??now.getHours()*60+now.getMinutes(),svc=Math.max(0,+$("svc").value||0),ret=$("ret").checked;
+  const table=await osrm("table",[start,...list.map(s=>s.point)],"?annotations=duration");
+  if(table.durations.some(x=>x.includes(null)))throw Error("Un arrêt est inaccessible par la route.");
+  const M=table.durations.map(x=>x.map(v=>v/60));
+  const order=reorder?optimize(M,list,dep,svc,ret):list.map((_,i)=>i);
+  const sorted=order.map(i=>list[i]),pts=[start,...sorted.map(s=>s.point)];if(ret)pts.push(start);
+  const d=await osrm("route",pts,"?overview=full&geometries=geojson");
+  if(list.length!==stops.length||list.some((s,i)=>s!==stops[i]))throw Error("La liste a changé pendant le calcul, relance-le.");
+  stale();const res=simulate(order,M,list,dep,svc,ret);stops=sorted;etas=res.at;persist();redraw();
+  routeLayer=L.geoJSON(d.routes[0].geometry,{style:{color:"#087cff",weight:6,opacity:.9}}).addTo(map);
+  map.fitBounds(routeLayer.getBounds(),{padding:[25,25]});
+  $("routeInfo").textContent=(d.routes[0].distance/1000).toFixed(1)+" km, fin vers "+hm(res.end)+(res.late?". Attention : certains horaires ne sont pas tenables.":". Horaires respectés.");
+  say(reorder?"Tournée optimisée.":"Parcours tracé.");
+ }catch(e){say(e.message+" Vérifie ta connexion.")}finally{$("routeBtn").disabled=$("optBtn").disabled=false}
+}
+$("routeBtn").onclick=()=>route(false);
+$("optBtn").onclick=()=>route(true);
+$("clearBtn").onclick=()=>{if(confirm("Effacer tous les arrêts et le bilan de cette tournée ?")){stops=[];absents=[];done=0;stale();persist();redraw();say("Tournée effacée.")}};
+redraw();
+if(start)map.setView([start.lat,start.lon],12);
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+}
+// Coordonnées Google : conservation limitée à 30 jours, et jamais sur une autre carte
+try{const old=JSON.parse(localStorage.getItem("mt_start")||"null");if(old&&old.g&&Date.now()-old.g>30*864e5)localStorage.removeItem("mt_start");
+ for(const k of ["mt_stops","mt_absents"]){const l=JSON.parse(localStorage.getItem(k)||"[]");localStorage.setItem(k,JSON.stringify(l.filter(s=>!s.g||(gmode&&Date.now()-s.g<30*864e5))))}
+ if(!gmode){localStorage.removeItem("mt_last");const s=JSON.parse(localStorage.getItem("mt_start")||"null");if(s&&s.g)localStorage.removeItem("mt_start")}}catch(e){}
+$("gState").textContent=gmode?"Google Maps activé.":"Sans clé, la recherche gratuite reste utilisée.";
+$("gSave").onclick=()=>{const k=$("gKey").value.trim();if(k){localStorage.setItem("mt_gkey",k);location.reload()}};
+$("gDel").onclick=()=>{if(confirm("Retirer la clé ? Les arrêts trouvés avec Google seront effacés.")){localStorage.setItem("mt_gkey","off");location.reload()}};
+function googleLayer(){
+ const G=window.google&&google.maps,pos=a=>({lat:a[0],lng:a[1]});let m;
+ if(!G)$("map").textContent="Carte Google indisponible (connexion ou clé).";
+ return {
+  map(id){if(G)m=new G.Map($(id),{center:{lat:48.275,lng:-3.57},zoom:11,streetViewControl:false,mapTypeControl:false});
+   return {setView(a,z){if(m){m.setCenter(pos(a));m.setZoom(z)}return this},getCenter(){const c=m&&m.getCenter();return c?{lat:c.lat(),lng:c.lng()}:{lat:48.275,lng:-3.57}},removeLayer(x){x.remove()},fitBounds(b){if(m&&b)m.fitBounds(b,25)}}},
+  tileLayer(){return {addTo(){}}},
+  circleMarker(a,o){let k,text;const w={addTo(){if(m)k=new G.Marker({map:m,position:pos(a),icon:{path:G.SymbolPath.CIRCLE,scale:10,fillColor:o.fillColor,fillOpacity:1,strokeColor:"#fff",strokeWeight:3}});return w},
+   bindPopup(t){if(k){const n=document.createElement("div");n.style.color="#000";n.textContent=t;const i=new G.InfoWindow({content:n});k.addListener("click",()=>i.open(m,k))}return w},remove(){if(k)k.setMap(null)}};return w},
+  geoJSON(geo){let line,b;const w={addTo(){if(m){const path=geo.coordinates.map(c=>({lat:c[1],lng:c[0]}));line=new G.Polyline({map:m,path,strokeColor:"#087cff",strokeWeight:6});b=new G.LatLngBounds();path.forEach(p=>b.extend(p))}return w},getBounds(){return b},remove(){if(line)line.setMap(null)}};return w}
+ };
+}
+if(gmode){
+ let started=false;const go=()=>{if(started)return;started=true;window.L=googleLayer();boot()};
+ window.gmReady=go;window.gm_authFailure=()=>alert("Google refuse la clé : vérifie les API activées, la facturation et les restrictions.");
+ const s=document.createElement("script");s.src="https://maps.googleapis.com/maps/api/js?libraries=places&loading=async&language=fr&region=FR&callback=gmReady&key="+encodeURIComponent(gKey);s.onerror=go;document.head.append(s);
+}else boot();
+</script>
+</body></html>
