@@ -1,10 +1,10 @@
 {
-  "name": "Ma Tournée",
-  "short_name": "Ma Tournée",
+  "name": "Hent Mat",
+  "short_name": "Hent Mat",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#08111f",
-  "theme_color": "#08111f",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "description": "Prototype personnel de gestion de tournée de livraison",
   "icons": [
     {
