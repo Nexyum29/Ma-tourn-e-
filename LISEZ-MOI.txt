@@ -1,0 +1,29 @@
+HENT MAT – version 14, GPS intégré (prototype de test)
+
+INSTALLATION DANS TON DEPOT GITHUB EXISTANT
+1. Décompresser le ZIP de mise à jour sur le téléphone ou l'ordinateur.
+2. À la racine du dépôt Ma-tourn-e- (branche main), mettre à jour ces 6 fichiers, en remplaçant ceux déjà présents :
+   index.html
+   navigation.css
+   navigation.js
+   navigation-map.js
+   sw.js
+   MaTournee-projet-Android-test.zip (ne pas décompresser ce ZIP intérieur)
+3. Faire un seul commit si possible. Les autres fichiers, notamment .github/workflows/android.yml, le manifeste PWA, les icônes et les anciens ZIP, restent en place.
+4. Attendre la publication de la page GitHub Pages et le résultat du workflow Android CI/Build Ma Tournee APK. Après une compilation réussie, installer la nouvelle version proposée par l'application ou télécharger l'APK depuis les Releases GitHub. Ne pas désinstaller l'ancienne application (elle contient les tournées enregistrées). La signature fixe existante est conservée dans le workflow.
+5. Fermer puis rouvrir l'application pour récupérer la page et les nouveaux scripts. Le numéro affiché sur l'écran de préparation est v14 · GPS.
+
+TEST CONSEILLE (sur des adresses fictives ou lieux publics, à l'arrêt)
+- Vérifier le réglage Menu > Paramètres > GPS Hent Mat · données libres (sans Google). Il est activé par défaut pour les nouvelles tournées libres. Si une tournée Google existante est en cours, terminer/clôturer celle-ci avant de passer au mode libre ; ne pas effacer l'application.
+- Ajouter deux ou trois arrêts, puis « Optimiser la tournée » ou « Mode tournée (ordre actuel) ». Le bouton « Guider » dans la liste ouvre aussi le GPS intégré vers l'arrêt choisi.
+- Autoriser la position précise. Le GPS intégré calcule et trace la route vers l'arrêt courant, affiche le prochain virage, l'ETA et la distance restante. Le guidage vocal utilise Android ou la synthèse vocale du navigateur.
+- Le bouton haut-parleur coupe/réactive le son ; la cible ⌖ recentre la carte. La carte suit le cap et zoome à l'approche du virage si MapLibre est disponible ; sinon une carte Leaflet 2D reste utilisable.
+- « Colis livré » (ou « Absent ») déclenche le calcul vers l'arrêt suivant sans ouvrir une autre application. L'arrivée n'est pas une preuve de livraison : la validation reste manuelle. « GPS externe » ouvre le GPS de secours configuré dans les paramètres.
+- Faire un essai à l'arrêt puis avec un accompagnant avant de s'en servir en tournée. Garder un outil de navigation fiable de secours ; ne jamais manipuler le téléphone en conduisant.
+
+LIMITES
+- Version en ligne seulement. Les données cartographiques OpenStreetMap/OpenFreeMap sont gratuites ; le serveur public OSRM est un service de démonstration sans disponibilité garantie. Ne pas faire de demande de masse ni utiliser de données personnelles de vrais clients sur ce prototype ; pour un usage professionnel quotidien, prévoir un service de routage et un traitement des données autorisés.
+- Les tests JavaScript et du parcours dans Chromium ont été réalisés avec positions et réponses de route simulées (MapLibre et Leaflet), et une vraie réponse OSRM de test a été vérifiée. Le rendu avec les tuiles en réseau sur téléphone, l'APK et la synthèse vocale sur Android doivent encore être validés sur ton appareil.
+- La navigation est prévue écran allumé ; pas de service de localisation Android en arrière-plan garanti écran verrouillé. L'Android existant garde volontairement l'écran allumé. Le cap dépend de la précision du GPS et du déplacement.
+- Ce n'est pas un GPS certifié et les estimations OSRM ne prennent pas en compte le trafic en temps réel. Respecter les panneaux, les restrictions de circulation et les conditions réelles. Le plafond de 60 arrêts du calcul d'optimisation existant n'a pas été modifié.
+- Le mode Google hérité reste disponible pour la compatibilité avec les anciennes tournées mais utilise le GPS externe. La clé Google existante doit rester correctement restreinte côté compte Google ; le GPS libre n'en a pas besoin.

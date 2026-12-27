@@ -1,0 +1,50 @@
+/* L'interface de planification existante reste inchangée. */
+[hidden]{display:none!important}
+#navMap,#navHud{display:none}
+body.tour{background:#101a24;overflow:hidden;color:#f7fbff}
+body.tour main{position:fixed;inset:0;max-width:none;padding:0;overflow:hidden;isolation:isolate;background:#b8c5be}
+body.tour main>#map,body.tour main>#navMap{display:block;position:absolute;inset:0;width:100%;height:100%;min-height:0;z-index:0}
+body.tour main>#navMap{display:none;background:#d8e3dd}
+body.tour.map3d main>#navMap{display:block}
+body.tour.map3d main>#map{visibility:hidden}
+body.tour main>#banner,body.tour main>#speed{display:none!important}
+body.tour main>#navHud{display:flex;position:absolute;top:10px;left:10px;right:10px;z-index:1000;flex-direction:column;gap:8px;pointer-events:none}
+.nav-top{background:#14232e;color:#faffff;border:1px solid #ffffff1a;border-radius:20px;box-shadow:0 6px 24px #10242e38;padding:16px;display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:center;min-height:102px}
+#navIcon{width:60px;height:60px;color:#fff;display:grid;place-items:center}#navIcon svg{width:60px;height:60px}
+#navDistance{font-size:34px;font-weight:850;font-variant-numeric:tabular-nums;letter-spacing:-.8px;line-height:1.04}
+#navInstruction{font-size:19px;font-weight:750;line-height:1.2;margin-top:5px}
+#navRoad{font-size:14px;color:#a6bcc9;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-tools{display:flex;gap:7px;align-items:center;justify-content:space-between}
+.nav-status,.nav-tool{background:#14232e;color:#fff;border:1px solid #ffffff26;border-radius:13px;font-weight:700;box-shadow:0 3px 12px #20344025}
+.nav-status{padding:9px 11px;font-size:12px;display:flex;gap:7px;align-items:center;max-width:65%;line-height:1.2}.nav-status::before{content:'';width:8px;height:8px;flex-shrink:0;border-radius:50%;background:#ffc46c}.nav-status[data-state=ok]::before{background:#55d39a}.nav-status[data-state=error]::before{background:#ff8c8c}
+.nav-tools .nav-tool{pointer-events:all;padding:9px 12px;font-size:17px;min-width:44px;min-height:42px}
+.nav-tools>div{display:flex;gap:6px;align-items:center}
+#navSpeed{background:#fff;color:#23303a;border-radius:13px;padding:8px 12px;font-weight:850;font-size:19px;box-shadow:0 3px 12px #20344022;text-align:center;line-height:1.05}#navSpeed small{font-size:10px;display:block;font-weight:600;margin-top:3px}
+body.tour main>#tour{display:block;position:absolute;bottom:0;left:0;right:0;z-index:1100;margin:0;padding:14px 14px max(21px,env(safe-area-inset-bottom));border:0;border-radius:23px 23px 0 0;background:#14232e;color:#f5fbff;box-shadow:0 -4px 24px #14232e40;max-height:70%;overflow:auto;overscroll-behavior:contain}
+.nav-sheet-handle{height:4px;width:32px;background:#627480;border-radius:4px;margin:0 auto 12px}
+.nav-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-bottom:12px}
+.nav-summary>div{text-align:center;border-right:1px solid #ffffff1c}.nav-summary>div:last-child{border:0}
+.nav-summary b{display:block;font-variant-numeric:tabular-nums;font-size:21px;font-weight:850;line-height:1.2}.nav-summary small{display:block;color:#abc1ce;font-size:11px;margin-top:3px}
+.nav-next{display:flex;align-items:flex-start;gap:10px;padding:12px 0 3px;border-top:1px solid #ffffff1c}
+.nav-pin{flex-shrink:0;background:#264b43;color:#a8e7c4;border-radius:11px;display:grid;place-items:center;width:39px;height:39px;font-size:19px}
+.nav-next-text{min-width:0;flex:1}.nav-label{display:block;color:#8ebcae;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:3px}
+#tour h2#tourName{font-size:17px;line-height:1.2;margin:0;overflow-wrap:anywhere}#tourInfo{color:#a7beca;font-size:12px;margin:5px 0 4px}#tourEta{color:#bad0d8;font-size:12px;margin:4px 0}
+#tour button.nav-action{border:0;color:white;background:#2c414e;min-height:45px;padding:10px 12px;margin:0;font-size:14px;border-radius:13px;line-height:1.15}
+#tour .nav-actions{display:grid;grid-template-columns:1fr 2fr;gap:9px;margin:10px 0}
+#tour button#tourDone,#tour button#tourClose{background:#229b65;color:#fff;border:0;font-size:17px;font-weight:850;min-height:51px;border-radius:14px;padding:12px}
+#tour button#tourAbsent{background:#2c414e;font-size:15px;min-height:51px}
+#tour .nav-secondary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:9px}
+#tour .nav-secondary button{font-size:12px;padding:9px 4px;color:#bcd1dc;min-height:40px}
+#tour .nav-secondary button:disabled{opacity:.45}
+#tour #tourList{max-height:28vh;overflow:auto;margin-top:9px;color:#fff}#tour #tourList h2{font-size:16px;margin:7px 0!important}#tour .trow{border-color:#ffffff20}#tour .trow span{font-size:13px}#tour .trow button{background:#344955;border:0;color:white;border-radius:8px;padding:8px 10px}
+body.tour .leaflet-control-zoom{display:none}body.tour .leaflet-bottom,body.tour .maplibregl-ctrl-bottom-left,body.tour .maplibregl-ctrl-bottom-right{bottom:var(--nav-bottom,280px)}
+body.tour .maplibregl-ctrl-attrib{font-size:10px}
+.nav-car{width:46px;height:46px;filter:drop-shadow(0 2px 3px #182b4290);transform-origin:center;display:grid;place-items:center}
+.nav-car svg{height:44px;width:44px;overflow:visible}.nav-car-wrap{background:none!important;border:0!important}
+.nav-stop-marker{background:#fff;border:2px solid #2461d4;color:#21416e;font-weight:800;border-radius:100%;width:30px;height:30px;display:grid;place-items:center;box-shadow:0 2px 6px #0003;font-size:13px}.nav-stop-marker.active{width:40px;height:40px;background:#16885a;color:white;border-color:white;font-size:18px}
+@media(max-height:600px){body.tour main>#navHud{top:5px;left:7px;right:7px}.nav-top{padding:9px 12px;min-height:70px;grid-template-columns:44px 1fr;gap:8px}#navIcon,#navIcon svg{width:42px;height:42px}#navDistance{font-size:25px}#navInstruction{font-size:16px}#navRoad{font-size:12px}.nav-tools .nav-tool{min-height:34px;padding:6px 10px}#navSpeed{font-size:16px;padding:5px 10px}body.tour main>#tour{padding:10px 12px;max-height:58%}.nav-sheet-handle{display:none}.nav-summary{margin-bottom:5px}.nav-summary b{font-size:18px}.nav-next{padding:6px 0 0}.nav-pin{width:31px;height:31px}#tour h2#tourName{font-size:15px}#tour .nav-actions{margin:5px 0}#tour button#tourDone,#tour button#tourAbsent{min-height:42px}#tour .nav-secondary{margin-top:5px}#tour .nav-secondary button{min-height:33px;padding:6px 3px}}
+#tour{display:none}
+body.tour header,body.tour main>*:not(#map):not(#navMap):not(#navHud):not(#tour){display:none!important}
+body.tour main>#navMap{opacity:0;pointer-events:none}
+body.tour.map3d main>#navMap{opacity:1;pointer-events:auto}
+body.tour #tourClose{margin:8px 0 0}
