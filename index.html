@@ -333,6 +333,21 @@ $("newTrip").onclick=()=>{if(stops.length||log.length||absents.length){$("clearB
 for(const id of ["driver","email","vehicle","svc"]){const v=localStorage.getItem("mt_"+id);if(v!==null)$(id).value=v;$(id).addEventListener("change",()=>localStorage.setItem("mt_"+id,$(id).value))}
 // réglages rangés dans le menu
 $("settings").append(document.querySelector('label[for="gps"]'),$("gps"),$("svc").parentElement);
+(async()=>{
+ const ua=navigator.userAgent,m=ua.match(/MaTournee\/(\d+)/);if(!m&&!/; wv\)/.test(ua))return;
+ try{const r=await fetch("https://api.github.com/repos/Nexyum29/Ma-tourn-e-/releases/latest",{cache:"no-store"});if(!r.ok)return;
+  const rel=await r.json(),n=+rel.tag_name.slice(1),apk=rel.assets.find(x=>x.name.endsWith(".apk"));if(!apk||(m&&n<=+m[1]))return;
+  const install=()=>window.open(apk.browser_download_url,"_blank");
+  const make=(tag,text,css)=>{const e=document.createElement(tag);e.textContent=text;e.style.cssText=css;return e},full="width:100%;margin-top:10px";
+  const main=make("button","Installer la mise à jour (version "+n+")",full);main.className="green";main.onclick=install;$("update").append(main);
+  if(touring)return;
+  const veil=make("div","","position:fixed;inset:0;z-index:3000;background:#0008;display:flex;align-items:center;justify-content:center;padding:24px");
+  const card=make("div","","background:#fff;color:#202124;border-radius:18px;padding:22px;max-width:340px;width:100%;text-align:center");
+  const ok=make("button","Installer",full),later=make("button","Plus tard",full);later.className="secondary";
+  ok.onclick=()=>{veil.remove();install()};later.onclick=()=>veil.remove();
+  card.append(make("h2","Une nouvelle mise à jour est disponible",""),make("p","Version "+n,""),ok,later);veil.append(card);document.body.append(veil);
+ }catch(e){}
+})();
 $("reportBtn").onclick=()=>{$("report").textContent=report();$("shareBtn").style.display="block"};
 $("shareBtn").onclick=async()=>{const text=report();try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);say("Bilan copié.")}}catch(e){}};
 function simulate(order,M,list,dep,svc,ret){
