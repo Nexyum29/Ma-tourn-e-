@@ -80,7 +80,9 @@ body.tour #map{height:58vh}#tour{display:none}body.tour #tour{display:block}
  <div id="stopsList" style="margin-top:8px"></div>
  <div id="absentList"></div>
  <button id="reportBtn" class="secondary" style="width:100%;margin-top:10px">Bilan de la tournée</button><pre id="report" style="white-space:pre-wrap;font:inherit;font-size:13px"></pre><button id="shareBtn" style="display:none;width:100%">Partager le bilan</button>
- <button id="clearBtn" class="red" style="width:100%;margin-top:10px">Effacer la tournée</button>
+ <button id="clearBtn" class="red" style="width:100%;margin-top:10px">Terminer la journée</button>
+ <div id="update"></div>
+ <button id="histBtn" class="secondary" style="width:100%;margin-top:10px">Historique</button><div id="history"></div>
 </section>
 <section class="panel"><h2>Google Maps</h2><div class="muted" id="gState"></div><input id="gKey" type="password" placeholder="Coller la clé API Google" autocomplete="off"><div class="row" style="margin-top:8px"><button id="gSave">Activer</button><button id="gDel" class="secondary">Retirer la clé</button></div></section>
 <div class="notice">Prototype de test : le géocodage et le tracé utilisent des services publics OpenStreetMap / OSRM. Ils sont soumis à leurs limites d'utilisation. Ne saisis pas de données personnelles de clients réels dans cette version.</div>
@@ -94,7 +96,7 @@ var map; let startG=0, start=null, startName="Départ non défini", stops=[], ab
 try{stops=JSON.parse(localStorage.getItem("mt_stops")||"[]");absents=JSON.parse(localStorage.getItem("mt_absents")||"[]");done=+(localStorage.getItem("mt_done")||0);let s=JSON.parse(localStorage.getItem("mt_start")||"null");if(s){start=s.point;startName=s.name;startG=s.g||0}}catch(e){}
 map=L.map('map').setView([48.275,-3.57],11);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-function persist(){localStorage.setItem("mt_stops",JSON.stringify(stops));localStorage.setItem("mt_done",done);localStorage.setItem("mt_absents",JSON.stringify(absents));localStorage.setItem("mt_start",JSON.stringify(start?{point:start,name:startName,g:startG}:null))}
+function persist(){localStorage.setItem("mt_active",Date.now());localStorage.setItem("mt_stops",JSON.stringify(stops));localStorage.setItem("mt_done",done);localStorage.setItem("mt_absents",JSON.stringify(absents));localStorage.setItem("mt_start",JSON.stringify(start?{point:start,name:startName,g:startG}:null))}
 function say(t){$("message").textContent=t}
 function pin(point,label,color="#1677ff"){return L.circleMarker([point.lat,point.lon],{radius:10,color:"#fff",weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindPopup(label)}
 const mins=v=>v?+v.slice(0,2)*60+ +v.slice(3):null;
@@ -139,7 +141,7 @@ function stopTour(){
  if(meMark)map.removeLayer(meMark);meMark=me=null;lock?.release();stale();map.invalidateSize?.();
 }
 const navTo=s=>window.open($("gps").value==="waze"?"https://waze.com/ul?navigate=yes&ll="+s.point.lat+","+s.point.lon:"https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination="+s.point.lat+","+s.point.lon,"_blank","noopener");
-function deliver(i){const s=stops[i];done+=s.parcels;log.push({address:s.address,parcels:s.parcels,at:Date.now(),...(s.g?{g:s.g}:{})});localStorage.setItem("mt_log",JSON.stringify(log));remove(i)}
+function deliver(i){const s=stops[i];done+=s.parcels;log.push({address:s.address,parcels:s.parcels,at:Date.now(),...(s.g?{g:s.g,t:s.t}:{})});localStorage.setItem("mt_log",JSON.stringify(log));remove(i)}
 function markAbsent(i){absents.push(remove(i));persist();redraw();say("Absent : les colis restent à traiter.")}
 $("tourBtn").onclick=startTour;$("tourQuit").onclick=stopTour;
 $("tourNav").onclick=()=>stops[0]&&navTo(stops[0]);
@@ -214,7 +216,7 @@ function suggest(id){
    const c=near(),lists=[[],[]];
    const show=()=>{if(mine!==n)return;box.textContent="";lists.flat().forEach(s=>{
      const b=document.createElement("button"),d=document.createElement("small");b.type="button";b.textContent=s.label;d.textContent=(s.d==null?"":Math.round(s.d)+" km ")+(s.g?"Google":"");b.append(d);
-     b.onclick=()=>{n++;input.value=s.label;if(s.resolve){s.point=s.resolve();s.point.catch(()=>{delete picked[id];say("Lieu Google indisponible, choisis-le à nouveau.")})}picked[id]=s;box.textContent=""};box.append(b)})};
+     b.onclick=()=>{n++;s.typed=input.value.trim();input.value=s.label;if(s.resolve){s.point=s.resolve();s.point.catch(()=>{delete picked[id];say("Lieu Google indisponible, choisis-le à nouveau.")})}picked[id]=s;box.textContent=""};box.append(b)})};
    (gmode?[google_]:[companies,addresses]).forEach((f,i)=>f(q,c).then(l=>{lists[i]=l;show()}).catch(()=>{if(gmode)say("Suggestions Google indisponibles : vérifie la clé et la connexion.")}));
   },400);
  });
@@ -238,7 +240,7 @@ $("addBtn").onclick=async()=>{
  const q=$("address").value.trim(),p=Math.max(1,parseInt($("parcels").value||"1",10));
  if(!q){say("Saisis une adresse.");return}
  closeAddress();$("addBtn").disabled=true;say("Recherche de l'adresse…");
- try{const point=await geocode(q);last=point;if(!Object.values(picked).some(s=>s.g&&s.label===q))localStorage.setItem("mt_last",JSON.stringify(point));const g=Object.values(picked).some(s=>s.g&&s.label===q);stops.push({...(g?{g:Date.now()}:{}),address:q,parcels:p,constraint:$("constraint").value,from:$("from").value,to:$("to").value,point});$("from").value=$("to").value="";stale();persist();redraw();map.setView([point.lat,point.lon],14);$("address").value="";say("Arrêt ajouté !")}
+ try{const point=await geocode(q);last=point;if(!Object.values(picked).some(s=>s.g&&s.label===q))localStorage.setItem("mt_last",JSON.stringify(point));const g=Object.values(picked).some(s=>s.g&&s.label===q);stops.push({...(g?{g:Date.now(),t:Object.values(picked).find(s=>s.g&&s.label===q).typed}:{}),address:q,parcels:p,constraint:$("constraint").value,from:$("from").value,to:$("to").value,point});$("from").value=$("to").value="";stale();persist();redraw();map.setView([point.lat,point.lon],14);$("address").value="";say("Arrêt ajouté !")}
  catch(e){say(e.message)}finally{$("addBtn").disabled=false}
 };
 $("gpsBtn").onclick=()=>{
@@ -255,6 +257,38 @@ function report(){
  return ["Bilan du "+new Date().toLocaleDateString("fr-FR"),"Livrés : "+done+" colis"+(log.length?", "+log.length+" arrêts, de "+t(log[0].at)+" à "+t(log[log.length-1].at):""),...log.map(s=>line(s)+" à "+t(s.at)),
   "Absents : "+absents.length+" arrêts, "+sum(absents)+" colis",...absents.map(line),"Restants : "+stops.length+" arrêts, "+sum(stops)+" colis",...stops.map(line)].join("\n");
 }
+function archive(){
+ if(!log.length&&!absents.length)return;
+ const lite=l=>l.map(s=>({address:s.address,parcels:s.parcels,...(s.at?{at:s.at}:{}),...(s.g?{g:s.g,t:s.t}:{})}));
+ const list=JSON.parse(localStorage.getItem("mt_history")||"[]");
+ list.unshift({date:log.length?log[0].at:Date.now(),done,stops:lite(log),absents:lite(absents),left:lite(stops)});
+ localStorage.setItem("mt_history",JSON.stringify(list.slice(0,400)));
+ $("history").textContent="";
+}
+function dayText(d){
+ const t=x=>new Date(x).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),line=s=>"- "+s.address+" ("+s.parcels+" colis)"+(s.at?" à "+t(s.at):"");
+ return ["Livrés : "+d.done+" colis",...d.stops.map(line),...(d.absents.length?["Absents :",...d.absents.map(line)]:[]),...(d.left.length?["Non faits :",...d.left.map(line)]:[])].join("\n");
+}
+$("histBtn").onclick=()=>{
+ const box=$("history");if(box.childElementCount){box.textContent="";return}
+ const list=JSON.parse(localStorage.getItem("mt_history")||"[]");
+ if(!list.length){const p=document.createElement("p");p.className="muted";p.textContent="Aucune journée enregistrée.";box.append(p);return}
+ list.forEach(d=>{
+  const el=document.createElement("details"),sum=document.createElement("summary"),pre=document.createElement("pre"),b=document.createElement("button");
+  const name=new Date(d.date).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  el.style.marginTop="10px";sum.textContent=name+" : "+d.stops.length+" livrés, "+d.absents.length+" absents";
+  pre.style.cssText="white-space:pre-wrap;font:inherit;font-size:13px";pre.textContent=dayText(d);b.className="secondary";b.textContent="Partager";
+  b.onclick=async()=>{const text="Tournée du "+name+"\n"+dayText(d);try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);say("Copié.")}}catch(e){say("Partage impossible sur cet appareil.")}};
+  el.append(sum,pre,b);box.append(el)});
+};
+(async()=>{
+ const ua=navigator.userAgent,m=ua.match(/MaTournee\/(\d+)/);if(!m&&!/; wv\)/.test(ua))return;
+ try{const r=await fetch("https://api.github.com/repos/Nexyum29/Ma-tourn-e-/releases/latest",{cache:"no-store"});if(!r.ok)return;
+  const rel=await r.json(),n=+rel.tag_name.slice(1),apk=rel.assets.find(x=>x.name.endsWith(".apk"));if(!apk||(m&&n<=+m[1]))return;
+  const b=document.createElement("button");b.className="green";b.style.cssText="width:100%;margin-top:10px";b.textContent="Installer la mise à jour (version "+n+")";
+  b.onclick=()=>window.open(apk.browser_download_url,"_blank");$("update").append(b);
+ }catch(e){}
+})();
 $("reportBtn").onclick=()=>{$("report").textContent=report();$("shareBtn").style.display="block"};
 $("shareBtn").onclick=async()=>{const text=report();try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);say("Bilan copié.")}}catch(e){}};
 function simulate(order,M,list,dep,svc,ret){
@@ -309,13 +343,17 @@ async function route(reorder){
 }
 $("routeBtn").onclick=()=>route(false);
 $("optBtn").onclick=()=>route(true);
-$("clearBtn").onclick=()=>{if(confirm("Effacer tous les arrêts et le bilan de cette tournée ?")){stops=[];absents=[];done=0;log=[];localStorage.removeItem("mt_log");$("report").textContent="";$("shareBtn").style.display="none";stale();persist();redraw();say("Tournée effacée.")}};
+$("clearBtn").onclick=()=>{if(confirm("Terminer la journée ? Elle sera gardée dans l’historique et les arrêts seront effacés.")){archive();stops=[];absents=[];done=0;log=[];localStorage.removeItem("mt_log");$("report").textContent="";$("shareBtn").style.display="none";stale();persist();redraw();say("Tournée effacée.")}};
 redraw();
 if(start)map.setView([start.lat,start.lon],12);
+const idle=Date.now()-(+localStorage.getItem("mt_active")||Date.now());
+if(idle>10*36e5&&(log.length||absents.length)){archive();stops=[];absents=[];log=[];done=0;localStorage.removeItem("mt_log");localStorage.removeItem("mt_tour");persist();redraw()}
 if(localStorage.getItem("mt_tour")&&stops.length)startTour();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
 // Coordonnées Google : conservation limitée à 30 jours, et jamais sur une autre carte
+try{const clean=s=>s.g&&(!gmode||Date.now()-s.g>30*864e5)?{address:s.t?s.t+" (saisie)":"Adresse Google effacée",parcels:s.parcels,at:s.at}:s;
+ localStorage.setItem("mt_history",JSON.stringify(JSON.parse(localStorage.getItem("mt_history")||"[]").map(d=>({...d,stops:d.stops.map(clean),absents:d.absents.map(clean),left:d.left.map(clean)}))));}catch(e){}
 try{const old=JSON.parse(localStorage.getItem("mt_start")||"null");if(old&&old.g&&Date.now()-old.g>30*864e5)localStorage.removeItem("mt_start");
  const e=JSON.parse(localStorage.getItem("mt_end")||"null");if(e&&e.g&&(!gmode||Date.now()-e.g>30*864e5))localStorage.removeItem("mt_end");
  for(const k of ["mt_stops","mt_absents","mt_log"]){const l=JSON.parse(localStorage.getItem(k)||"[]");localStorage.setItem(k,JSON.stringify(l.filter(s=>!s.g||(gmode&&Date.now()-s.g<30*864e5))))}
