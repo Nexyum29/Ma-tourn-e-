@@ -109,7 +109,7 @@
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
     setRoute(geo){this.route=geo;if(this.ready)this.map.getSource('hent-route').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setStops(stops){this.positions=stops;if(!this.ready)return;this.markers.forEach(m=>m.remove());this.markers=[];
-      stops.slice(0,20).forEach((s,i)=>{const el=document.createElement('div');el.className='nav-stop-marker'+(i===0?' active':'');el.textContent=String(i+1);el.title=s.address||s.name||'';this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
+      stops.slice(0,20).forEach((s,i)=>{const el=document.createElement('div');el.className='nav-stop-marker'+(i===0?' active':'');el.textContent=String(i+1);el.style.setProperty('--stop-color',root.HentStopColor?.(s)||'#286bd6');el.title=s.address||s.name||'';this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
     paintCar(p){if(!this.ready)return;
       if(!this.car){const el=document.createElement('div');el.className='nav-car';el.innerHTML=carSVG;this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
       this.car.setLngLat([p.lon,p.lat]);if(this.drawHeading===undefined||Math.abs(root.HentNav.angleDelta(this.drawHeading,p.heading))>=.5||p.done){this.car.setRotation(p.heading);this.drawHeading=p.heading}
