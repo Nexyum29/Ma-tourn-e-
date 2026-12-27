@@ -37,6 +37,7 @@ h2{font-size:18px;margin:0 0 10px}.muted{color:var(--muted);font-size:13px}
 .sugg button{display:block;width:100%;text-align:left;background:#26354d;margin-top:4px;font-weight:600}.sugg small{color:var(--muted);margin-left:6px}
 body.tour header,body.tour main>*:not(#map):not(#tour){display:none}
 body.tour #map{height:58vh}#tour{display:none}body.tour #tour{display:block}
+@media(max-height:560px){body.tour #map{display:none}body.tour #tour h2{font-size:17px;margin-bottom:4px}body.tour #tour button{padding:11px;font-size:16px}}
 #tour h2{font-size:22px}#tour button{width:100%;margin-top:8px;padding:18px;font-size:18px}
 </style>
 </head>
@@ -45,7 +46,7 @@ body.tour #map{height:58vh}#tour{display:none}body.tour #tour{display:block}
 <main>
 <div id="map"></div>
 <section class="panel" id="tour"><h2 id="tourName"></h2><div id="tourInfo"></div><div id="tourEta" class="muted"></div>
- <button id="tourNav">Lancer le guidage vocal</button><div class="row"><button id="tourDone" class="green">Livré</button><button id="tourAbsent" class="secondary">Absent</button></div><button id="tourQuit" class="secondary">Quitter le mode tournée</button></section>
+ <label for="gps">GPS utilisé</label><select id="gps"><option value="maps">Google Maps</option><option value="waze">Waze</option></select><button id="tourNav">Lancer le guidage vocal</button><div class="row"><button id="tourDone" class="green">Livré</button><button id="tourAbsent" class="secondary">Absent</button></div><label><input type="checkbox" id="chain"> Lancer le GPS pour l'arrêt suivant après validation</label><button id="tourQuit" class="secondary">Quitter le mode tournée</button></section>
 <div class="stats">
  <div class="stat"><b id="stopsCount">0</b><span>Arrêts actifs</span></div>
  <div class="stat"><b id="parcelsCount">0</b><span>Colis restants</span></div>
@@ -117,6 +118,7 @@ async function leg(){
 function tourRender(){
  if(!touring)return;const s=stops[0];
  $("tourName").textContent=s?s.address:"Tournée terminée 🎉";
+ window.Android?.current(s?s.address:"",s?s.parcels+" colis"+(s.constraint?" · "+s.constraint:"")+(s.to?" · avant "+s.to:""):"");
  $("tourInfo").textContent=s?s.parcels+" colis"+(s.constraint?" · "+s.constraint:"")+(s.from?" · dès "+s.from:"")+(s.to?" · avant "+s.to:"")+" (encore "+stops.length+" arrêts)":"Quittez le mode tournée pour voir le bilan.";
  $("tourNav").disabled=$("tourDone").disabled=$("tourAbsent").disabled=!s;
  if(s!==legFor){$("tourEta").textContent=s?"En attente du GPS…":"";legFor=null;leg()}
@@ -133,15 +135,18 @@ function startTour(){
  },()=>{$("tourEta").textContent="GPS refusé ou indisponible."},{enableHighAccuracy:true});
 }
 function stopTour(){
- touring=false;localStorage.removeItem("mt_tour");document.body.classList.remove("tour");if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;
+ touring=false;window.Android?.current("","");localStorage.removeItem("mt_tour");document.body.classList.remove("tour");if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;
  if(meMark)map.removeLayer(meMark);meMark=me=null;lock?.release();stale();map.invalidateSize?.();
 }
-const navTo=s=>window.open("https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination="+s.point.lat+","+s.point.lon,"_blank","noopener");
+const navTo=s=>window.open($("gps").value==="waze"?"https://waze.com/ul?navigate=yes&ll="+s.point.lat+","+s.point.lon:"https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination="+s.point.lat+","+s.point.lon,"_blank","noopener");
 function deliver(i){const s=stops[i];done+=s.parcels;log.push({address:s.address,parcels:s.parcels,at:Date.now(),...(s.g?{g:s.g}:{})});localStorage.setItem("mt_log",JSON.stringify(log));remove(i)}
 function markAbsent(i){absents.push(remove(i));persist();redraw();say("Absent : les colis restent à traiter.")}
 $("tourBtn").onclick=startTour;$("tourQuit").onclick=stopTour;
 $("tourNav").onclick=()=>stops[0]&&navTo(stops[0]);
-$("tourDone").onclick=()=>stops[0]&&deliver(0);$("tourAbsent").onclick=()=>stops[0]&&markAbsent(0);
+$("gps").value=localStorage.getItem("mt_gps")||"maps";$("gps").onchange=()=>localStorage.setItem("mt_gps",$("gps").value);
+$("chain").checked=localStorage.getItem("mt_chain")==="1";$("chain").onchange=()=>localStorage.setItem("mt_chain",$("chain").checked?"1":"0");
+const validate=f=>{if(!stops[0])return;f(0);if($("chain").checked&&stops[0])navTo(stops[0])};
+$("tourDone").onclick=()=>validate(deliver);$("tourAbsent").onclick=()=>validate(markAbsent);
 document.addEventListener("visibilitychange",()=>{if(touring&&!document.hidden){awake();leg()}});
 function endUI(){$("endBox").style.display=$("ret").value==="addr"?"block":"none";$("endLabel").textContent=end?"Fin : "+end.name:"Fin non définie"}
 function move(i,d){const j=i+d;if(j<0||j>=stops.length)return;[stops[i],stops[j]]=[stops[j],stops[i]];stale();persist();redraw()}
@@ -163,7 +168,7 @@ function redraw(){
   const delivered=document.createElement("button");delivered.className="green";delivered.textContent="Livré";delivered.onclick=()=>deliver(i);
   const absent=document.createElement("button");absent.className="secondary";absent.textContent="Absent";absent.onclick=()=>markAbsent(i);
   const del=document.createElement("button");del.className="red";del.textContent="✕";del.onclick=()=>remove(i);
-  const nav=document.createElement("button");nav.textContent="Y aller";nav.onclick=()=>window.open("https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination="+s.point.lat+","+s.point.lon,"_blank","noopener");
+  const nav=document.createElement("button");nav.textContent="Y aller";nav.onclick=()=>navTo(s);
   const up=document.createElement("button"),down=document.createElement("button");
   up.className=down.className="secondary";up.textContent="▲";down.textContent="▼";up.setAttribute("aria-label","Monter");down.setAttribute("aria-label","Descendre");up.disabled=i===0;down.disabled=i===stops.length-1;up.onclick=()=>move(i,-1);down.onclick=()=>move(i,1);
   acts.append(up,down,nav,delivered,absent,del);div.append(n,info,acts);$("stopsList").append(div);
