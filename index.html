@@ -89,7 +89,7 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 <header><button id="menuBtn" aria-label="Menu">☰</button><div class="brand" style="display:flex;align-items:center;gap:8px"><img src="icon-192.png" alt="" style="width:36px;height:36px;border-radius:9px"><b style="font-size:22px"><span style="color:#111">Hent</span> <span style="color:#2e7d4f">Mat</span></b></div></header>
 <main>
 <div id="map"></div>
-<section class="panel" id="tour"><h2 id="tourName"></h2><div id="tourInfo"></div><div id="tourEta" class="muted"></div>
+<section class="panel" id="tour"><button id="recenter" hidden>📍 Revenir sur ma position</button><h2 id="tourName"></h2><div id="tourInfo"></div><div id="tourEta" class="muted"></div>
  <label for="gps">GPS par défaut</label><select id="gps"><option value="maps">Google Maps</option><option value="waze">Waze</option></select><button id="tourNav">Lancer le guidage vocal</button><div class="row"><button id="tourDone" class="green">Livré</button><button id="tourAbsent" class="secondary">Absent</button></div><button id="tourClose" class="green" hidden>Clôturer la tournée</button><button id="tourQuit" class="secondary">Quitter le mode tournée</button><div id="tourList"></div></section>
 <div class="stats">
  <div class="stat"><b id="stopsCount">0</b><span>Arrêts actifs</span></div>
@@ -154,8 +154,19 @@ async function leg(){
   routeLayer=L.geoJSON(d.routes[0].geometry,{style:{color:"#4a4d52",weight:6,opacity:.9}}).addTo(map);
   const now=new Date(),eta=now.getHours()*60+now.getMinutes()+d.routes[0].duration/60,late=s.to&&eta>mins(s.to);
   $("tourEta").textContent=(d.routes[0].distance/1000).toFixed(1)+" km, arrivée vers "+hm(eta)+(late?" : en retard":"");$("tourEta").className=late?"late":"muted";
+  if(s.eta!=null){delay=eta-s.eta;bubbleInfo();$("tourInfo").textContent=[progress(),s.from?"dès "+s.from:"",s.to?"avant "+s.to:""].filter(Boolean).join(" · ")}
  }catch(e){$("tourEta").textContent="Trajet indisponible (connexion)."}
 }
+let follow=true,delay=0;
+const freeMap=()=>{if(touring){follow=false;$("recenter").hidden=false}};
+for(const t of ["pointerdown","touchstart","wheel"])$("map").addEventListener(t,freeMap,{capture:true,passive:true});
+$("recenter").onclick=()=>{follow=true;$("recenter").hidden=true;if(me)map.setView([me.lat,me.lon],15)};
+// Point x/x et fin estimée : fin prévue à l'optimisation, décalée du retard constaté
+function progress(){
+ const past=log.length+absents.length,plan=+localStorage.getItem("mt_planend")||0;
+ return "Point "+(past+1)+"/"+(past+stops.length)+(plan?" · fin vers "+hm(plan+delay):"");
+}
+function bubbleInfo(){const s=stops[0];if(s)window.Android?.current(s.address,progress()+(s.to?" · avant "+s.to:""))}
 function tourList(){
  const box=$("tourList");box.textContent="";
  if(stops.length<2)return;
@@ -176,20 +187,20 @@ function tourRender(){
  if(!touring)return;tourList();const s=stops[0];
  $("tourName").textContent=s?s.address:"Tournée terminée 🎉";
  const E=endTarget();
- if(s)window.Android?.current(s.address,s.to?"avant "+s.to:"");else if(window.Android?.finished)window.Android.finished(E?E.name:"");else window.Android?.current("","");
+ if(s)bubbleInfo();else if(window.Android?.finished)window.Android.finished(E?E.name:"");else window.Android?.current("","");
  $("tourDone").parentElement.style.display=s?"":"none";$("tourClose").hidden=!!s;$("tourNav").textContent=s?"Lancer le guidage vocal":"Lancer le GPS vers le dépôt";
- $("tourInfo").textContent=s?[s.from?"dès "+s.from:"",s.to?"avant "+s.to:"","encore "+stops.length+" arrêts"].filter(Boolean).join(" · "):E?"Rentrez au dépôt : "+E.name:"Vous pouvez clôturer la tournée.";
+ $("tourInfo").textContent=s?[progress(),s.from?"dès "+s.from:"",s.to?"avant "+s.to:""].filter(Boolean).join(" · "):E?"Rentrez au dépôt : "+E.name:"Vous pouvez clôturer la tournée.";
  $("tourNav").disabled=!s&&!E;
  if(s!==legFor){$("tourEta").textContent=s?"En attente du GPS…":"";legFor=null;leg()}
 }
 function startTour(){
  if(!stops.length&&!log.length){say("Ajoute au moins un arrêt.");return}
- touring=true;legFor=null;localStorage.setItem("mt_tour","1");document.body.classList.add("tour");scrollTo(0,0);map.invalidateSize?.();awake();tourRender();
+ touring=true;legFor=null;follow=true;$("recenter").hidden=true;localStorage.setItem("mt_tour","1");document.body.classList.add("tour");scrollTo(0,0);map.invalidateSize?.();awake();tourRender();
  if(!navigator.geolocation)return;
  let first=true;
  watch=navigator.geolocation.watchPosition(p=>{
   me={lat:p.coords.latitude,lon:p.coords.longitude};if(meMark)map.removeLayer(meMark);meMark=pin(me,"Ma position","#ff9500");
-  if(first){map.setView([me.lat,me.lon],15);first=false}else map.panTo([me.lat,me.lon]);
+  if(first){map.setView([me.lat,me.lon],15);first=false}else if(follow)map.panTo([me.lat,me.lon]);
   if(!legFor||Date.now()-legAt>60000)leg();
   const E=endTarget();if(!stops.length&&(log.length||absents.length)&&E&&km(me,E.point)<.15)closeTrip();
  },()=>{$("tourEta").textContent="GPS refusé ou indisponible."},{enableHighAccuracy:true});
@@ -444,7 +455,7 @@ async function route(reorder){if(!stops.length){say("Ajoute au moins un arrêt."
   const sorted=order.map(i=>list[i]),pts=[start,...sorted.map(s=>s.point)];if(E)pts.push(E.point);
   const d=await osrm("route",pts,"?overview=full&geometries=geojson");
   if(list.length!==stops.length||list.some((s,i)=>s!==stops[i]))throw Error("La liste a changé pendant le calcul, relance-le.");
-  stale();const res=simulate(order,M,list,dep,svc,ret);stops=sorted;stops.forEach((s,i)=>s.eta=res.at[i]);persist();redraw();
+  stale();const res=simulate(order,M,list,dep,svc,ret);stops=sorted;stops.forEach((s,i)=>s.eta=res.at[i]);localStorage.setItem("mt_planend",res.end);delay=0;persist();redraw();
   if(touring){legFor=null;leg()}else{routeLayer=L.geoJSON(d.routes[0].geometry,{style:{color:"#4a4d52",weight:6,opacity:.9}}).addTo(map);
   map.fitBounds(routeLayer.getBounds(),{padding:[25,25]})}
   $("routeInfo").textContent=(d.routes[0].distance/1000).toFixed(1)+" km, fin vers "+hm(res.end)+(res.late?". Attention : certains horaires ne sont pas tenables.":". Horaires respectés.");
@@ -453,7 +464,7 @@ async function route(reorder){if(!stops.length){say("Ajoute au moins un arrêt."
 }
 $("routeBtn").onclick=()=>route(false);
 $("optBtn").onclick=()=>route(true);
-function closeTrip(){archive();if(touring)stopTour();stops=[];absents=[];done=0;log=[];origin=null;localStorage.removeItem("mt_log");localStorage.removeItem("mt_origin");$("report").textContent="";$("shareBtn").style.display="none";stale();persist();redraw();say("Tournée clôturée.")}
+function closeTrip(){archive();if(touring)stopTour();stops=[];absents=[];done=0;log=[];origin=null;localStorage.removeItem("mt_log");localStorage.removeItem("mt_origin");localStorage.removeItem("mt_planend");delay=0;$("report").textContent="";$("shareBtn").style.display="none";stale();persist();redraw();say("Tournée clôturée.")}
 $("clearBtn").onclick=$("tourClose").onclick=()=>{if(confirm("Clôturer la tournée ? Elle sera gardée dans l’historique."))closeTrip()};
 locate().then(p=>map.setView([p.lat,p.lon],12)).catch(()=>{});
 redraw();
