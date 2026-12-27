@@ -71,6 +71,7 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 #dHead{background:#f1f1ef}.trip.open{background:#ededeb;color:#202124}
 #dHead .icons button,.trip button{background:none;border:0}
 #newTrip{background:#ececea;color:#202124;border:1px solid #cfcfca}
+.mtag{background:#fff;border:1px solid #cfcfca;border-radius:6px;padding:1px 5px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -85,7 +86,7 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 <main>
 <div id="map"></div>
 <section class="panel" id="tour"><h2 id="tourName"></h2><div id="tourInfo"></div><div id="tourEta" class="muted"></div>
- <label for="gps">GPS par défaut</label><select id="gps"><option value="maps">Google Maps</option><option value="waze">Waze</option></select><button id="tourNav">Lancer le guidage vocal</button><div class="row"><button id="tourDone" class="green">Livré</button><button id="tourAbsent" class="secondary">Absent</button></div><label><input type="checkbox" id="chain"> Lancer le GPS pour l'arrêt suivant après validation</label><button id="tourQuit" class="secondary">Quitter le mode tournée</button></section>
+ <label for="gps">GPS par défaut</label><select id="gps"><option value="maps">Google Maps</option><option value="waze">Waze</option></select><button id="tourNav">Lancer le guidage vocal</button><div class="row"><button id="tourDone" class="green">Livré</button><button id="tourAbsent" class="secondary">Absent</button></div><button id="tourQuit" class="secondary">Quitter le mode tournée</button></section>
 <div class="stats">
  <div class="stat"><b id="stopsCount">0</b><span>Arrêts actifs</span></div>
  <div class="stat" hidden><b id="parcelsCount">0</b></div>
@@ -131,7 +132,7 @@ map=L.map('map').setView([48.275,-3.57],11);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 function persist(){localStorage.setItem("mt_active",Date.now());localStorage.setItem("mt_stops",JSON.stringify(stops));localStorage.setItem("mt_done",done);localStorage.setItem("mt_absents",JSON.stringify(absents));localStorage.setItem("mt_start",JSON.stringify(start?{point:start,name:startName,g:startG}:null))}
 function say(t){$("message").textContent=t}
-function pin(point,label,color="#1677ff"){return L.circleMarker([point.lat,point.lon],{radius:10,color:"#fff",weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindPopup(label)}
+function pin(point,label,color="#2f3136",num,tag){return L.circleMarker([point.lat,point.lon],{num,tag,radius:10,color:"#fff",weight:3,fillColor:color,fillOpacity:1}).addTo(map).bindPopup(label)}
 const mins=v=>v?+v.slice(0,2)*60+ +v.slice(3):null;
 const hm=m=>{m=Math.round(m);return String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
 function stale(){etas=[];if(routeLayer){map.removeLayer(routeLayer);routeLayer=null}$("routeInfo").textContent=""}
@@ -179,8 +180,7 @@ function markAbsent(i){absents.push(remove(i));persist();redraw();say("Absent : 
 $("tourBtn").onclick=startTour;$("tourQuit").onclick=stopTour;
 $("tourNav").onclick=()=>stops[0]&&navTo(stops[0]);
 $("gps").value=localStorage.getItem("mt_gps")||"maps";$("gps").onchange=()=>localStorage.setItem("mt_gps",$("gps").value);
-$("chain").checked=localStorage.getItem("mt_chain")==="1";$("chain").onchange=()=>localStorage.setItem("mt_chain",$("chain").checked?"1":"0");
-const validate=f=>{if(!stops[0])return;f(0);if($("chain").checked&&stops[0])navTo(stops[0])};
+const validate=f=>{if(!stops[0])return;f(0);if(stops[0])navTo(stops[0])};
 $("tourDone").onclick=()=>validate(deliver);$("tourAbsent").onclick=()=>validate(markAbsent);
 document.addEventListener("visibilitychange",()=>{if(touring&&!document.hidden){awake();leg()}});
 function endUI(){$("endBox").style.display=$("ret").value==="addr"?"block":"none";$("endLabel").textContent=end?"Fin : "+end.name:"Fin non définie"}
@@ -190,7 +190,7 @@ function redraw(){
  markers.forEach(m=>map.removeLayer(m));markers=[];
  if(start)markers.push(pin(start,"Départ : "+startName,"#08a65a"));
  if(end&&$("ret").value==="addr")markers.push(pin(end.point,"Fin : "+end.name,"#d33"));
- stops.forEach((s,i)=>markers.push(pin(s.point,(i+1)+". "+s.address)));
+ stops.forEach((s,i)=>{const short=s.address.split(",")[0];markers.push(pin(s.point,(i+1)+". "+s.address,"#2f3136",i+1,short.length>22?short.slice(0,21)+"…":short))});
  $("stopsCount").textContent=stops.length;$("parcelsCount").textContent=stops.concat(absents).reduce((a,s)=>a+s.parcels,0);$("doneCount").textContent=done;
  $("startLabel").textContent=startName;
  $("stopsList").innerHTML=stops.length?"":"<p class='muted'>Aucun arrêt pour le moment.</p>";
@@ -409,8 +409,9 @@ function googleLayer(){
   map(id){if(G)m=new G.Map($(id),{center:{lat:48.275,lng:-3.57},zoom:11,streetViewControl:false,mapTypeControl:false});
    return {setView(a,z){if(m){m.setCenter(pos(a));m.setZoom(z)}return this},getCenter(){const c=m&&m.getCenter();return c?{lat:c.lat(),lng:c.lng()}:{lat:48.275,lng:-3.57}},removeLayer(x){x.remove()},panTo(a){if(m)m.panTo(pos(a))},fitBounds(b){if(m&&b)m.fitBounds(b,25)}}},
   tileLayer(){return {addTo(){}}},
-  circleMarker(a,o){let k,text;const w={addTo(){if(m)k=new G.Marker({map:m,position:pos(a),icon:{path:G.SymbolPath.CIRCLE,scale:10,fillColor:o.fillColor,fillOpacity:1,strokeColor:"#fff",strokeWeight:3}});return w},
-   bindPopup(t){if(k){const n=document.createElement("div");n.style.color="#000";n.textContent=t;const i=new G.InfoWindow({content:n});k.addListener("click",()=>i.open(m,k))}return w},remove(){if(k)k.setMap(null)}};return w},
+  circleMarker(a,o){let k,tag,text;const w={addTo(){if(m){k=new G.Marker({map:m,position:pos(a),icon:{path:G.SymbolPath.CIRCLE,scale:o.num?13:10,fillColor:o.fillColor,fillOpacity:1,strokeColor:"#fff",strokeWeight:3},...(o.num?{label:{text:String(o.num),color:"#fff",fontWeight:"700",fontSize:"13px"},zIndex:1000-o.num}:{})});
+    if(o.tag)tag=new G.Marker({map:m,position:pos(a),clickable:false,icon:{path:G.SymbolPath.CIRCLE,scale:10,fillOpacity:0,strokeOpacity:0,labelOrigin:new G.Point((24+o.tag.length*3.3)/10,0)},label:{text:o.tag,color:"#202124",fontSize:"11px",fontWeight:"600",className:"mtag"}})}return w},
+   bindPopup(t){if(k){const n=document.createElement("div");n.style.color="#000";n.textContent=t;const i=new G.InfoWindow({content:n});k.addListener("click",()=>i.open(m,k))}return w},remove(){if(k)k.setMap(null);if(tag)tag.setMap(null)}};return w},
   geoJSON(geo){let line,b;const w={addTo(){if(m){const path=geo.coordinates.map(c=>({lat:c[1],lng:c[0]}));line=new G.Polyline({map:m,path,strokeColor:"#4a4d52",strokeWeight:6});b=new G.LatLngBounds();path.forEach(p=>b.extend(p))}return w},getBounds(){return b},remove(){if(line)line.setMap(null)}};return w}
  };
 }
