@@ -48,3 +48,34 @@ body.tour header,body.tour main>*:not(#map):not(#navMap):not(#navHud):not(#tour)
 body.tour main>#navMap{opacity:0;pointer-events:none}
 body.tour.map3d main>#navMap{opacity:1;pointer-events:auto}
 body.tour #tourClose{margin:8px 0 0}
+/* Préparation de tournée : animation et aperçu avant le départ. */
+body:not(.tour) main{position:relative}
+#planOverlay{position:absolute;top:10px;left:54px;right:10px;z-index:1300;pointer-events:none}
+.plan-progress{display:flex;align-items:center;gap:12px;padding:13px 15px;min-height:70px;color:#fff;background:#14232e;border:1px solid #ffffff20;border-radius:17px;box-shadow:0 6px 22px #14232e3b}
+.plan-progress-copy{flex:1;min-width:0}.plan-progress strong{display:block;font-size:14px;font-weight:800;line-height:1.2}.plan-progress span{display:block;margin-top:5px;font-size:12px;color:#b1c6d0;line-height:1.3}
+.plan-orbit{position:relative;width:28px;height:28px;flex-shrink:0;display:grid;grid-template-columns:repeat(2,1fr);gap:4px;transform:rotate(45deg)}.plan-orbit i{background:#77d6a8;border-radius:50%;animation:plan-twinkle 1s infinite alternate ease-in-out}.plan-orbit i:nth-child(2){animation-delay:.15s}.plan-orbit i:nth-child(3){animation-delay:.3s}.plan-orbit i:nth-child(4){animation-delay:.45s}
+@keyframes plan-twinkle{0%{opacity:.35;transform:scale(.75)}100%{opacity:1;transform:scale(1)}}
+.plan-progress button{pointer-events:all;color:#fff;background:#344953;border:1px solid #ffffff22;padding:9px 10px;font-size:12px;border-radius:10px}.plan-error .plan-orbit{display:none}.plan-error .plan-progress{border-color:#f1a08f}.plan-error .plan-progress strong{color:#ffd2c6}
+.leaflet-interactive.plan-point-search{animation:plan-pulse 1.15s infinite ease-in-out}
+@keyframes plan-pulse{0%,100%{opacity:.65;stroke-width:2px}45%{opacity:1;stroke-width:6px}}
+.leaflet-tooltip.plan-number-tooltip{border:0!important;box-shadow:none!important;background:transparent!important;color:#fff!important;padding:0!important;font-size:12px;font-weight:850;pointer-events:none;text-shadow:0 1px 2px #14394a80}.leaflet-tooltip.plan-number-tooltip:before{display:none!important}
+#planPreview{margin:10px 10px 12px;padding:17px;border-radius:20px;border:1px solid #dce5df;background:#fff;box-shadow:0 3px 14px #14382f0c}
+.plan-heading{display:flex;gap:11px;align-items:center}.plan-check{background:#e5f5ec;color:#198553;font-size:22px;font-weight:850;width:42px;height:42px;display:grid;place-items:center;border-radius:13px;flex-shrink:0}.plan-heading h2{font-size:19px;margin:0;color:#14232e;letter-spacing:-.3px}.plan-heading p{font-size:13px;color:#61716d;margin:4px 0 0}
+.plan-metrics{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:7px;margin:17px 0;padding:13px 0;background:#f3f6f3;border-radius:13px}.plan-metrics>div{text-align:center;border-right:1px solid #dde5e0;min-width:0}.plan-metrics>div:last-child{border:0}.plan-metrics small{font-size:10px;color:#63716c;display:block;margin-bottom:5px;line-height:1.15}.plan-metrics b{font-size:19px;white-space:nowrap;color:#1c342c;font-weight:820;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+#planWarning{color:#954a0d;background:#fff4db;border-radius:10px;padding:9px 11px;font-size:13px;line-height:1.35;margin:0 0 12px}
+#launchNav.plan-launch{display:flex;width:100%;align-items:center;justify-content:center;gap:10px;padding:16px 10px;background:#1f8757;color:white;border:0;border-radius:13px;font-size:17px;font-weight:800;min-height:52px;box-shadow:0 3px 8px #15834a25}.plan-launch span{font-size:21px}
+#planReview.plan-review{width:100%;font-size:13px;color:#456359;background:transparent;border:0;padding:10px 6px 0;min-height:33px}
+@media(prefers-reduced-motion:reduce){.plan-orbit i,.leaflet-interactive.plan-point-search{animation:none}}
+/* Carte claire Hent Mat : contrôles sobres, véhicule lisible et fond vectoriel neutre. */
+#map,#navMap{background:#edf0f3}
+#map .leaflet-gl-layer{pointer-events:none;position:absolute}
+#map .leaflet-control-zoom{border:0;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px #2c405127}
+#map .leaflet-control-zoom a{width:37px;height:37px;line-height:36px;color:#35495b;background:#fbfdff;border:0;font-size:22px;font-weight:600}
+#map .leaflet-control-zoom a+a{border-top:1px solid #e1e7eb}
+#map .leaflet-control-attribution{background:#fcfdffdf;border-radius:5px 0 0 0;color:#516579;padding:2px 5px;font-size:9px}
+#map .leaflet-control-attribution a{color:#516579}
+body:not(.tour) #planOverlay{left:58px}
+.nav-car{width:58px;height:58px;filter:drop-shadow(0 2px 4px #20344845)}
+.nav-car svg{height:58px;width:58px}
+.nav-stop-marker{background:#fff;border:2px solid #286bd6;color:#24579c;box-shadow:0 2px 7px #18314b35}
+.nav-stop-marker.active{background:#206b52;color:white;border:#fff 2px solid}
