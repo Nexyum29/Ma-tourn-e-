@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GPS test Hent Mat</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>html,body{margin:0;height:100%;font-family:sans-serif}body{display:flex;flex-direction:column}#top{padding:12px;background:#2e7d4f;color:#fff;font-size:22px;font-weight:700}#map{flex:1}#bottom{padding:10px}input,button{box-sizing:border-box;width:100%;padding:13px;font-size:16px;margin-top:6px}</style></head>
+<body><div id="top">Où allez-vous ?</div><div id="map"></div>
+<div id="bottom"><div id="info"></div><input id="q" placeholder="Adresse de destination"><div id="list"></div><button id="stop" hidden>Arrêter</button></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id),map=L.map("map").setView([48.45,-3.85],11);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
+let me,dot,line,dest,steps=[],i=1,off=0,said={},busy=false,timer,follow=true,lock;
+const say=t=>{if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.lang="fr-FR";speechSynthesis.cancel();speechSynthesis.speak(u)}};
+const dist=(a,b)=>map.distance(a,b),fmt=m=>m>=1000?(m/1000).toFixed(1)+" km":Math.round(m/10)*10+" m";
+function text(s){
+ const t=s.maneuver.type,d=s.maneuver.modifier||"",road=s.name?" sur "+s.name:"";
+ const side={left:"à gauche",right:"à droite","slight left":"légèrement à gauche","slight right":"légèrement à droite","sharp left":"franchement à gauche","sharp right":"franchement à droite",straight:"tout droit",uturn:"demi-tour"}[d]||"tout droit";
+ if(t==="arrive")return "vous arrivez à destination";
+ if(t.includes("roundabout")||t==="rotary")return "au rond-point, prenez la sortie "+(s.maneuver.exit||"")+road;
+ if(d==="uturn")return "faites demi-tour";
+ if(t==="off ramp")return "prenez la sortie "+side+road;
+ if(d==="straight"||!d)return "continuez tout droit"+road;
+ return "tournez "+side+road;
+}
+// distance du véhicule au tracé, en mètres
+function away(p){
+ const k=Math.cos(p[0]*Math.PI/180),c=line.getLatLngs();let best=1e9;
+ for(let n=1;n<c.length;n++){const ax=(c[n-1].lng-p[1])*k,ay=c[n-1].lat-p[0],dx=(c[n].lng-p[1])*k-ax,dy=c[n].lat-p[0]-ay,t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)));best=Math.min(best,Math.hypot(ax+t*dx,ay+t*dy)*111320)}
+ return best;
+}
+async function route(){
+ if(!me||!dest||busy)return;busy=true;const goal=dest;
+ try{
+  const r=await(await fetch("https://router.project-osrm.org/route/v1/driving/"+me[1]+","+me[0]+";"+goal[1]+","+goal[0]+"?steps=true&overview=full&geometries=geojson")).json();
+  if(r.code!=="Ok")throw 0;if(dest!==goal)return;
+  const way=r.routes[0];if(line)line.remove();
+  line=L.polyline(way.geometry.coordinates.map(c=>[c[1],c[0]]),{color:"#2e7d4f",weight:7}).addTo(map);
+  steps=way.legs[0].steps;i=1;said={};off=0;
+  const eta=new Date(Date.now()+way.duration*1000).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
+  $("info").textContent=fmt(way.distance)+" · arrivée vers "+eta;guide();
+ }catch(e){$("top").textContent="Itinéraire indisponible"}finally{busy=false}
+}
+function guide(){
+ const s=steps[i];if(!s)return;
+ const d=dist(me,[s.maneuver.location[1],s.maneuver.location[0]]),t=text(s);
+ $("top").textContent="Dans "+fmt(d)+", "+t;
+ const stage=d<40?"now":d<220?"near":d<550?"far":"";
+ if(stage&&!said[i+stage]){said[i+stage]=1;say(stage==="now"?t:"Dans "+fmt(d)+", "+t)}
+ if(d<60)said[i+"close"]=Math.min(said[i+"close"]||d,d);
+ // étape passée : très près, ou on s'éloigne après s'en être approché
+ if(d<20||(said[i+"close"]&&d>said[i+"close"]+25)){
+  if(i===steps.length-1)return end("Vous êtes arrivé");
+  i++;guide();
+ }
+}
+function end(msg){dest=null;steps=[];if(line)line.remove();line=null;$("top").textContent=msg;say(msg);$("stop").hidden=true;$("q").hidden=false;$("info").textContent=""}
+navigator.geolocation.watchPosition(p=>{
+ if(p.coords.accuracy>60&&me)return;
+ me=[p.coords.latitude,p.coords.longitude];
+ if(!dot)dot=L.circleMarker(me,{radius:9,color:"#fff",fillColor:"#ff9500",fillOpacity:1}).addTo(map);else dot.setLatLng(me);
+ if(follow)map.setView(me,dest?17:13);
+ if(dest&&!line)route();
+ if(!line)return;
+ off=away(me)>60?off+1:0;
+ if(off>=3){say("Recalcul de l'itinéraire");off=0;route()}else guide();
+},()=>$("top").textContent="Autorisez la position GPS",{enableHighAccuracy:true});
+map.on("dragstart",()=>follow=false);
+$("q").oninput=()=>{clearTimeout(timer);timer=setTimeout(async()=>{
+ const q=$("q").value.trim();$("list").textContent="";if(q.length<3)return;
+ try{const r=await(await fetch("https://data.geopf.fr/geocodage/search?autocomplete=1&limit=4&q="+encodeURIComponent(q)+(me?"&lat="+me[0]+"&lon="+me[1]:""))).json();
+  $("list").textContent="";r.features.forEach(f=>{const b=document.createElement("button");b.textContent=f.properties.label;b.onclick=async()=>{
+   dest=[f.geometry.coordinates[1],f.geometry.coordinates[0]];follow=true;$("list").textContent="";$("q").value="";$("q").hidden=true;$("stop").hidden=false;say("C'est parti");
+   try{lock=await navigator.wakeLock.request("screen")}catch(e){}
+   $("top").textContent=me?"Calcul…":"En attente du GPS…";route()};$("list").append(b)});
+ }catch(e){}},300)};
+$("stop").onclick=()=>end("Où allez-vous ?");
+</script></body></html>
