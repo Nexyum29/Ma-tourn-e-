@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,7 +48,9 @@ jobs:
           EOF
 
       - name: Numero de version
-        run: sed -i "s/versionCode = [0-9]*/versionCode = $((100 + GITHUB_RUN_NUMBER))/" source/MaTourneeAndroid/app/build.gradle.kts
+        run: |
+          N=$((100 + GITHUB_RUN_NUMBER))
+          sed -i "s/versionCode = [0-9]*/versionCode = $N/; s/versionName = .*/versionName = \"$N\"/" source/MaTourneeAndroid/app/build.gradle.kts
 
       - name: Build debug APK
         working-directory: source/MaTourneeAndroid
@@ -56,3 +61,8 @@ jobs:
           name: Ma-Tournee-APK
           path: source/MaTourneeAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publier la mise a jour
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$((100 + GITHUB_RUN_NUMBER))" source/MaTourneeAndroid/app/build/outputs/apk/debug/app-debug.apk --title "Ma Tournee $((100 + GITHUB_RUN_NUMBER))" --notes "Mise a jour" --latest
