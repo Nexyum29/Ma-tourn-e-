@@ -33,7 +33,8 @@
     paint('landcover_sand',{'fill-color':'#ebe5d7'});
     const area=byId('road_area_pattern');if(area){delete area.paint['fill-pattern'];Object.assign(area.paint,{'fill-color':'#e8ebee','fill-opacity':.85})}
     paint('building',{'fill-color':colors.building,'fill-outline-color':'#ccd5de','fill-opacity':.88});
-    paint('building-3d',{'fill-extrusion-color':'#d7e0e7','fill-extrusion-opacity':.72});if(mode==='plan')hide('building-3d');
+    // Keep the perspective, but avoid the costly extruded geometry during driving.
+    hide('building-3d');
     // Gray road hierarchy, wider contrast on primary/secondary axes. Keep all filters, direction arrows and road names from the open style.
     for(const l of st.layers){
       const id=l.id;if(l.type==='line'&&/^(road|bridge|tunnel)_/.test(id)){
@@ -73,28 +74,60 @@
     fallback(gen){if(gen!==this.generation)return;this.suspend();this.paused=false;this.ensureRaster()}
     suspend(){this.paused=true;this.generation++;this.pending=false;clearTimeout(this.timer);if(this.layer){try{if(this.map.hasLayer(this.layer))this.map.removeLayer(this.layer)}catch(e){/* raster below remains usable */}this.layer=null}this.map.getContainer().classList.remove('hent-vector-ready');const pane=this.map.getPane('hentVectorPane');if(pane)pane.style.opacity='0'}
   }
+  // The marker and native camera receive the same target and interpolation duration.
+  // Limit DOM updates to ~30 fps; stop requesting frames once the last real fix is reached.
+  class MotionPlayer{
+    constructor(paint,camera){this.motion=new root.HentNav.Motion();this.paint=paint;this.camera=camera;this.raf=0;this.lastDraw=-Infinity;this.dead=false}
+    update(p,heading,follow,force=false){
+      if(this.dead)return;
+      const now=performance.now(),t=this.motion.push(p,heading,now);
+      if(!t&&!force)return;
+      if(t){this.cancelFrame();this.paint(this.motion.sample(now));this.lastDraw=now;if(t.duration)this.raf=requestAnimationFrame(this.tick)}
+      const active=this.motion.transition;
+      if(follow&&active){const remaining=Math.max(0,active.at+active.duration-now);this.camera(active.to,force?Math.max(remaining,300):remaining,!t&&force,t?.duration===0)}
+    }
+    tick=(now)=>{this.raf=0;if(this.dead)return;const sample=this.motion.sample(now);if(!sample)return;
+      if(sample.done||now-this.lastDraw>=31){this.paint(sample);this.lastDraw=now}if(!sample.done)this.raf=requestAnimationFrame(this.tick)}
+    cancelFrame(){if(this.raf)cancelAnimationFrame(this.raf);this.raf=0}
+    destroy(){this.dead=true;this.cancelFrame()}
+  }
+  root.HentMotionPlayer=MotionPlayer;
   class NavMap{
-    constructor(container,onFree,onReady){this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=16.5;this.start()}
+    constructor(container,onFree,onReady,flat=false){this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.start()}
     async start(){try{const [lib,style]=await Promise.all([load(),getStyle('nav')]);if(this.dead)return;
       if(typeof lib.supported==='function'&&!lib.supported())throw Error('WebGL indisponible');this.lib=lib;this.container.style.display='block';
-      this.map=new lib.Map({container:this.container,style,center:this.pos?[this.pos.lon,this.pos.lat]:[-3.57,48.275],zoom:this.zoom,pitch:49,bearing:0,maxPitch:58,attributionControl:{compact:false}});
+      this.map=new lib.Map({container:this.container,style,center:this.pos?[this.pos.lon,this.pos.lat]:[-3.57,48.275],zoom:this.zoom,pitch:this.flat?0:45,bearing:0,maxPitch:55,attributionControl:{compact:false},fadeDuration:0});
       this.map.on('dragstart',e=>{if(e.originalEvent)this.onFree()});this.map.on('zoomstart',e=>{if(e.originalEvent)this.onFree()});this.map.on('rotatestart',e=>{if(e.originalEvent)this.onFree()});
       this.map.on('error',()=>{if(!this.ready)this.fail()});this.map.on('webglcontextlost',()=>this.fail());this.timer=setTimeout(()=>{if(!this.ready)this.fail()},15000);
       this.map.once('load',()=>{if(this.dead)return;clearTimeout(this.timer);this.map.addSource('hent-route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
         const before=this.map.getStyle().layers.find(l=>l.id==='highway-name-minor')?.id;
         const line=(id,color,width,opacity)=>this.map.addLayer({id,type:'line',source:'hent-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':color,'line-width':width,'line-opacity':opacity}},before);
         line('hent-route-halo','#f8fbff',14,.98);line('hent-route-outline','#2052ad',10.5,1);line('hent-route-line','#3478e8',7.5,1);
-        this.ready=true;this.onReady(true);this.map.resize();this.setRoute(this.route);this.setStops(this.positions);if(this.pos)this.update(this.pos,this.bearing,this.zoom,this.follow);});
+        this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial));
+        this.ready=true;this.map.resize();this.setRoute(this.route);this.setStops(this.positions);this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);});
     }catch(e){this.fail()}}
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
     setRoute(geo){this.route=geo;if(this.ready)this.map.getSource('hent-route').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setStops(stops){this.positions=stops;if(!this.ready)return;this.markers.forEach(m=>m.remove());this.markers=[];
       stops.slice(0,20).forEach((s,i)=>{const el=document.createElement('div');el.className='nav-stop-marker'+(i===0?' active':'');el.textContent=String(i+1);el.title=s.address||s.name||'';this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
-    update(p,heading,zoom,follow=true){this.pos=p;this.bearing=heading??this.bearing;this.zoom=zoom;this.follow=follow;if(!this.ready)return;
+    paintCar(p){if(!this.ready)return;
       if(!this.car){const el=document.createElement('div');el.className='nav-car';el.innerHTML=carSVG;this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
-      this.car.setLngLat([p.lon,p.lat]);this.car.setRotation(this.bearing);
-      if(follow){const sheet=document.getElementById('tour').offsetHeight,top=document.getElementById('navHud').offsetHeight,visible=Math.max(50,this.container.clientHeight-top-sheet),offset=top+visible*.72-this.container.clientHeight/2;this.map.easeTo({center:[p.lon,p.lat],bearing:this.bearing,zoom,pitch:49,offset:[0,offset],duration:450,essential:true});}}
-    destroy(){this.dead=true;this.ready=false;clearTimeout(this.timer);if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
+      this.car.setLngLat([p.lon,p.lat]);if(this.drawHeading===undefined||Math.abs(root.HentNav.angleDelta(this.drawHeading,p.heading))>=.5||p.done){this.car.setRotation(p.heading);this.drawHeading=p.heading}
+    }
+    moveCamera(p,duration,force,initial){if(!this.ready||!this.follow)return;
+      const sheet=document.getElementById('tour').offsetHeight,top=document.getElementById('navHud').offsetHeight,
+        visible=Math.max(30,this.container.clientHeight-top-sheet),
+        padding={top:Math.max(0,top+visible*.38),bottom:Math.max(0,sheet),left:0,right:0};
+      // Stable zoom and shortest rotation across north. Native camera easing, one call per useful fix.
+      const options={center:[p.lon,p.lat],bearing:this.flat?0:p.heading,zoom:this.zoom,pitch:this.flat?0:45,padding};
+      if(!this.cameraStarted||initial){this.cameraStarted=true;this.map.jumpTo(options)}
+      else this.map.easeTo({...options,duration:Math.round(duration),easing:t=>t,essential:true});
+    }
+    update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;if(this.ready)this.player.update(p,this.bearing,follow,force)}
+    release(){this.follow=false;this.map?.stop()}
+    setFlat(flat){this.flat=flat;if(!this.ready)return;if(this.follow&&this.pos)this.update(this.pos,this.bearing,true,true);
+      else this.map.easeTo({pitch:flat?0:45,bearing:flat?0:this.map.getBearing(),duration:350})}
+    destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
   }
   root.HentPlanMap=PlanMap;root.HentNavMap=NavMap;
 })(window);

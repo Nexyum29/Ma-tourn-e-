@@ -48,7 +48,7 @@
     const m=n.maneuvers[i],remaining=Math.max(0,n.total-n.progress),distance=Math.max(0,m.at-n.progress);
     const goal=n.maneuvers.at(-1).step.maneuver.location,goalDist=dist(p,goal);
     const actualRemaining=Math.max(remaining,Math.min(goalDist,80));
-    const arrived=!off&&goalDist<=Math.max(18,Math.min(30,accuracy+10))&&remaining<30;
+    const arrived=!off&&accuracy<=35&&(!Number.isFinite(pos.speed)||pos.speed<=6)&&goalDist<=Math.max(18,Math.min(30,accuracy+10))&&remaining<30;
     const current=n.segments.find(s=>s.at+s.len>n.progress)||n.segments.at(-1);
     const stepDuration=()=>{if(!current)return 0;const s=n.maneuvers[current.step].step;const start=n.maneuvers[current.step].at,end=n.maneuvers[current.step+1]?.at??n.total;return s.duration*Math.max(0,1-(n.progress-start)/Math.max(1,end-start))+n.maneuvers.slice(current.step+1).reduce((a,x)=>a+(x.step.duration||0),0)};
     let voice='';if(arrived&&!n.arrived){n.arrived=true;voice='Vous êtes arrivé à destination.'}
@@ -56,5 +56,33 @@
       if(stage&&!n.said.has(k)){for(let t=1;t<=stage;t++)n.said.add(i+':'+t);voice=(stage===3?'':`Dans ${format(distance)}, `)+m.info.title.toLowerCase()+(m.info.road?' sur '+m.info.road:'');}}
     return {info:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived,voice,off,reroute:n.offCount>=3&&now-n.offSince>=3500,point:chosen&&!off?chosen.point:p,heading:current?bearing(current.a,current.b):null};
   }
-  const api={dist,bearing,format,instruction,makeRoute,update};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
+  // Display only: interpolate between confirmed fixes, never predict future GPS coordinates.
+  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  const angleDelta=(a,b)=>((b-a+540)%360)-180;
+  const norm=a=>((a%360)+360)%360;
+  class Motion {
+    constructor(){this.transition=null;this.lastFix=null;this.interval=1000}
+    sample(now){
+      const t=this.transition;if(!t)return null;
+      const progress=t.duration?clamp((now-t.at)/t.duration,0,1):1;
+      return {lat:t.from.lat+(t.to.lat-t.from.lat)*progress,lon:t.from.lon+(t.to.lon-t.from.lon)*progress,
+        heading:norm(t.from.heading+angleDelta(t.from.heading,t.to.heading)*progress),done:progress===1};
+    }
+    push(pos,heading,now){
+      const stamp=pos.timestamp??now;
+      if(this.lastFix!==null&&stamp<=this.lastFix)return null;
+      const prev=this.transition?.to;
+      if(this.lastFix!==null){const gap=stamp-this.lastFix;if(gap>0&&gap<5000)this.interval=.65*this.interval+.35*gap;else this.interval=1000}
+      this.lastFix=stamp;
+      const to={lat:pos.lat,lon:pos.lon,heading:Number.isFinite(heading)?norm(heading):prev?.heading??0};
+      if(!prev){return this.transition={from:to,to,at:now,duration:0}}
+      const meters=dist([prev.lon,prev.lat],[pos.lon,pos.lat]),stationary=Number.isFinite(pos.speed)?pos.speed<1.1:meters<4;
+      if(stationary&&meters<=clamp((pos.accuracy??10)*.45,3,9)){to.lat=prev.lat;to.lon=prev.lon;to.heading=prev.heading}
+      else if(stationary||Math.abs(angleDelta(prev.heading,to.heading))<5)to.heading=prev.heading;
+      const from=this.sample(now);
+      if(dist([prev.lon,prev.lat],[to.lon,to.lat])<.2&&Math.abs(angleDelta(prev.heading,to.heading))<.5)return null;
+      return this.transition={from,to,at:now,duration:Math.round(clamp(this.interval*.98,350,1950))};
+    }
+  }
+  const api={dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

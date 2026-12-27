@@ -1,5 +1,5 @@
-const CACHE='hentmat-gps-v16';
-const FILES=['./','./index.html','./navigation.css','./navigation.js','./navigation-map.js','./leaflet-maplibre-gl.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+const CACHE='hentmat-gps-v17';
+const FILES=['./','./index.html','./navigation.css?v=17','./navigation.js?v=17','./navigation-map.js?v=17','./leaflet-maplibre-gl.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==CACHE).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 // Réseau d'abord (mises à jour), cache si hors connexion
