@@ -1,49 +1,80 @@
-HENT MAT – version 18, carte en plein écran + saisie rapide + fiches et couleurs (prototype de test)
+HENT MAT – version 19 GPS (prototype Android)
 
 INSTALLATION DANS TON DEPOT GITHUB EXISTANT
-1. Décompresser le ZIP de mise à jour sur le téléphone ou l'ordinateur.
-2. À la racine du dépôt Ma-tourn-e- (branche main), mettre à jour ces 7 fichiers, en remplaçant ceux déjà présents :
-   index.html
-   navigation.css
-   navigation.js
-   navigation-map.js
-   leaflet-maplibre-gl.js
-   sw.js
-   MaTournee-projet-Android-test.zip (ne pas décompresser ce ZIP intérieur)
-3. Faire un seul commit si possible. Les autres fichiers, notamment .github/workflows/android.yml, le manifeste PWA, les icônes et les anciens ZIP, restent en place.
-4. Attendre la publication de la page GitHub Pages et le résultat du workflow Android CI/Build Ma Tournee APK. Après une compilation réussie, installer la nouvelle version proposée par l'application ou télécharger l'APK depuis les Releases GitHub. Ne pas désinstaller l'ancienne application (elle contient les tournées enregistrées). La signature fixe existante est conservée dans le workflow.
-5. Fermer puis rouvrir l'application pour récupérer la page et les nouveaux scripts. Le numéro affiché sur l'écran de préparation est v18.
+1. Décompresser ce ZIP sur le téléphone ou ordinateur.
+2. Ajouter/remplacer à la racine du dépôt Ma-tourn-e- (branche main) :
+   index.html, navigation.css, navigation.js, navigation-map.js,
+   leaflet-maplibre-gl.js, tour-engine.js, logo-hent-mat.png, sw.js,
+   account.js, firebase-config.js, MaTournee-projet-Android-test.zip.
+   Ne pas décompresser le ZIP Android intérieur.
+   Les fichiers FIREBASE-SETUP.txt et firestore.rules sont les instructions
+   et règles de sécurité pour préparer les comptes.
+3. Faire un seul commit, conserver les autres fichiers existants, notamment
+   .github/workflows/android.yml, manifest.webmanifest, icon-192.png et
+   icon-512.png. Le logo d'origine est repris dans logo-hent-mat.png.
+4. Attendre la mise à jour de GitHub Pages et que GitHub Actions compile l'APK.
+   Installer la nouvelle version sans désinstaller l'ancienne : même identifiant
+   d'application et même processus de signature. Si tu n'as pas encore configuré
+   Firebase, ne modifie pas firebase-config.js.
+5. Fermer puis rouvrir l'application. L'écran principal doit afficher v19.
 
-NOUVEAUTÉS V18
-- Écran principal centré sur la carte, panneau de préparation à trois hauteurs (tirer la poignée ou toucher), boutons position et vue d’ensemble.
-- Recherche ouverte dans un panneau dédié : choisir une suggestion ajoute l’arrêt immédiatement et laisse la saisie ouverte. Les résultats d’adresses privilégient la zone des derniers arrêts ; une adresse avec numéro évite les appels de recherche d’entreprises superflus. La saisie au clavier et la recherche d’entreprise restent possibles.
-- Toucher une ligne ouvre la fiche : sept couleurs de point, nombre de colis, durée, horaires, fermeture le midi, modification d’adresse, duplication, ordre et actions de livraison. Enregistrer pour appliquer. La couleur est conservée à l’optimisation et dans l’historique ; les points du GPS gardent la couleur choisie.
-- Départ, fin, durée par défaut, bilan et actions supplémentaires sont accessibles par la roue dentée sur le panneau de préparation. Le départ par défaut utilise la position GPS ; une adresse manuelle peut être choisie.
-- Clôture avec une fenêtre Hent Mat, compteurs colis livrés / arrêts absents / restants et choix de continuer. Les arrêts non traités sont conservés dans l’historique ; « Reprendre une tournée précédente » permet de récupérer ses adresses depuis un écran vide. Les horaires doivent être contrôlés.
+V19
+- Sélection d'une suggestion : ouverture directe de la fiche de l'arrêt.
+  Enregistrer ou Enregistrer et ajouter une adresse.
+- Priorités : Premier, Auto, Dernier. Plusieurs étapes d'une même priorité
+  peuvent être optimisées entre elles. Les horaires sont pris en compte ;
+  si un horaire est impossible, une alerte est affichée.
+- Arrêts livrés et absents grisés sur la carte et dans la liste des traités,
+  en conservant la couleur d'origine. Toucher pour réactiver et réoptimiser.
+  Un colis redevient à traiter ; les compteurs correspondants sont corrigés.
+- Pendant le GPS, toucher un arrêt sur la carte ou dans la liste coulissante.
+  « Y aller maintenant et réoptimiser » force cet arrêt en premier pour ce
+  calcul (sans changer sa préférence Premier/Auto/Dernier enregistrée).
+  Le GPS vise cet arrêt puis réoptimise les suivants depuis la position GPS.
+  Un arrêt traité peut aussi être réactivé et visité immédiatement.
+  En cas d'échec réseau, le nouvel arrêt choisi reste ciblé et un message
+  annonce que la réorganisation n'a pas abouti. A l'arrêt, réessayer.
+- Appui long (~0,65 s) sur la carte de préparation : ajoute un point précis,
+  ouvre sa fiche, recherche une adresse indicative si disponible. Si le texte
+  d'adresse est modifié manuellement, l'application géocode la nouvelle adresse.
+- Paramètres : Tournée, Navigation, Apparence. Durée par défaut 2 minutes
+  (un autre réglage sauvegardé sera conservé). Départ, fin, pause estimée,
+  couleur, voix, 2D/3D, annonce et vibration à l'arrivée, écran allumé,
+  thème, points traités, libellés. Pause prise en compte dans les estimations,
+  pas de déclenchement automatique d'un arrêt de pause pendant le GPS.
+  Si l'adresse de départ ou de fin par défaut n'est pas enregistrée,
+  le départ GPS ou la fin au dernier arrêt servent de secours.
+- Seul le GPS intégré est disponible. Pas de taille du véhicule ni de paramètre
+  de GPS externe, ni de catégorie Données. Le logo d'origine est rétabli.
+- Comptes facultatifs préparés : voir FIREBASE-SETUP.txt. NON activés par défaut.
 
-FONCTIONS V17 CONSERVÉES
-- Animation progressive du véhicule ENTRE les points GPS confirmés, synchronisée avec le mouvement de caméra. Cap stabilisé à basse vitesse et zoom fixe pour limiter les à-coups. Pas d'extrapolation d'une position lorsque le signal est perdu.
-- Rendu en perspective plus léger : suppression des bâtiments extrudés pendant le guidage, sans changer l'apparence claire de la carte. Bouton Vue 2D / Vue 3D pour choisir une vue légère ou en perspective ; carte Leaflet 2D de secours si WebGL échoue.
-- Détection de l'arrivée lorsque le véhicule est près de la destination, avec une précision GPS suffisante et une vitesse faible : écran de guidage vert, annonce vocale et message visible. La validation Livré ou Absent reste manuelle.
-- Le GPS externe et son sélecteur ne sont plus affichés sur l'écran de guidage. Le réglage et le démarrage externe depuis la liste restent disponibles uniquement en mode Google hérité.
-- La poignée du panneau inférieur remplace le bouton Arrêts : glisser vers le haut (ou toucher) pour ouvrir la liste, vers le bas pour la réduire. Le GPS et les commandes de livraison restent accessibles. Faire défiler les adresses dans le panneau ouvert ; les poignées et flèches permettent toujours de modifier l'ordre lorsque tu es à l'arrêt.
-- Liste des arrêts modernisée : adresse et commune séparées si le code postal est présent, ordre bien visible, actions compactes, options de durée / déplacement / suppression sous le menu ⋯ de chaque arrêt.
+FONCTIONS CONSERVÉES
+Carte plein écran et fond OpenFreeMap, panneau de préparation à 3 hauteurs,
+recherche de proximité, optimisation animée et aperçu du trajet, navigation
+intégrée avec interpolation entre positions GPS, vue 2D de secours, annonce
+d'arrivée, validation manuelle Livré/Absent, panneau GPS coulissant, clôture,
+historique et reprise de tournée.
 
-STYLE
-- Carte de préparation vectorielle 2D et navigation en perspective 3D allégée : fond clair, routes grises hiérarchisées, végétation pastel, moins de points d’intérêt, tracé bleu contrasté, arrêts numérotés et petit fourgon orienté selon le cap.
-- OpenFreeMap et MapLibre GL en ligne, sans ajout de service payant ni de clé. Le fond raster Leaflet reste utilisable comme secours si la carte vectorielle ne se charge pas. Le mode Google hérité reste disponible mais n’a pas été retesté dans cette version.
-
-TEST CONSEILLE (sur des adresses fictives ou lieux publics, à l'arrêt)
-- Vérifier le réglage Menu > Paramètres > GPS Hent Mat · données libres (sans Google). Il est activé par défaut pour les nouvelles tournées libres. Si une tournée Google existante est en cours, terminer/clôturer celle-ci avant de passer au mode libre ; ne pas effacer l'application.
-- Ajouter deux ou trois arrêts, puis « Optimiser la tournée ». La carte se recentre, les points pulsent pendant le calcul, puis l’ordre des arrêts est mis à jour et le trajet bleu se dessine. Le récapitulatif indique la distance, le temps de conduite et la fin estimée. Appuyer ensuite sur « Lancer la navigation » lorsque tu es prêt. Le mode « Démarrer sans optimiser » reste possible. Si tu as déjà installé la v17, seuls index.html, navigation.css, navigation-map.js et sw.js ont changé ; les sept fichiers sont fournis pour une installation complète.
-- Autoriser la position précise. Le GPS intégré calcule et trace la route vers l'arrêt courant, affiche le prochain virage, l'ETA et la distance restante. Le guidage vocal utilise Android ou la synthèse vocale du navigateur.
-- Le bouton haut-parleur coupe/réactive le son ; la cible ⌖ recentre la carte. La carte suit le cap avec un zoom stable en perspective. La vue 2D peut être sélectionnée pour un rendu plus léger ; sinon une carte Leaflet 2D reste utilisable si MapLibre échoue.
-- « Colis livré » (ou « Absent ») déclenche le calcul vers l'arrêt suivant sans ouvrir une autre application. L'arrivée n'est pas une preuve de livraison : la validation reste manuelle. Le GPS externe a été retiré de l’écran de conduite ; utiliser manuellement un outil de navigation fiable de secours si nécessaire.
-- Faire un essai à l'arrêt puis avec un accompagnant avant de s'en servir en tournée. Garder un outil de navigation fiable de secours ; ne jamais manipuler le téléphone en conduisant.
-
-LIMITES
-- Version en ligne seulement. Les données cartographiques OpenStreetMap/OpenFreeMap sont gratuites ; le serveur public OSRM est un service de démonstration sans disponibilité garantie. Ne pas faire de demande de masse ni utiliser de données personnelles de vrais clients sur ce prototype ; pour un usage professionnel quotidien, prévoir un service de routage et un traitement des données autorisés.
-- Les tests JavaScript et du parcours dans Chromium ont été réalisés avec positions et réponses de route simulées (MapLibre et Leaflet). L’optimisation et son animation, le nouvel ordre, le tracé, la gestion d’erreur et le départ manuel du GPS ont été vérifiés avec des données simulées, et une vraie réponse OSRM de test a été vérifiée. Le rendu de la carte avait été vérifié avec les vraies tuiles OpenFreeMap en v16. La v17 a été testée dans Chromium avec les bibliothèques réelles MapLibre et Leaflet, un fond cartographique de test, des relevés GPS et des réponses routières simulés : interpolation progressive, arrêt sans animation persistante, rotation, déplacement manuel / recentrage, mode 2D, arrivée, ouverture et fermeture du panneau glissant et nouvelle liste. La v18 a également été testée dans Chromium avec les bibliothèques de carte réelles et des données de test : saisie successive d’adresses, modification et couleur d’arrêt, étirement du panneau, optimisation, guidage, clôture/annulation, conservation et reprise de tournée. L’APK n’a pas été recompilé ici ; le comportement du clavier tactile, la fluidité réelle, la localisation et la synthèse vocale sur Android restent à valider sur ton appareil.
-- La navigation est prévue écran allumé ; pas de service de localisation Android en arrière-plan garanti écran verrouillé. L'Android existant garde volontairement l'écran allumé. Le cap dépend de la précision du GPS et du déplacement. Le lissage de la position affichée peut introduire un léger retard visuel (en général de l’ordre d’un intervalle GPS) ; les instructions utilisent les mesures réelles. Des relevés irréguliers ou des performances graphiques limitées peuvent encore occasionner des à-coups.
-- Ce n'est pas un GPS certifié et les estimations OSRM ne prennent pas en compte le trafic en temps réel. Respecter les panneaux, les restrictions de circulation et les conditions réelles. Le plafond de 60 arrêts du calcul d'optimisation existant n'a pas été modifié.
-- Le mode Google hérité reste disponible pour la compatibilité avec les anciennes tournées mais utilise le GPS externe. La clé Google existante doit rester correctement restreinte côté compte Google ; le GPS libre n'en a pas besoin.
+LIMITES ET TESTS
+- Prototype de test : pas d'APK compilé ici. Les tests de la logique et de
+  l'interface ont utilisé Chromium, les bibliothèques Leaflet/MapLibre réelles,
+  un fond cartographique de test et réponses d'adresses/routage/GPS simulées.
+  Fluidité réelle, GPS, permissions, clavier et vibration restent à tester
+  sur Android. L'écran allumé nécessite le nouvel APK pour le pont natif.
+- Plafond de 60 arrêts par optimisation inchangé. Pour 80–120 colis ce n'est
+  pas nécessairement 80–120 adresses ; les tournées dépassant ce plafond doivent
+  être scindées ou nécessiteront une future évolution du moteur.
+- Internet requis. Les tuiles OpenFreeMap et OSM, les API d'adresses et le
+  serveur OSRM de démonstration peuvent avoir des limites/disponibilités.
+  Le serveur de démonstration OSRM n'est pas une solution de production
+  garantie pour 15 livreurs quotidiens : prévoir une instance autorisée
+  avant ce déploiement. Aucun nouvel abonnement acheté.
+- Aucun trafic en temps réel ni GPS certifié. Toujours suivre la signalisation,
+  ne manipuler les arrêts qu'à l'arrêt.
+- Les éventuels anciens points avec données Google sont retirés de la tournée
+  active ; le texte saisi disponible est conservé dans mt_legacy_recovery.
+  Les anciennes archives restent locales ; il faut ressaisir ces adresses
+  pour les retrouver dans la carte libre.
+- La sauvegarde Firebase est facultative, non configurée et non testée en
+  production. Ne pas synchroniser de réelles données clients avant validation
+  de la configuration, des règles d'accès et de la confidentialité.

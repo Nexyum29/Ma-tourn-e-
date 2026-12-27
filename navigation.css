@@ -313,3 +313,28 @@ body:not(.tour) #planOverlay{top:64px;left:12px;right:12px;z-index:1250}
 #homeSheet[data-level="0"] #homeScroll{display:none}
 body.home-dialog-open #homeHeader{opacity:.55}
 body.home-dialog-open #homeHeader #menuBtn{pointer-events:none}
+
+/* V19 – individual settings and reversible stops */
+.home-original-logo{width:33px;height:33px;object-fit:contain;border-radius:8px;display:block}
+#settings,#accountPanel{padding:0;background:transparent;border:0;box-shadow:none}
+.pref-group{background:#fff;border:1px solid #e1e7e3;border-radius:17px;padding:14px;margin:9px 0 13px;color:#213b2d}
+.pref-group h3{margin:0 0 12px;font-size:16px;color:#206b52;font-weight:800}
+.pref-group label:not(.pref-check){display:block;font-size:13px;font-weight:650;margin:10px 0 5px}
+.pref-group input:not([type=checkbox]),.pref-group select{width:100%;margin:0 0 5px;color:#263b32;background:#f7f9f8}
+.pref-group .pref-check{display:flex;align-items:center;gap:10px;font-size:14px;padding:10px 0;border-bottom:1px solid #eef2ef}
+.pref-check input[type=checkbox]{width:19px;height:19px;min-width:19px;accent-color:#206b52;margin:0}
+#accountPanel button{display:block;width:100%;margin-top:8px}#accountStatus{line-height:1.55;font-size:14px;color:#53645b}
+.priority-picker{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:#edf2ef;border-radius:13px}
+.priority-picker button{font-size:14px;border:0;background:transparent;color:#53645b;box-shadow:none;border-radius:10px;min-height:43px;padding:5px}
+.priority-picker button[aria-pressed=true]{background:#fff;color:#186748;box-shadow:0 1px 5px #123e2520;font-weight:800}
+.processed-title{font-size:14px;color:#7a8883;margin:16px 0 8px;padding:0 8px}.processed-row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:#f2f4f4;color:#76817d;border:1px solid #e4e8e7;border-radius:14px;padding:11px;margin:6px 0;box-shadow:none;font-weight:500;min-height:58px}.processed-row .stop-address{flex:1;min-width:0;color:#6b7572}.processed-row strong{color:inherit}.processed-row .stop-town{color:inherit}.processed-badge{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:#a2aaa7;color:white;font-size:16px;font-weight:800}.processed-state{display:block;font-size:11px;font-weight:650;margin-top:3px;color:#697671}
+.nav-stop-marker.processed{background:#e2e5e5;color:#687473;border-color:white}.nav-stop-marker{cursor:pointer;padding:0;overflow:visible}.nav-marker-label{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);white-space:nowrap;max-width:145px;overflow:hidden;text-overflow:ellipsis;border:1px solid #d5dad9;border-radius:5px;background:#fff;color:#35433e;font-size:10px;padding:2px 4px;box-shadow:0 1px 4px #0001}
+.hent-name-tooltip{border-radius:8px;font-size:11px;font-weight:700;color:#35433e;padding:3px 6px}
+.point-card h2{font-size:20px;line-height:1.3;margin:8px 0}.point-status{font-size:12px;font-weight:800;color:#206b52;text-transform:uppercase;letter-spacing:.04em}.point-card .home-note{font-size:12px;line-height:1.4}.point-card button{width:100%;margin-top:8px}#navReplanStatus{padding:5px 9px;margin:5px 0;background:#e6f4ea;color:#216b46;border-radius:9px;font-size:12px;font-weight:700}
+body.pref-dark{--hm-green:#68c9a0;--hm-text:#ecf4ee;--hm-line:#354940;--hm-muted:#afc2b9;color:#e8f0ed;background:#17231e}
+body.pref-dark :is(#homeSheet,#homeDialog,#drawer,#tour,#settings,#accountPanel,.pref-group,.close-card,#trip,.home-stop,.home-brand,.config-block,.plan-card,.nav-next,.home-search,.home-secondary,.priority-picker button[aria-pressed=true],.address-result,.home-footer,.home-modal-head,.home-sheet-head){background:#202f29;color:#e8f0ed;border-color:#3a4b43}
+body.pref-dark :is(input:not([type=checkbox]),select,textarea,.priority-picker,.processed-row,.stop-order-controls,.nav-metrics){background:#2b3c34;color:#e8f0ed;border-color:#46564d}
+body.pref-dark :is(.stop-address,.stop-town,.home-note,.home-label,.config-block h3,.pref-group h3,.home-brand b,.point-status,#accountStatus,.processed-state){color:#b6d6c6}
+body.pref-dark .leaflet-tile-pane{filter:brightness(.7) saturate(.7)}body.pref-dark .nav-replan-status{color:#d5f3e5}
+.home-original-logo{width:39px;height:39px;object-fit:cover}.home-brand{padding:3px 12px 3px 5px}
+.home-logo-frame{position:relative;display:block;width:40px;height:40px;flex:0 0 40px;overflow:hidden;border-radius:8px;background:#fff}.home-logo-frame .home-original-logo{position:absolute;width:90px;height:90px;max-width:none;left:-25px;top:-20px;border-radius:0}

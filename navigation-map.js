@@ -55,6 +55,7 @@
     }
     // Hide low-priority points of interest, keeping higher priority transport landmarks and all place/street names.
     hide('poi_r20');hide('poi_r7');if(mode==='nav')hide('poi_r1');
+    if(root.HentDark){const dark=v=>{if(typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)){const r=parseInt(v.slice(1,3),16),g=parseInt(v.slice(3,5),16),b=parseInt(v.slice(5,7),16),l=(r+g+b)/3;return '#'+[r,g,b].map(c=>Math.round(Math.max(0,Math.min(255,235-l*.78+(c-l)*.65)))).map(n=>n.toString(16).padStart(2,'0')).join('')}return Array.isArray(v)?v.map(dark):v};for(const l of st.layers){for(const k of Object.keys(l.paint||{}))if(k.endsWith('-color'))l.paint[k]=dark(l.paint[k])}}
     return st;
   }
   async function getStyle(mode){if(!stylePromise){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);stylePromise=fetch(STYLE,{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Style indisponible');return r.json()}).then(st=>{if(!Array.isArray(st.layers)||!st.sources)throw Error('Style invalide');return st;}).finally(()=>clearTimeout(timer)).catch(e=>{stylePromise=null;throw e})}return makeStyle(await stylePromise,mode);}
@@ -109,7 +110,7 @@
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
     setRoute(geo){this.route=geo;if(this.ready)this.map.getSource('hent-route').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setStops(stops){this.positions=stops;if(!this.ready)return;this.markers.forEach(m=>m.remove());this.markers=[];
-      stops.slice(0,20).forEach((s,i)=>{const el=document.createElement('div');el.className='nav-stop-marker'+(i===0?' active':'');el.textContent=String(i+1);el.style.setProperty('--stop-color',root.HentStopColor?.(s)||'#286bd6');el.title=s.address||s.name||'';this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
+      stops.filter(s=>s.point).slice(0,300).forEach((s,i)=>{const el=document.createElement('button');el.type='button';el.className='nav-stop-marker'+(s._processed?' processed':'')+(i===0&&!s._processed?' active':'');el.textContent=s._processed?(s._processed==='delivered'?'✓':'×'):String(i+1);el.style.setProperty('--stop-color',s._processed?'#8d969b':root.HentStopColor?.(s)||'#286bd6');el.title=s.address||s.name||'';el.setAttribute('aria-label',el.title);if(root.HentStopLabels==='names'){const label=document.createElement('span');label.className='nav-marker-label';label.textContent=s.address.split(',')[0].slice(0,32);el.append(label)}el.addEventListener('click',e=>{e.stopPropagation();root.HentOpenPoint?.(s._ref||s,s._processed||null)});this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
     paintCar(p){if(!this.ready)return;
       if(!this.car){const el=document.createElement('div');el.className='nav-car';el.innerHTML=carSVG;this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
       this.car.setLngLat([p.lon,p.lat]);if(this.drawHeading===undefined||Math.abs(root.HentNav.angleDelta(this.drawHeading,p.heading))>=.5||p.done){this.car.setRotation(p.heading);this.drawHeading=p.heading}

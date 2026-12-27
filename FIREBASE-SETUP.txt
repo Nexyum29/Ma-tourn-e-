@@ -1,0 +1,57 @@
+HENT MAT V19 — activer les comptes (facultatif)
+
+Par défaut l'application fonctionne localement, sans aucun compte ni envoi de sauvegarde.
+Aucun projet Firebase ni clé n'a été créé dans cette livraison.
+
+1. Aller sur https://console.firebase.google.com/ et créer un projet Firebase.
+   Conserver l'offre Spark (sans carte bancaire). Pour des comptes d'une petite équipe,
+   suivre les quotas et la consommation dans la console. L'offre ne garantit pas
+   des usages illimités et les conditions du fournisseur peuvent évoluer.
+2. Ajouter une application Web au projet. Copier les quatre valeurs correspondantes
+   du firebaseConfig public généré dans firebase-config.js : apiKey, authDomain,
+   projectId, appId. Ne jamais copier de clé de compte de service ou de mot de passe.
+3. Firebase > Authentication > Sign-in method : activer Email/Password. Dans les
+   paramètres Authentication > Authorized domains, ajouter nexyum29.github.io
+   (ou le domaine exact qui héberge votre application).
+4. Firebase > Firestore Database : créer la base de données en mode production.
+   Choisir une région européenne appropriée avant création (elle n'est pas
+   modifiable sans migration). Dans Rules, copier le fichier firestore.rules,
+   puis publier. Ne pas utiliser les règles de test ouvertes.
+5. Commiter firebase-config.js avec les valeurs Web du projet. Attendre la mise
+   à jour GitHub Pages et ouvrir l'application. Menu > Mon compte : créer un
+   compte individuel, accepter la sauvegarde, puis vérifier une synchronisation.
+   Les mots de passe sont gérés par Firebase Authentication.
+6. Sur un deuxième téléphone, se connecter au même compte et accepter de
+   restaurer la sauvegarde. Tester avec une tournée fictive, pas des adresses
+   réelles. Un compte ne doit accéder qu'à ses propres documents.
+7. Test d'isolement indispensable : deux comptes de test distincts, vérifier
+   avec le simulateur de règles Firestore que l'un n'a aucun accès aux documents
+   de l'autre. Contrôler aussi les quotas, la connexion Android et l'effacement.
+
+Fonctionnement :
+- Les sauvegardes incluent réglages, adresses, tournée en cours et historique
+  des 400 dernières tournées conservées par l'application. La reprise du GPS
+  n'est pas démarrée automatiquement sur le nouveau téléphone.
+- Enregistrement automatique toutes les 15 secondes lorsque l'application est
+  ouverte et connectée si les données ont changé, plus bouton manuel.
+  Avant de quitter ou changer de téléphone, contrôler « Dernière sauvegarde »
+  et synchroniser manuellement. Sans Internet le stockage local continue.
+- Un seul appareil actif par compte à la fois est recommandé. La vérification
+  de version bloque les écrasements concurrents. Aucun mécanisme de fusion.
+  Une restauration qui remplace des données locales demande confirmation.
+- Chaque tournée d'historique est enregistrée séparément ; les anciennes
+  versions de documents d'historique, non référencées dans l'index, ne sont
+  pas purgées automatiquement. Prévoir une politique de conservation et un
+  procédé d'effacement côté administrateur avant usage avec des données clients.
+- Ne pas réutiliser un compte pour plusieurs personnes. Ne pas partager les
+  accès administrateur. Les données de livraison sont personnelles :
+  s'assurer de l'autorisation de l'employeur et des règles de confidentialité
+  avant de synchroniser de vraies adresses de clients.
+- Cette configuration est à tester avec un vrai projet. Le parcours connecté
+  n'a pas été vérifié en conditions Firebase/Android réelles.
+
+Documentation officielle :
+https://firebase.google.com/docs/web/setup
+https://firebase.google.com/docs/auth/web/password-auth
+https://firebase.google.com/docs/firestore/security/get-started
+https://firebase.google.com/pricing
