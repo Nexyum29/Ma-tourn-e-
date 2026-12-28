@@ -1,0 +1,66 @@
+HENT MAT V20 — MISE À JOUR DU PROJET EXISTANT (base V19)
+
+À remplacer/ajouter à la racine du dépôt Ma-tourn-e-, sur main :
+    index.html
+    navigation.css
+    navigation-map.js
+    search-zone.js          (nouveau)
+    bretagne-postal.json    (nouveau)
+    sw.js
+
+Ne supprime pas les fichiers déjà présents, notamment navigation.js,
+tour-engine.js, leaflet-maplibre-gl.js, firebase-config.js, account.js,
+manifest.webmanifest, les icônes, le ZIP Android et .github/workflows.
+Cette mise à jour ne modifie pas Firebase ni le code Android existant.
+Faire un seul commit, attendre la mise à jour de GitHub Pages et,
+si nécessaire, le workflow Android. Réouvrir Hent Mat (v20 affichée).
+Ne désinstalle pas l'ancienne application : les données locales et
+l'historique existants sont conservés par la mise à jour.
+
+NOUVEAUTÉS
+- 5 palettes : Hent Mat (défaut), Glacier, Midnight, Sable, Contraste Pro.
+  Paramètres > Apparence. Les anciens réglages Clair et Sombre
+  migrent respectivement vers Hent Mat et Midnight.
+- Paramètres > Zone de recherche > Définir les codes postaux sur la carte.
+  Zone DPD Carhaix : 323 codes postaux des départements 22, 29, 35, 56.
+  Sélection à la carte, filtre par commune/code et département, liste,
+  saisie manuelle. Les repères sont les centres moyens des communes
+  associées au code, pas des limites géographiques officielles.
+  Désactivée par défaut : choisir les codes souhaités, activer
+  le filtre et enregistrer. Le filtre limite les résultats d'adresse
+  et d'entreprise, le géocodage de la saisie manuelle et des
+  adresses de départ/fin. Les arrêts existants et l'ajout d'un point GPS
+  restent inchangés. Désactiver le filtre pour rechercher ailleurs.
+- Carte historique : fond moderne OpenFreeMap comme sur la préparation,
+  recap avec compteurs, progression, statuts et horaires, arrêts cliquables.
+  Le tracé est une reconstitution entre les arrêts traités, pas un
+  enregistrement exact de la conduite. Si plus de 100 arrêts traités,
+  la reconstitution est limitée aux 100 premiers (signalé).
+- Navigation : trajet immédiat bleu foncé, suite bleu clair lorsque
+  le réseau et le calcul permettent de la tracer, points traités grisés.
+  Pas d'ouverture forcée sur Carhaix ; vue de France en attendant le GPS
+  ou une position déjà enregistrée. Les libellés de carte n'ajoutent plus
+  d'heure d'arrivée ; les estimations de navigation et de liste restent.
+- Limite de 60 arrêts par optimisation inchangée. Aucun abonnement ajouté.
+
+DONNÉES POSTALES
+Source : API Découpage administratif (api.gouv.fr, Etalab).
+https://geo.api.gouv.fr/communes?codeRegion=53&fields=nom,codesPostaux,centre&format=json
+Extraction 28/12/2026, 1 202 communes, 323 codes. Agrégation des centres
+par code postal pour les repères. Le catalogue local évite une dépendance
+à un service de géographie pour afficher les codes ; fond de carte
+et recherche d'adresses nécessitent toujours Internet.
+Documentation filtres du géocodage : https://cartes.gouv.fr/aide/fr/guides-utilisateur/utiliser-les-services-de-la-geoplateforme/changements-evolutions/changement-sur-le-geocodage/
+
+TESTS ET LIMITES
+Test navigateur mobile simulé : catalogue, sélection, annulation,
+mémorisation, désactivation, recherche d'adresses et d'entreprises
+dans la zone (réponses simulées incluant des résultats hors zone),
+cinq palettes, lecture d'un historique, navigation simulée et bascule
+2D/3D (Leaflet et MapLibre réels, fond et GPS simulés), sans erreur JS.
+Vérification du filtre postcode
+de l'API IGN en direct sur une requête générique.
+L'APK n'a pas été compilé ici. Tester le GPS réel, la fluidité,
+le fond cartographique, les permissions et la mise à jour sur Android.
+Le serveur de routage public OSRM est un service de démonstration
+sans garantie de disponibilité ; pas de trafic en temps réel.

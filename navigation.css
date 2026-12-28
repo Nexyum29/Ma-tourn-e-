@@ -338,3 +338,55 @@ body.pref-dark :is(.stop-address,.stop-town,.home-note,.home-label,.config-block
 body.pref-dark .leaflet-tile-pane{filter:brightness(.7) saturate(.7)}body.pref-dark .nav-replan-status{color:#d5f3e5}
 .home-original-logo{width:39px;height:39px;object-fit:cover}.home-brand{padding:3px 12px 3px 5px}
 .home-logo-frame{position:relative;display:block;width:40px;height:40px;flex:0 0 40px;overflow:hidden;border-radius:8px;background:#fff}.home-logo-frame .home-original-logo{position:absolute;width:90px;height:90px;max-width:none;left:-25px;top:-20px;border-radius:0}
+
+/* V20 — palettes Hent Mat harmonisées entre préparation, navigation et historique. */
+body{--theme-surface:#f9fcfa;--theme-panel:#fff;--theme-soft:#e9f1eb;--theme-ink:#19392d;--theme-muted:#657e72;--theme-line:#dce7df;--theme-command:#153b2e;--theme-command-ink:#f7fcfa;--theme-command-muted:#b1cec0;--theme-accent:#238456;--theme-accent-ink:#fff}
+body[data-theme=glacier]{--theme-surface:#f5f8fc;--theme-panel:#fff;--theme-soft:#e5edf7;--theme-ink:#193550;--theme-muted:#5c758d;--theme-line:#d8e2ef;--theme-command:#173759;--theme-command-ink:#f5faff;--theme-command-muted:#b9cde3;--theme-accent:#245edb;--theme-accent-ink:#fff}
+body[data-theme=midnight]{--theme-surface:#17212f;--theme-panel:#1d2938;--theme-soft:#2a3848;--theme-ink:#eef4ff;--theme-muted:#afc0d0;--theme-line:#354454;--theme-command:#121c29;--theme-command-ink:#f4f8ff;--theme-command-muted:#9cacc1;--theme-accent:#248457;--theme-accent-ink:#fff;color-scheme:dark}
+body[data-theme=sand]{--theme-surface:#fdfaf3;--theme-panel:#fffaf0;--theme-soft:#f0e9dd;--theme-ink:#493b2c;--theme-muted:#796954;--theme-line:#e4d9c8;--theme-command:#483b2e;--theme-command-ink:#fff9ed;--theme-command-muted:#d6c6b0;--theme-accent:#8c5c37;--theme-accent-ink:#fff}
+body[data-theme=contrast]{--theme-surface:#101517;--theme-panel:#161c20;--theme-soft:#30383f;--theme-ink:#fff;--theme-muted:#c4cbd0;--theme-line:#4a535b;--theme-command:#090d10;--theme-command-ink:#ffdf36;--theme-command-muted:#e4da9d;--theme-accent:#ffcf24;--theme-accent-ink:#121619;color-scheme:dark}
+body[data-theme]{--hm-green:var(--theme-accent);--hm-dark:var(--theme-ink);--hm-soft:var(--theme-soft);--hm-text:var(--theme-ink);--hm-line:var(--theme-line);--hm-muted:var(--theme-muted);--line:var(--theme-line);--muted:var(--theme-muted);color:var(--theme-ink)}
+body[data-theme] :is(#homeSheet,#homeFooter,#homeDialog,#drawer,#settings,#accountPanel,.pref-group,.close-card,#trip,#zoneScreen,.home-stop,.home-brand,.config-block,.plan-card,.nav-next,.home-search,.home-footer,.home-modal-head,.home-sheet-head,.home-config-row,#dHead,.address-result,.archive-row){background:var(--theme-surface);color:var(--theme-ink);border-color:var(--theme-line)}
+body[data-theme] :is(.home-heading h1,.home-brand b,.home-config-text strong,#homeEmpty strong,.stop-address,.stop-address strong,.config-block h3,.pref-group h3,.point-status,#accountStatus,.archive-address strong,#tripTitle,#zoneTitle){color:var(--theme-ink)}
+body[data-theme] :is(.home-heading p,.stop-town,.home-note,.home-label,.processed-state,.home-config-text small,#homeEmpty,.muted,label,.pref-group label,#dHead .icons button,#meMail,.nav-label,#tourInfo,#tourEta,.nav-summary small,#sheetCaption,.archive-hours){color:var(--theme-muted)}
+body[data-theme] :is(input:not([type=checkbox]),select,textarea,.priority-picker,.processed-row,.stop-order-controls,.nav-metrics,.home-search,.home-secondary,.home-icon,.home-route-icon,#homeHeader #menuBtn,#homeMapTools button,.priority-picker button[aria-pressed=true]){background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+body[data-theme] :is(.home-primary,#newTrip,.plan-launch,#tour button#tourDone,#tour button#tourClose){background:var(--theme-accent);color:var(--theme-accent-ink);border-color:var(--theme-accent)}
+body[data-theme] :is(.nav-top,.nav-status,.nav-tool,.plan-progress){background:var(--theme-command);color:var(--theme-command-ink);border-color:var(--theme-line)}
+body[data-theme] #navIcon{color:var(--theme-command-ink)}
+body[data-theme] #navRoad{color:var(--theme-command-muted)}
+body[data-theme] #navSpeed{background:var(--theme-panel);color:var(--theme-ink)}
+body[data-theme].tour main>#tour{background:var(--theme-surface);color:var(--theme-ink)}
+body[data-theme] :is(.nav-summary>div,.nav-next,#tour .trow){border-color:var(--theme-line)}
+body[data-theme] :is(.nav-pin,#tour button.nav-action,#tour button#tourAbsent,#tour .nav-secondary button,.nav-metrics){background:var(--theme-soft);color:var(--theme-ink)}
+body[data-theme] #tour #tourList{color:var(--theme-ink)}
+body[data-theme] .nav-arrived .nav-top{background:var(--theme-command)}
+body[data-theme] :is(.trip.open,.detail button){background:var(--theme-soft);color:var(--theme-ink)}
+body[data-theme=glacier] .leaflet-tile-pane{filter:grayscale(.3) hue-rotate(10deg)}
+body[data-theme=sand] .leaflet-tile-pane{filter:sepia(.4) saturate(.8)}
+body[data-theme=midnight] .leaflet-tile-pane,body[data-theme=contrast] .leaflet-tile-pane{filter:invert(.88) hue-rotate(180deg) saturate(.6)}
+body[data-theme=contrast] .leaflet-tile-pane{filter:invert(.92) hue-rotate(180deg) saturate(.4) contrast(1.25)}
+/* Modern read-only archive. */
+#trip,#zoneScreen{position:fixed;inset:0;z-index:2500;background:var(--theme-surface);color:var(--theme-ink);padding:0;overflow-y:auto;overscroll-behavior:contain}
+.archive-head{display:flex;align-items:center;gap:12px;padding:max(12px,env(safe-area-inset-top)) 14px 12px;min-height:68px;background:var(--theme-surface)}
+.archive-head button{width:44px;height:44px;padding:0;background:var(--theme-soft);color:var(--theme-ink);border:0;font-size:23px}
+.archive-head h2{margin:2px 0 0;font-size:20px;line-height:1.2}.archive-head small{color:var(--theme-muted);font-size:12px}
+#tripMap{height:36dvh;min-height:190px;background:var(--theme-soft);margin:0 12px;border:1px solid var(--theme-line);border-radius:18px;overflow:hidden}
+.archive-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:10px 12px;font-size:11px;font-weight:700;color:var(--theme-muted)}
+.archive-legend span:nth-child(1){color:#23865a}.archive-legend span:nth-child(2){color:#ad6137}.archive-legend span:nth-child(3){color:#8b949e}
+#tripList{padding:0 14px max(16px,env(safe-area-inset-bottom))}
+.archive-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.archive-stats>div{background:var(--theme-panel);border:1px solid var(--theme-line);border-radius:15px;text-align:center;padding:12px 4px;min-width:0}.archive-stats strong{display:block;font-size:25px;line-height:1.15}.archive-stats small{font-size:11px;color:var(--theme-muted)}
+.archive-progress{margin-top:10px;background:var(--theme-panel);border:1px solid var(--theme-line);border-radius:13px;padding:12px;font-size:13px}.archive-bar{height:7px;overflow:hidden;border-radius:20px;background:var(--theme-soft);margin-top:8px}.archive-bar>div{height:100%;background:var(--theme-accent);border-radius:20px}
+.archive-hours{font-size:12px;color:var(--theme-muted);margin:10px 2px}.archive-list-title{font-size:16px;margin:17px 0 7px}.archive-row{display:flex;align-items:center;gap:8px;text-align:left;width:100%;padding:12px 5px;border:0;border-bottom:1px solid var(--theme-line);border-radius:0;font-weight:500;min-height:64px}.archive-row:focus{outline:2px solid var(--theme-accent)}.archive-marker{display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:50%;font-weight:800;font-size:12px;background:#8b949e;color:white}.archive-marker[data-status=delivered]{background:#23865a}.archive-marker[data-status=absent]{background:#ad6137}.archive-address{min-width:0;flex:1;overflow-wrap:anywhere}.archive-address strong{font-size:13px;display:block}.archive-address small,.archive-meta small{display:block;color:var(--theme-muted);font-size:10px;margin-top:3px}.archive-meta{flex:0 0 80px;text-align:right;font-size:11px}.archive-meta b{color:var(--theme-muted)}
+body.pref-dark .archive-legend span{color:var(--theme-ink)}
+/* Full-screen postal area editor, separate from the driving map. */
+#zoneScreen{z-index:2700;display:flex;flex-direction:column;overflow:hidden}
+#zoneMap{flex:0 0 31dvh;min-height:138px;margin:0 12px;border-radius:16px;background:var(--theme-soft);border:1px solid var(--theme-line);overflow:hidden}
+.zone-content{flex:1;min-height:0;overflow-y:auto;padding:8px 14px;overscroll-behavior:contain}#zoneStatus,#zoneError{font-size:12px;color:var(--theme-muted);margin:5px 0 8px}#zoneError:not(:empty){color:#b85a38}
+.zone-switch{display:flex;gap:10px;align-items:center;font-size:14px;font-weight:750;margin:8px 0}.zone-switch input{width:19px;height:19px;accent-color:var(--theme-accent)}
+.zone-count{display:flex;align-items:center;justify-content:space-between;font-size:13px}.zone-count button{font-size:12px;background:transparent;color:var(--theme-muted);border:0;padding:7px}
+#zoneSelected{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 8px;max-height:92px;overflow:auto}#zoneSelected button{border:0;border-radius:20px;background:var(--theme-soft);color:var(--theme-ink);font-size:12px;padding:7px 10px}
+.zone-filter{display:flex;gap:6px;margin:8px 0}.zone-filter input{min-width:0;flex:1;padding:10px}.zone-filter select,.zone-filter button{width:auto;flex:0 0 auto;padding:10px;font-size:13px}
+#zoneList{max-height:180px;overflow:auto;border:1px solid var(--theme-line);border-radius:12px}
+.zone-row{display:flex;align-items:center;gap:10px;background:var(--theme-panel);color:var(--theme-ink);border:0;border-bottom:1px solid var(--theme-line);border-radius:0;width:100%;text-align:left;padding:9px;min-height:44px}.zone-row:last-child{border:0}.zone-row[aria-pressed=true]{background:var(--theme-soft)}.zone-row strong,.zone-row small{display:block}.zone-row small{font-size:11px;color:var(--theme-muted);margin-top:2px;font-weight:500;overflow-wrap:anywhere}.zone-tick{display:grid;place-items:center;width:25px;height:25px;flex-shrink:0;border-radius:8px;background:var(--theme-soft);color:var(--theme-ink)}.zone-row[aria-pressed=true] .zone-tick{background:var(--theme-accent);color:var(--theme-accent-ink)}
+.zone-footer{flex-shrink:0;padding:10px 14px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--theme-line);background:var(--theme-surface)}
+#zoneSummary{margin:9px 0 0}#zoneOpen{font-size:13px}
