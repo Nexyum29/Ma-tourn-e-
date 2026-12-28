@@ -23,11 +23,12 @@
     const near=[],left=[...ids];let p=0;while(left.length){left.sort((a,b)=>rank(a)-rank(b)||M[p][a+1]-M[p][b+1]);const n=left.shift();near.push(n);p=n+1}
     const due=sortGroup([...ids].sort((a,b)=>(minute(list[a].to)??1e4)-(minute(list[b].to)??1e4)));
     const cost=o=>simulate(o,M,list,dep,svc,ret,pause).cost;
-    let best=null,bc=Infinity,chunkAt=performance.now(),checks=0;
-    for(let o of [sortGroup(ids),near,due]){
+    let best=null,bc=Infinity,chunkAt=performance.now(),checks=0; const large=list.length>60,deadline=performance.now()+(large?6500:24000);
+    const seeds=[sortGroup(ids),near,due].map(o=>({o,c:cost(o)})).sort((a,b)=>a.c-b.c);best=seeds[0].o;bc=seeds[0].c;
+    for(let o of seeds.map(s=>s.o)){
       let c=cost(o),better=true;
-      while(better){better=false;
-        for(let i=0;i<o.length;i++)for(let j=0;j<o.length;j++){
+      let passes=0;while(better&&passes++<(large?3:12)&&performance.now()<deadline){better=false;
+        for(let i=0;i<o.length&&performance.now()<deadline;i++)for(let j=0;j<o.length&&performance.now()<deadline;j++){
           if(i===j||rank(o[i])!==rank(o[j]))continue;
           const moved=o.slice();moved.splice(j,0,moved.splice(i,1)[0]);
           const tries=[moved];if(i<j)tries.push([...o.slice(0,i),...o.slice(i,j+1).reverse(),...o.slice(j+1)]);

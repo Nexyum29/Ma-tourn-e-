@@ -4,8 +4,8 @@
  const status=t=>{$("accountStatus").textContent=t};
  const controls=["accountLogin","accountCreate","accountReset","accountSync","accountLogout"];
  const disabled=x=>controls.forEach(id=>$(id).disabled=x);
- const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery"];
- const read=()=>({data:Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)])),history:JSON.parse(localStorage.getItem("mt_history")||"[]")});
+ const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles"];
+ const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:JSON.parse(localStorage.getItem("mt_history")||"[]")});
  const hash=async o=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(o))))).map(b=>b.toString(16).padStart(2,"0")).join("");
  const apply=(s,u,rev,baseline)=>{for(const k of keys){const v=s.data[k];if(typeof v==="string")localStorage.setItem(k,v);else localStorage.removeItem(k)}localStorage.setItem("mt_history",JSON.stringify(s.history));localStorage.removeItem("mt_tour");localStorage.setItem("mt_active",Date.now());owner(u,rev,baseline);location.reload()};
  const owner=(u,rev,baseline)=>{localStorage.setItem("mt_cloud_owner",u.uid);localStorage.setItem("mt_cloud_email",u.email||"");localStorage.setItem("mt_cloud_rev",String(rev));localStorage.setItem("mt_cloud_baseline",baseline)};

@@ -1,0 +1,124 @@
+HENT MAT V21 — MISE À JOUR DU PROJET EXISTANT (base V20)
+Version web : v21. Date : 28/12/2026.
+
+INSTALLATION
+1. Décompresser HentMat-v21-GPS.zip sur le téléphone ou l'ordinateur.
+2. Sur GitHub, dépôt Ma-tourn-e-, branche main, remplacer/ajouter tous
+   les fichiers de ce ZIP à la racine en un seul commit :
+   index.html
+   navigation.css
+   navigation-map.js
+   search-zone.js
+   bretagne-postal.json
+   bretagne-postal-zones.geojson
+   tour-tools.js                 (nouveau)
+   tour-engine.js
+   account.js
+   logo-hent-mat.png
+   sw.js
+   MaTournee-projet-Android-test.zip
+   V21-LISEZ-MOI.txt
+
+   IMPORTANT : ne pas décompresser MaTournee-projet-Android-test.zip.
+   Conserver les fichiers déjà sur GitHub qui ne sont pas dans le ZIP,
+   notamment navigation.js, leaflet-maplibre-gl.js, firebase-config.js,
+   firestore.rules, manifest.webmanifest, icon-192.png, icon-512.png,
+   et .github/workflows/android.yml. Ne change pas ta configuration Firebase.
+3. Attendre la mise à jour de GitHub Pages et la compilation Android
+   par le workflow habituel. La version web affiche v21.
+4. Installer le nouvel APK généré par ton workflow, sans désinstaller
+   l'ancienne application. Conserver le même identifiant (fr.matournee.app),
+   la même signature et la numérotation Android gérée par le workflow.
+   Le nouveau code Android est indispensable au Retour GPS et à l'import
+   de fichier via le sélecteur Android. Ce ZIP n'est pas lui-même un APK.
+5. Fermer puis rouvrir Hent Mat. Vérifier v21. Faire les premiers essais
+   à l'arrêt sur une tournée de test, avant la prochaine journée de livraison.
+   Si l'écran affiche encore v20, attendre le déploiement Pages puis
+   relancer l'application en ligne. Ne vide pas les données de l'application.
+   La mise à jour conserve les clés de stockage existantes et l'historique ;
+   par prudence, vérifier la sauvegarde avant installation.
+
+NOUVEAUTÉS
+- Carte Bretagne : 323 secteurs postaux délimités et sélectionnables,
+  labels lisibles en zoomant, agrandissement de la carte. Paramètres >
+  Zone de recherche. Contours géographiques estimés, non officiels.
+- Retour Android : sort du GPS sans fermer Hent Mat ni effacer la tournée.
+- Recherche : logo original, barre Adresse suivante conservée dans
+  la fiche du nouvel arrêt. Les réglages sont validés et enregistrés
+  avant de passer à l'adresse suivante.
+- GPS : vitesse en bas à gauche, recentrage en bas à droite, son en haut
+  à droite. Les deux commandes suivent le panneau des arrêts. Correction
+  de la texture et des contrastes de la liste des arrêts pour les 5 thèmes.
+- Favoris : bouton dans la fiche d'arrêt, mémorise adresse, point GPS,
+  horaires, durée, couleur et priorité. Recherche > Favoris pour les
+  reprendre ou les retirer. Les adresses enregistrées sont proposées
+  dans les suggestions, dans la zone de recherche si le filtre est actif.
+- Doublons : si une adresse identique est déjà active, choix entre
+  augmenter le nombre de colis, créer un arrêt distinct ou annuler.
+- Recherche dans les listes de tournée, préparation et GPS déplié.
+- Correction du point : fiche d'arrêt > Corriger le point GPS ; touche
+  la carte ou déplace le repère puis confirme.
+- GPS : avancement en colis livrés / restants / absents, pourcentage
+  de colis traités. Bouton Annuler après une validation, pour replacer
+  le dernier arrêt traité. Les anciens arrêts restent réactivables.
+- Alerte horaire visuelle : fermeture proche ou risque de retard estimé.
+- Optimisation jusqu'à 150 arrêts : matrice par blocs et tracé segmenté.
+  Les priorités, horaires, fermeture de midi et pause sont pris en compte.
+  Optimisation heuristique : l'ordre optimal absolu n'est pas garanti.
+- Import Excel / CSV : depuis Ajouter des arrêts. Voir format ci-dessous.
+- Mode dégradé : tournée, validation et adresses enregistrées disponibles
+  sans réseau lorsque l'application est ouverte/chargée. Le GPS et le
+  trajet en mémoire peuvent rester actifs si la position et le parcours
+  restent valides. Une nouvelle adresse/route nécessite Internet,
+  sauf adresse déjà enregistrée. Pas de navigation/cartographie totalement
+  hors connexion. Aucun nouveau calcul hors ligne.
+- Menu > Statistiques de livraison : aujourd'hui, semaine, mois,
+  sur les tournées clôturées (hors tournée active).
+- Paramètres > Profils de tournée : enregistrer plusieurs jeux de réglages
+  (zone, départ/fin, pause, durée, couleur). Appliquer sur une tournée vide.
+  Favoris et profils intégrés à la sauvegarde facultative existante.
+
+FORMAT D'IMPORT
+Classeur .xlsx (première feuille seulement) ou CSV UTF-8 séparé par
+point-virgule, virgule ou tabulation. Pas de vieux .xls.
+Colonnes : Adresse (obligatoire), Code postal, Ville, Colis, Début, Fin,
+Durée (en minutes). Exemple de CSV fictif :
+Adresse;Code postal;Ville;Colis;Début;Fin;Durée
+12 rue Exemple;29270;Carhaix-Plouguer;2;08:00;12:00;3
+
+Tu peux aussi mettre l'adresse complète dans la première colonne.
+Fichier 5 Mo maximum, 150 arrêts actifs maximum pour l'import.
+L'application lit le fichier localement ; les adresses à vérifier sont
+envoyées au géocodeur comme dans une recherche normale, pas le fichier
+entier ni les noms de clients. Les résultats incertains sont listés
+sans être ajoutés. Vérifie les adresses avant de démarrer. Les doublons
+peuvent être regroupés si horaires et durée concordent.
+
+DONNÉES CARTOGRAPHIQUES
+Catalogue des codes : API Découpage administratif (Etalab),
+https://geo.api.gouv.fr/communes?codeRegion=53&fields=nom,codesPostaux,centre&format=json
+Contour postal : TempoGéo, contours des codes postaux – COG 2026,
+https://www.data.gouv.fr/datasets/contours-des-codes-postaux-france-code-officiel-geographique-2026
+Source et base dérivée bretagne-postal-zones.geojson : licence
+Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/
+La base dérivée est fournie intégralement dans le ZIP : extraction Bretagne
+et simplification topologique des limites. Le filtrage des adresses
+utilise le code postal indiqué par le géocodeur, non le polygone.
+
+TESTS ET LIMITES
+- Tests Chromium mobiles simulés : secteurs (323), filtre et mémorisation,
+  logo, saisie successive avec validation, cinq thèmes, retour GPS côté web,
+  repositionnement des commandes, favoris, correction de point, doublons,
+  import XLSX + CSV, recherche, progression/annulation, mode dégradé simulé,
+  statistiques et profils, simulation de 150 arrêts avec priorités et ETA.
+  Aucun problème JavaScript relevé sur ces scénarios.
+- Leaflet/MapLibre réels ; fonds, adresses, GPS et routage simulés.
+  L'APK n'a pas été compilé dans cet environnement. Vérifier en particulier
+  le bouton/gestuelle Retour Android, le sélecteur de fichiers, la fluidité,
+  le GPS réel et la sauvegarde Firebase avant utilisation professionnelle.
+- Le serveur public OSRM est un service de démonstration ; 150 arrêts
+  nécessitent plusieurs requêtes et peuvent être lents ou indisponibles.
+  Le moteur n'intègre pas le trafic en temps réel. En navigation, tracé
+  de la suite limité aux 60 prochains points pour limiter les appels.
+- Aucun abonnement ni service payant ajouté. Ne manipuler les arrêts
+  qu'à l'arrêt ; toujours suivre la signalisation routière.
