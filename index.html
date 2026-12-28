@@ -79,11 +79,11 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 
 
 </style>
-<link rel="stylesheet" href="navigation.css?v=21">
+<link rel="stylesheet" href="navigation.css?v=22">
 </head>
 <body>
 <div id="trip" hidden><div class="archive-head"><button id="tripBack" aria-label="Retour">←</button><div><small>Historique</small><h2 id="tripTitle"></h2></div></div><div id="tripMap" aria-label="Carte du trajet terminé"></div><div class="archive-legend"><span>● Livré</span><span>● Absent</span><span>● Non traité</span></div><div id="tripList"></div></div>
-<div id="zoneScreen" hidden role="dialog" aria-modal="true" aria-labelledby="zoneTitle"><div class="archive-head"><button id="zoneBack" aria-label="Annuler et revenir">←</button><div><small>Zone de recherche</small><h2 id="zoneTitle">DPD Carhaix</h2></div></div><div class="zone-map-wrap"><div id="zoneMap" aria-label="Carte interactive des secteurs postaux de Bretagne"></div><div class="zone-map-tools"><button id="zoneFit" type="button" aria-label="Centrer sur les secteurs filtrés">⌖</button><button id="zoneExpand" type="button" aria-pressed="false">Agrandir</button></div><div class="zone-map-count" id="zoneMapCount">0 sélectionné</div></div><div class="zone-content"><p id="zoneStatus" role="status"></p><button id="zoneRetry" class="home-secondary" hidden>Réessayer</button><label class="zone-switch"><input id="zoneEnabled" type="checkbox"> Limiter les recherches à cette zone</label><div class="zone-count"><strong id="zoneCount"></strong><button id="zoneClear" type="button">Tout retirer</button></div><div id="zoneSelected"></div><div class="zone-filter"><input id="zoneFilter" placeholder="Commune ou code postal" aria-label="Filtrer les communes et codes postaux"><select id="zoneDept" aria-label="Département"><option value="">Tous</option><option value="22">22</option><option value="29">29</option><option value="35">35</option><option value="56">56</option></select></div><div id="zoneList" aria-label="Liste des codes postaux"></div><div class="zone-filter"><input id="zoneManual" inputmode="numeric" maxlength="5" placeholder="Ajouter un code postal" aria-label="Code postal manuel"><button id="zoneAdd" type="button">Ajouter</button></div><p id="zoneError" role="alert"></p></div><div class="zone-footer"><button id="zoneSave" class="home-primary">Enregistrer la zone</button></div></div>
+<div id="zoneScreen" hidden role="dialog" aria-modal="true" aria-labelledby="zoneTitle"><div class="archive-head"><button id="zoneBack" aria-label="Annuler et revenir">←</button><div><small>Zone de recherche</small><h2 id="zoneTitle">Bretagne</h2></div></div><div class="zone-map-wrap"><div id="zoneMap" aria-label="Carte interactive des secteurs postaux de Bretagne"></div><div class="zone-map-tools"><button id="zoneFit" type="button" aria-label="Centrer sur les secteurs filtrés">⌖</button><button id="zoneExpand" type="button" aria-pressed="false">Agrandir</button></div><div class="zone-map-count" id="zoneMapCount">0 sélectionné</div></div><div class="zone-content"><p id="zoneStatus" role="status"></p><button id="zoneRetry" class="home-secondary" hidden>Réessayer</button><label class="zone-switch"><input id="zoneEnabled" type="checkbox"> Limiter les recherches à cette zone</label><button id="zoneQfPreset" type="button" class="zone-preset" aria-pressed="false"><span><strong>Secteur QF DPD</strong><small>18 codes postaux</small></span><span class="zone-preset-mark" aria-hidden="true">+</span></button><div class="zone-count"><strong id="zoneCount"></strong><button id="zoneClear" type="button">Tout retirer</button></div><div id="zoneSelected"></div><div class="zone-filter"><input id="zoneFilter" placeholder="Commune ou code postal" aria-label="Filtrer les communes et codes postaux"><select id="zoneDept" aria-label="Département"><option value="">Tous</option><option value="22">22</option><option value="29">29</option><option value="35">35</option><option value="56">56</option></select></div><div id="zoneList" aria-label="Liste des codes postaux"></div><div class="zone-filter"><input id="zoneManual" inputmode="numeric" maxlength="5" placeholder="Ajouter un code postal" aria-label="Code postal manuel"><button id="zoneAdd" type="button">Ajouter</button></div><p id="zoneError" role="alert"></p></div><div class="zone-footer"><button id="zoneSave" class="home-primary">Enregistrer la zone</button></div></div>
 <div id="shade"></div><nav id="drawer">
 <div id="dHead"><div class="icons"><button id="helpBtn" aria-label="Aide">?</button><button id="accountBtn" aria-label="Mon compte">♙</button><button id="gearBtn" aria-label="Paramètres">⚙</button></div><b id="meName"></b><div id="meMail"></div></div>
 <div id="dBody"><p id="help" hidden>Ajoutez vos arrêts, optimisez, puis touchez « Terminer le trajet » pour le ranger ici. Touchez une date pour voir le détail, ⋮ pour partager ou supprimer.</p>
@@ -100,7 +100,7 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
  <section class="pref-group"><button id="statsOpen" class="home-secondary">Statistiques de livraison</button></section><div id="history"></div></div>
 <div id="dFoot"><button id="newTrip">＋ Créer un trajet</button></div>
 </nav>
-<header id="homeHeader"><button id="menuBtn" aria-label="Menu">☰</button><div class="home-brand"><span class="home-logo-frame"><img class="home-original-logo" src="logo-hent-mat.png" alt=""></span><b>Hent <span>Mat</span></b></div><small>v21</small></header>
+<header id="homeHeader"><button id="menuBtn" aria-label="Menu">☰</button><div class="home-brand"><span class="home-logo-frame"><img class="home-original-logo" src="logo-hent-mat.png" alt=""></span><b>Hent <span>Mat</span></b></div><small>v22</small></header>
 <main>
 <div id="map"></div>
 <div id="planOverlay" hidden><div class="plan-progress" role="status" aria-live="polite"><div class="plan-orbit" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="plan-progress-copy"><strong id="planPhase">Optimisation de la tournée</strong><span id="planPhaseDetail"></span></div><button id="planRetry" hidden>Réessayer</button></div></div>
@@ -145,6 +145,7 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 <div id="homeModal" class="home-modal" hidden>
  <div class="home-veil" id="homeVeil"></div>
  <section id="homeDialog" class="home-dialog" role="dialog" aria-modal="true" aria-labelledby="modalHeading">
+  <button id="detailSheetGrip" type="button" aria-controls="detailPage" aria-expanded="true" aria-label="Réduire la fiche de l’arrêt" hidden><span aria-hidden="true"></span></button>
   <div class="modal-head"><div class="modal-brand"><span class="modal-logo-frame"><img class="modal-hent-logo" src="logo-hent-mat.png" alt="Hent Mat"></span><h2 id="modalHeading">Ajouter un arrêt</h2></div><button id="modalClose" class="home-icon" aria-label="Fermer">×</button></div>
   <div id="nextAddressBar" hidden>
    <div class="address-search"><span class="search-icon" aria-hidden="true"></span><input id="nextAddress" placeholder="Adresse suivante" aria-label="Rechercher l’adresse suivante" autocomplete="off" enterkeyhint="search"><button id="nextAdd" class="home-icon" aria-label="Enregistrer cet arrêt et ajouter l’adresse suivante" disabled>＋</button></div>
@@ -180,13 +181,13 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 <div id="featureDialog" class="close-dialog" hidden role="dialog" aria-modal="true"><div class="close-veil"></div><section class="close-card feature-card"><h2 id="featureTitle"></h2><p id="featureText" class="muted"></p><div id="featureContent"></div><button id="featureCancel" class="home-secondary">Fermer</button></section></div><div id="pointDialog" class="close-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="pointTitle"><div id="pointVeil" class="close-veil"></div><section class="close-card point-card"><div id="pointStatus" class="point-status">Arrêt</div><h2 id="pointTitle"></h2><p id="pointSubtitle"></p><button id="pointGo" class="home-primary">Y aller maintenant et réoptimiser</button><button id="pointReactivate" class="home-secondary" hidden>Réactiver et réoptimiser</button><p class="home-note">À utiliser à l’arrêt. Les autres livraisons validées restent inchangées.</p><button id="pointCancel" class="home-secondary">Fermer</button></section></div>
 <div id="closeDialog" class="close-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="closeTitle"><div id="closeVeil" class="close-veil"></div><section class="close-card"><div class="close-symbol" aria-hidden="true">✓</div><h2 id="closeTitle">Clôturer la tournée ?</h2><p id="closeText"></p><div class="close-stats"><div><b id="closeDelivered">0</b><small>Colis livrés</small></div><div><b id="closeAbsents">0</b><small>Absents</small></div><div><b id="closeLeft">0</b><small>Restants</small></div></div><button id="closeConfirm" class="home-primary">Clôturer la tournée</button><button id="closeCancel" class="home-secondary">Continuer la tournée</button></section></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="tour-tools.js?v=21"></script><script src="navigation.js?v=21"></script><script src="tour-engine.js?v=21"></script><script src="firebase-config.js"></script><script defer src="account.js?v=21"></script>
-<script src="navigation-map.js?v=21"></script><script src="search-zone.js?v=21"></script>
+<script src="tour-tools.js?v=22"></script><script src="navigation.js?v=22"></script><script src="tour-engine.js?v=22"></script><script src="firebase-config.js"></script><script defer src="account.js?v=22"></script>
+<script src="navigation-map.js?v=22"></script><script src="search-zone.js?v=22"></script>
 <script>
 const $=id=>document.getElementById(id);
 const gmode=false; // Hent Mat utilise uniquement la carte et le routage libres.
 function boot(){
-const prefs={color:"blue",pause:{time:"12:00",duration:0},start:"gps",end:"",voice:localStorage.getItem("mt_nav_mute")!=="1",flat:localStorage.getItem("mt_nav_flat")==="1",arrival:true,vibrate:false,awake:true,theme:"hent",zone:{name:"DPD Carhaix",enabled:false,codes:[]},processed:true,labels:"numbers"};
+const prefs={color:"blue",pause:{time:"12:00",duration:0},start:"gps",end:"",voice:localStorage.getItem("mt_nav_mute")!=="1",flat:localStorage.getItem("mt_nav_flat")==="1",arrival:true,vibrate:false,awake:true,theme:"hent",zone:{name:"Bretagne",enabled:false,codes:[]},processed:true,labels:"numbers"};
 try{Object.assign(prefs,JSON.parse(localStorage.getItem("mt_prefs")||"{}"))}catch(e){}
 prefs.zone=HentZone.normalize(prefs.zone);if(!["hent","glacier","midnight","sand","contrast"].includes(prefs.theme))prefs.theme=prefs.theme==="dark"?"midnight":"hent";
 const savePrefs=()=>localStorage.setItem("mt_prefs",JSON.stringify(prefs));
@@ -432,6 +433,9 @@ function redraw(){
  refreshHome();tourRender();
 }
 let last=null,token=null;const picked={};
+const wideSearch=new Set(),scopeRetry={};
+const searchZone=id=>wideSearch.has(id)?{...prefs.zone,enabled:false}:prefs.zone;
+function resetSearchScope(id){if(id)wideSearch.delete(id);else wideSearch.clear()}
 const readLocal=(key,fallback=[])=>{try{return JSON.parse(localStorage.getItem(key)||"null")??fallback}catch{return fallback}};
 let favorites=readLocal("mt_favorites"),profiles=readLocal("mt_profiles");
 const favFor=address=>favorites.find(s=>HentTools.match(s.address,address));
@@ -470,35 +474,58 @@ async function companies(q,c,zone=prefs.zone){
 }
 function suggest(id){
  const input=$(id),box=$(id+"Sugg");let timer,n=0;
- input.addEventListener("input",()=>{
+ function scopeAction(zone,hasResults=false){
+   if(!prefs.zone.enabled)return;
+   if(!zone.enabled&&!wideSearch.has(id))return;
+   const b=document.createElement("button");b.type="button";b.className="search-scope-action";b.textContent=zone.enabled?"↗ Rechercher dans toute la France":"← Revenir à ma zone";
+   b.onclick=()=>{if(zone.enabled)wideSearch.add(id);else wideSearch.delete(id);run(true)};
+   if(!zone.enabled){const info=document.createElement("p");info.className="search-scope-info";info.textContent="Recherche étendue à tous les codes postaux";box.prepend(info)}
+   box.append(b);
+ }
+ scopeRetry[id]=()=>{if(prefs.zone.enabled&&!wideSearch.has(id)){if(!box.querySelector(".search-scope-action"))scopeAction(prefs.zone)}};
+ function run(immediate=false){
   clearTimeout(timer);const mine=++n,q=input.value.trim();delete picked[id];box.textContent="";
-  if(q.length<3)return;
+  if(q.length<3){resetSearchScope(id);return}
   timer=setTimeout(async()=>{
-   const c=near(),lists=[[],[],[]];const zone=prefs.zone;lists[2]=savedAddresses().filter(s=>HentTools.normalize(s.address).includes(HentTools.normalize(q))&&HentZone.allows(zone,HentZone.postal(null,s.address))).filter((s,i,a)=>a.findIndex(x=>HentTools.match(x.address,s.address))===i).slice(0,6).map(s=>({label:s.address,point:s.point,postal:HentZone.postal(null,s.address),saved:true,d:km(c,s.point)}));box.textContent=zone.enabled?"Recherche dans DPD Carhaix…":"Recherche en cours…";
-   const show=()=>{if(mine!==n)return;box.textContent="";lists.flat().filter((s,i,a)=>a.findIndex(x=>HentTools.match(x.label,s.label))===i).forEach(s=>{
-     const b=document.createElement("button");b.type="button";b.className="address-result";
-     const plus=document.createElement("span");plus.className="result-pin";plus.textContent="+";
-     const content=document.createElement("span");content.className="result-text";const [street,town]=stopAddress({address:s.label}),strong=document.createElement("strong"),d=document.createElement("small");strong.textContent=street;d.textContent=[town,s.d==null?"":Math.round(s.d)+" km"].filter(Boolean).join(" · ");if(s.saved)d.textContent+=" · Enregistrée";content.append(strong,d);b.append(plus,content);
-     b.onpointerdown=e=>{if(e.pointerType==="mouse")e.preventDefault()};b.onmousedown=e=>e.preventDefault();
-     b.onclick=()=>{n++;s.typed=input.value.trim();input.value=s.label;if(s.resolve){s.point=s.resolve();s.point.catch(()=>{delete picked[id];say("Lieu Google indisponible, choisis-le à nouveau.")})}picked[id]=s;box.textContent="";if(id==="address"){input.focus({preventScroll:true});$("addBtn").click()}if(id==="nextAddress")$("nextAdd").click();if(id==="endAddress")$("saveEnd").click();if(id==="startAddress")$("saveStart").click()};box.append(b)})};
-   if(lists[2].length)show();if(!navigator.onLine){if(!lists[2].length)box.textContent="Hors connexion : seules les adresses enregistrées sont disponibles.";return}
-   const numbered=/^\d+[\s,]/.test(q),providers=numbered?[addresses]:[addresses,companies];let finished=0;
-   providers.forEach((f,i)=>f(q,c,zone).then(l=>{lists[i]=l;show()}).catch(()=>{}).finally(()=>{if(++finished===providers.length&&mine===n&&!lists.flat().length){box.textContent=zone.enabled?"Aucun résultat dans DPD Carhaix. Vérifie la zone dans Paramètres.":"Aucun résultat. Précise la commune ou le code postal."}}));
-  },300);
- });
+   const c=near(),lists=[[],[],[]],zone=searchZone(id);let finished=0;
+   lists[2]=savedAddresses().filter(s=>HentTools.normalize(s.address).includes(HentTools.normalize(q))&&HentZone.allows(zone,HentZone.postal(null,s.address))).filter((s,i,a)=>a.findIndex(x=>HentTools.match(x.address,s.address))===i).slice(0,6).map(s=>({label:s.address,point:s.point,postal:HentZone.postal(null,s.address),saved:true,d:km(c,s.point)}));
+   const numbered=/^\d+[\s,]/.test(q),providers=numbered?[addresses]:[addresses,companies];
+   const show=()=>{
+     if(mine!==n)return;box.textContent="";
+     const items=lists.flat().filter((s,i,a)=>a.findIndex(x=>HentTools.match(x.label,s.label))===i);
+     for(const s of items){
+       const b=document.createElement("button");b.type="button";b.className="address-result";
+       const plus=document.createElement("span");plus.className="result-pin";plus.textContent="+";
+       const content=document.createElement("span");content.className="result-text";const [street,town]=stopAddress({address:s.label}),strong=document.createElement("strong"),d=document.createElement("small");strong.textContent=street;d.textContent=[town,s.d==null?"":Math.round(s.d)+" km"].filter(Boolean).join(" · ");if(s.saved)d.textContent+=" · Enregistrée";content.append(strong,d);b.append(plus,content);
+       b.onpointerdown=e=>{if(e.pointerType==="mouse")e.preventDefault()};b.onmousedown=e=>e.preventDefault();
+       b.onclick=()=>{n++;s.typed=input.value.trim();input.value=s.label;picked[id]=s;box.textContent="";if(id==="address"){input.focus({preventScroll:true});$("addBtn").click()}if(id==="nextAddress")$("nextAdd").click();if(id==="endAddress")$("saveEnd").click();if(id==="startAddress")$("saveStart").click()};box.append(b);
+     }
+     if(!items.length){const message=document.createElement("p");message.className="search-scope-info";
+       message.textContent=!navigator.onLine?"Hors connexion : seules les adresses enregistrées sont disponibles.":finished<providers.length?(zone.enabled?"Recherche dans ta zone…":"Recherche dans toute la France…"):(zone.enabled?"Adresse introuvable dans ta zone.":"Aucun résultat. Précise la commune ou le code postal.");
+       box.append(message);
+     }
+     if(finished>=providers.length||!navigator.onLine||items.length)scopeAction(zone,items.length>0);
+   };
+   show();if(!navigator.onLine)return;
+   providers.forEach((f,i)=>f(q,c,zone).then(l=>{lists[i]=l}).catch(()=>{}).finally(()=>{finished++;show()}));
+  },immediate?0:300);
+ }
+ input.addEventListener("input",()=>run());
  return ()=>{n++;clearTimeout(timer);box.textContent=""};
 }
 const closeAddress=suggest("address"),closeStart=suggest("startAddress"),closeEdit=suggest("editAddress"),closeNext=suggest("nextAddress");
-async function geocode(q){
- const saved=savedAddresses().find(s=>HentTools.match(s.address,q)&&HentZone.allows(prefs.zone,HentZone.postal(null,s.address)));if(saved)return saved.point;
- const hit=Object.values(picked).find(s=>s.label===q);if(hit&&HentZone.allows(prefs.zone,hit.postal))return hit.point;
- if(prefs.zone.enabled){const found=await addresses(q,near(),prefs.zone);if(!found.length)throw Error("Adresse introuvable dans DPD Carhaix. Vérifie le code postal.");return found[0].point;}
+async function geocode(q,source){
+ const zone=searchZone(source);
+ const saved=savedAddresses().find(s=>HentTools.match(s.address,q)&&HentZone.allows(zone,HentZone.postal(null,s.address)));if(saved)return saved.point;
+ const hit=picked[source];if(hit?.label===q&&HentZone.allows(zone,hit.postal))return hit.point;
+ if(zone.enabled||wideSearch.has(source)){const found=await addresses(q,near(),zone);if(found.length)return found[0].point;if(zone.enabled)throw Error("Adresse introuvable dans ta zone.");}
+
  const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(q));
  if(!r.ok)throw Error("Recherche d'adresse indisponible");const d=await r.json();if(!d.length)throw Error("Adresse introuvable. Essaie avec code postal et commune.");
  return {lat:+d[0].lat,lon:+d[0].lon};
 }
 async function appendAddress(q,source,stillValid=()=>true){
- const point=await geocode(q);if(!stillValid())return null;
+ const point=await geocode(q,source);if(!stillValid())return null;
  const duplicate=stops.find(s=>HentTools.match(s.address,q));if(duplicate){const answer=await duplicateChoice(duplicate);if(!stillValid()||answer==="cancel")return null;if(answer==="merge"){duplicate.parcels=HentTools.parcels(duplicate)+1;lastAdded=duplicate;persist();redraw();return duplicate}}
  last=point;const google=picked[source]?.g&&picked[source].label===q?picked[source]:null;
  if(!google)localStorage.setItem("mt_last",JSON.stringify(point));
@@ -509,19 +536,19 @@ async function appendAddress(q,source,stillValid=()=>true){
 $("addBtn").onclick=async()=>{
  if(adding)return;const q=$("address").value.trim();if(!q){say("Saisis une adresse.");return}
  adding=true;closeAddress();$("addBtn").disabled=true;setText("message","Recherche de l'adresse…");
- try{const s=await appendAddress(q,"address",()=>homePage==="search");if(!s)return;if($("address").value.trim()===q){$("address").value="";delete picked.address} $("searchAdded").hidden=!!$("address").value.trim();setText("addedTitle",q);setText("message","");if(homePage==="search"){document.activeElement?.blur();stopDetail(s,true)}}
- catch(e){setText("message",e.message||"Adresse introuvable.")}finally{adding=false;$("addBtn").disabled=!$("address").value.trim()}
+ try{const s=await appendAddress(q,"address",()=>homePage==="search");if(!s)return;if($("address").value.trim()===q){$("address").value="";delete picked.address;resetSearchScope("address")} $("searchAdded").hidden=!!$("address").value.trim();setText("addedTitle",q);setText("message","");if(homePage==="search"){document.activeElement?.blur();stopDetail(s,true)}}
+ catch(e){setText("message",e.message||"Adresse introuvable.");scopeRetry.address?.()}finally{adding=false;$("addBtn").disabled=!$("address").value.trim()}
 };
 $("gpsBtn").onclick=()=>{
  if(!navigator.geolocation){say("GPS non disponible dans ce navigateur.");return}
  say("Recherche de ta position…");navigator.geolocation.getCurrentPosition(pos=>{start={lat:pos.coords.latitude,lon:pos.coords.longitude};startName="Ma position GPS";startG=0;setStartMode("gps");stale();persist();redraw();focusPlanner(start,15);say("Départ GPS défini.")},()=>say("Position GPS refusée ou indisponible."),{enableHighAccuracy:true,timeout:15000});
 };
 $("startBtn").onclick=()=>{$("startManual").style.display=$("startManual").style.display==="none"?"block":"none"};
-$("saveStart").onclick=async()=>{closeStart();try{const q=$("startAddress").value.trim();if(!q)throw Error("Saisis une adresse de départ.");say("Recherche du départ…");const point=await geocode(q);localStorage.setItem("mt_saved_start",JSON.stringify({point,name:q}));start=point;startName=q;startG=picked.startAddress?.g&&picked.startAddress.label===q?Date.now():0;setStartMode("manual");stale();persist();redraw();focusPlanner(point,15);say("Départ défini.")}catch(e){say(e.message)}};
+$("saveStart").onclick=async()=>{closeStart();try{const q=$("startAddress").value.trim();if(!q)throw Error("Saisis une adresse de départ.");say("Recherche du départ…");const point=await geocode(q,"startAddress");resetSearchScope("startAddress");localStorage.setItem("mt_saved_start",JSON.stringify({point,name:q}));start=point;startName=q;startG=picked.startAddress?.g&&picked.startAddress.label===q?Date.now():0;setStartMode("manual");stale();persist();redraw();focusPlanner(point,15);say("Départ défini.")}catch(e){say(e.message);scopeRetry.startAddress?.()}};
 $("ret").onchange=()=>{localStorage.setItem("mt_endmode",$("ret").value);stale();redraw()};
 const closeEnd=suggest("endAddress");
-HentZonePicker({get:()=>prefs.zone,save:z=>{prefs.zone=z;savePrefs();for(const id of Object.keys(picked))delete picked[id];closeAddress();closeEdit();closeStart();closeEnd();closeNext()},open:()=>plannerMap?.suspend(),close:()=>plannerMap?.resume(),summary:$("zoneSummary")});
-$("saveEnd").onclick=async()=>{closeEnd();try{const q=$("endAddress").value.trim();if(!q)throw Error("Saisis une adresse de fin.");const point=await geocode(q);end={point,name:q,g:picked.endAddress?.g&&picked.endAddress.label===q?Date.now():0};localStorage.setItem("mt_end",JSON.stringify(end));stale();redraw();say("Fin de tournée définie.")}catch(e){say(e.message)}};
+HentZonePicker({get:()=>prefs.zone,save:z=>{prefs.zone=z;resetSearchScope();savePrefs();for(const id of Object.keys(picked))delete picked[id];closeAddress();closeEdit();closeStart();closeEnd();closeNext()},open:()=>plannerMap?.suspend(),close:()=>plannerMap?.resume(),summary:$("zoneSummary")});
+$("saveEnd").onclick=async()=>{closeEnd();try{const q=$("endAddress").value.trim();if(!q)throw Error("Saisis une adresse de fin.");const point=await geocode(q,"endAddress");resetSearchScope("endAddress");end={point,name:q,g:picked.endAddress?.g&&picked.endAddress.label===q?Date.now():0};localStorage.setItem("mt_end",JSON.stringify(end));stale();redraw();say("Fin de tournée définie.")}catch(e){say(e.message);scopeRetry.endAddress?.()}};
 function report(){
  const t=x=>new Date(x).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),line=s=>"- "+s.address;
  return ["Bilan du "+new Date().toLocaleDateString("fr-FR"),"Livrés : "+done+(log.length?", de "+t(log[0].at)+" à "+t(log[log.length-1].at):""),...log.map(s=>line(s)+" à "+t(s.at)),
@@ -707,31 +734,72 @@ $("mapOverview").onclick=()=>overview(true);
 $("mapLocate").onclick=async()=>{try{const p=await locate();showPlannerPosition(p);focusPlanner(p,16);say("Position actualisée")}catch(e){say("Position GPS indisponible.")}};
 function viewportModal(){const v=window.visualViewport;document.documentElement.style.setProperty("--vv-height",(v?.height||innerHeight)+"px");document.documentElement.style.setProperty("--vv-top",(v?.offsetTop||0)+"px")}
 window.visualViewport?.addEventListener("resize",viewportModal);window.visualViewport?.addEventListener("scroll",viewportModal);viewportModal();
-function openHome(page){if(touring)return;homePage=page;$("homeModal").hidden=false;document.body.classList.add("home-dialog-open");for(const p of ["search","config","detail","reuse","import"])$(p+"Page").hidden=p!==page;setText("modalHeading",{search:"Ajouter des arrêts",config:"Configuration",detail:"Fiche de l’arrêt",reuse:"Reprendre une tournée",import:"Importer des adresses"}[page]);$("homeDialog").dataset.page=page;$("nextAddressBar").hidden=page!=="detail"||!editFromAdd;viewportModal();
+/* Fiche de l'arrêt : panneau réductible au doigt, sans perdre les champs saisis. */
+let detailCollapsed=false,detailDrag=null,detailSuppress=false,detailScroll=0;
+const detailGrip=$("detailSheetGrip"),detailDialog=$("homeDialog"),detailPage=$("detailPage");
+function resetDetailSheet(){
+ detailCollapsed=false;detailDrag=null;detailSuppress=false;detailScroll=0;detailDialog.classList.remove("detail-collapsed","detail-dragging");detailDialog.style.height="";$("homeModal").classList.remove("detail-collapsed");document.body.classList.remove("detail-sheet-reduced");
+ detailGrip.setAttribute("aria-expanded","true");detailGrip.setAttribute("aria-label","Réduire la fiche de l’arrêt");
+}
+function setDetailCollapsed(collapsed){
+ if(homePage!=="detail")return;
+ if(collapsed&&!detailCollapsed){detailScroll=detailPage.scrollTop;document.activeElement?.blur()}
+ detailCollapsed=collapsed;detailDialog.style.height="";detailDialog.classList.remove("detail-dragging");
+ detailDialog.classList.toggle("detail-collapsed",collapsed);$("homeModal").classList.toggle("detail-collapsed",collapsed);document.body.classList.toggle("detail-sheet-reduced",collapsed);
+ detailGrip.setAttribute("aria-expanded",String(!collapsed));detailGrip.setAttribute("aria-label",collapsed?"Agrandir la fiche de l’arrêt":"Réduire la fiche de l’arrêt");
+ if(!collapsed)requestAnimationFrame(()=>{if(homePage==="detail"&&!detailCollapsed)detailPage.scrollTop=detailScroll});
+ else detailPage.scrollTop=0;
+}
+function detailStart(e){
+ if(homePage!=="detail"||(e.pointerType==="mouse"&&e.button!==0)||detailDrag)return;
+ detailSuppress=false;detailDrag={y:e.clientY,h:detailDialog.getBoundingClientRect().height,open:!detailCollapsed,moved:false,pointer:e.pointerId};
+ detailGrip.setPointerCapture?.(e.pointerId);
+}
+detailGrip.addEventListener("pointerdown",detailStart);
+detailGrip.addEventListener("pointermove",e=>{
+ const d=detailDrag;if(!d||d.pointer!==e.pointerId)return;const dy=e.clientY-d.y;
+ if(!d.moved&&Math.abs(dy)<8)return;
+ if(!d.moved){d.moved=true;if(d.open)detailScroll=detailPage.scrollTop;detailDialog.classList.add("detail-dragging");detailDialog.classList.remove("detail-collapsed")}
+ const available=$("homeModal").clientHeight,minimum=Math.min(available*.88,$("nextAddressBar").hidden?130:190);
+ detailDialog.style.height=Math.round(Math.max(minimum,Math.min(available*.93,d.h-dy)))+"px";
+});
+function detailFinish(e,cancel=false){
+ const d=detailDrag;if(!d||d.pointer!==e.pointerId)return;detailDrag=null;if(!d.moved)return;
+ detailSuppress=true;const dy=e.clientY-d.y;
+ // La poignée n'est jamais un geste de suppression : elle réduit ou agrandit seulement.
+ const collapsed=cancel?!d.open:Math.abs(dy)>36?dy>0:!d.open;
+ setDetailCollapsed(collapsed);setTimeout(()=>{detailSuppress=false},250)
+}
+detailGrip.addEventListener("pointerup",e=>detailFinish(e));
+detailGrip.addEventListener("pointercancel",e=>detailFinish(e,true));
+detailGrip.addEventListener("click",()=>{if(!detailSuppress)setDetailCollapsed(!detailCollapsed)});
+$("nextAddress").addEventListener("focus",()=>{if(detailCollapsed)setDetailCollapsed(false)});
+function openHome(page){if(touring)return;resetDetailSheet();resetSearchScope();homePage=page;$("homeModal").hidden=false;document.body.classList.add("home-dialog-open");for(const p of ["search","config","detail","reuse","import"])$(p+"Page").hidden=p!==page;setText("modalHeading",{search:"Ajouter des arrêts",config:"Configuration",detail:"Fiche de l’arrêt",reuse:"Reprendre une tournée",import:"Importer des adresses"}[page]);$("homeDialog").dataset.page=page;detailGrip.hidden=page!=="detail";$("nextAddressBar").hidden=page!=="detail"||!editFromAdd;viewportModal();
  if(page==="search"){renderFavorites();$("address").focus({preventScroll:true});$("addBtn").disabled=!$("address").value.trim();setText("message","")}if(page==="config"){setText("configMessage","");refreshHome()}}
-function closeHome(){const active=document.activeElement;if($("homeModal").contains(active))active.blur();$("homeModal").hidden=true;document.body.classList.remove("home-dialog-open");homePage=null;closeAddress();closeStart();closeEnd();closeEdit();closeNext();$("nextAddressBar").hidden=true;}
+function closeHome(){resetDetailSheet();resetSearchScope();const active=document.activeElement;if($("homeModal").contains(active))active.blur();$("homeModal").hidden=true;document.body.classList.remove("home-dialog-open");homePage=null;closeAddress();closeStart();closeEnd();closeEdit();closeNext();$("nextAddressBar").hidden=true;}
 $("homeSearch").onclick=$("homeAdd").onclick=()=>openHome("search");
-$("modalClose").onclick=$("homeVeil").onclick=$("searchDone").onclick=$("configDone").onclick=()=>closeHome();
+$("modalClose").onclick=$("searchDone").onclick=$("configDone").onclick=()=>closeHome();
+$("homeVeil").onclick=()=>{if(homePage==="detail"&&detailCollapsed)setDetailCollapsed(false);else closeHome()};
 $("homeConfig").onclick=$("homeConfigRow").onclick=()=>openHome("config");
 $("clearAddress").onclick=()=>{$("address").value="";$("address").dispatchEvent(new Event("input"));$("address").focus({preventScroll:true})};
 $("address").addEventListener("input",()=>{$("addBtn").disabled=adding||!$("address").value.trim();$("searchAdded").hidden=!!$("address").value.trim()||!lastAdded});
 $("address").addEventListener("keydown",e=>{if(e.key==="Enter"&&!$("addBtn").disabled){e.preventDefault();$("addBtn").click()}});
 function priorityUI(){for(const b of $("priorityPicker").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.priority===editPriority))}
 $("priorityPicker").addEventListener("click",e=>{const b=e.target.closest("[data-priority]");if(b){editPriority=b.dataset.priority;priorityUI()}});
-function stopDetail(s,fromAdd=false){if(!stops.includes(s))return;editStopRef=s;editFromAdd=fromAdd;resetNext();editPriority=["first","last"].includes(s.priority)?s.priority:"auto";$("editAddNext").hidden=!fromAdd;$("mapPinNote").hidden=s.pointSource!=="map";priorityUI();editColor=STOP_COLORS[s.color]?s.color:"blue";delete picked.editAddress;closeEdit();const i=stops.indexOf(s),[street,town]=stopAddress(s);setText("editOrder",i+1);setText("editTitle",street);setText("editTown",town);$("editAddress").value=s.address;$("editParcels").value=s.parcels||1;$("editDur").value=s.dur??"";$("editFrom").value=s.from||"";$("editTo").value=s.to||"";$("editLunch").checked=s.constraint==="Fermeture entre midi et deux";$("editUp").disabled=i===0;$("editDown").disabled=i===stops.length-1;setText("detailMessage","");favoriteLabel(s);colorUI();openHome("detail");$("detailPage").scrollTop=0}
+function stopDetail(s,fromAdd=false){if(!stops.includes(s))return;editStopRef=s;editFromAdd=fromAdd;resetNext();editPriority=["first","last"].includes(s.priority)?s.priority:"auto";$("editAddNext").hidden=!fromAdd;$("mapPinNote").hidden=s.pointSource!=="map";priorityUI();editColor=STOP_COLORS[s.color]?s.color:"blue";resetSearchScope("editAddress");delete picked.editAddress;closeEdit();const i=stops.indexOf(s),[street,town]=stopAddress(s);setText("editOrder",i+1);setText("editTitle",street);setText("editTown",town);$("editAddress").value=s.address;$("editParcels").value=s.parcels||1;$("editDur").value=s.dur??"";$("editFrom").value=s.from||"";$("editTo").value=s.to||"";$("editLunch").checked=s.constraint==="Fermeture entre midi et deux";$("editUp").disabled=i===0;$("editDown").disabled=i===stops.length-1;setText("detailMessage","");favoriteLabel(s);colorUI();openHome("detail");$("detailPage").scrollTop=0}
 function colorUI(){const box=$("colorPicker");box.textContent="";for(const [id,[color,label]] of Object.entries(STOP_COLORS)){const b=document.createElement("button");b.type="button";b.className="color-swatch";b.style.setProperty("--swatch",color);b.setAttribute("aria-label",label);b.setAttribute("aria-pressed",String(id===editColor));b.title=label;b.innerHTML='<span aria-hidden="true">'+(id===editColor?"✓":"")+'</span>';b.onclick=()=>{editColor=id;colorUI()};box.append(b)}$("editOrder").style.setProperty("--stop-color",STOP_COLORS[editColor][0]);}
 async function saveEdit(close=true){if(nextAdding&&close)return false;const s=editStopRef;if(!s||!stops.includes(s))return false;const priority=editPriority,color=editColor,addr=$("editAddress").value.trim(),from=$("editFrom").value,to=$("editTo").value,dur=$("editDur").value,parcels=Math.max(1,parseInt($("editParcels").value)||1),constraint=$("editLunch").checked?"Fermeture entre midi et deux":"";
  if(!addr){setText("detailMessage","Saisis une adresse.");return false}if(from&&to&&from>to){setText("detailMessage","L'heure de fin doit être après l'heure de début.");return false}if(dur!==""&&(!Number.isFinite(+dur)||+dur<0)){setText("detailMessage","Indique une durée positive.");return false}
  $("editSave").disabled=true;
- try{const addressChanged=addr!==s.address;let point=s.point,google=null;if(addressChanged){point=await geocode(addr);google=picked.editAddress?.label===addr&&picked.editAddress.g?picked.editAddress:null}
+ try{const addressChanged=addr!==s.address;let point=s.point,google=null;if(addressChanged){point=await geocode(addr,"editAddress");google=picked.editAddress?.label===addr&&picked.editAddress.g?picked.editAddress:null}
  if(editStopRef!==s||homePage!=="detail"||!stops.includes(s))return false;
  const changed=addressChanged||priority!==(s.priority||"auto")||from!==(s.from||"")||to!==(s.to||"")||dur!==(s.dur??"")||constraint!==(s.constraint||"");
- if(addressChanged){s.address=addr;s.point=point;delete s.pointSource;delete s.g;delete s.t;if(google){s.g=Date.now();s.t=google.typed}last=point}
+ if(addressChanged){resetSearchScope("editAddress");s.address=addr;s.point=point;delete s.pointSource;delete s.g;delete s.t;if(google){s.g=Date.now();s.t=google.typed}last=point}
  Object.assign(s,{from,to,dur,parcels,constraint,color,priority});if(changed){stops.forEach(x=>delete x.eta);stale()}persist();redraw();if(planPreview?.ready)setText("planSubtitle",stops.length+" arrêt(s) · "+stops.reduce((a,x)=>a+(Number(x.parcels)||1),0)+" colis");if(close)closeHome();say("Arrêt modifié");return true
- }catch(e){setText("detailMessage",e.message||"Adresse indisponible.");return false}finally{$("editSave").disabled=false}}
+ }catch(e){setText("detailMessage",e.message||"Adresse indisponible.");scopeRetry.editAddress?.();return false}finally{$("editSave").disabled=false}}
 let nextAdding=false;
 function nextMessage(t){setText("nextAddressMessage",t);$("nextAddressMessage").hidden=!t}
-function resetNext(){closeNext();delete picked.nextAddress;$("nextAddress").value="";$("nextAdd").disabled=true;nextMessage("");}
+function resetNext(){resetSearchScope("nextAddress");closeNext();delete picked.nextAddress;$("nextAddress").value="";$("nextAdd").disabled=true;nextMessage("");}
 $("nextAddress").addEventListener("input",()=>{$("nextAdd").disabled=nextAdding||!$("nextAddress").value.trim();nextMessage("")});
 $("nextAddress").addEventListener("keydown",e=>{if(e.key==="Enter"&&!$("nextAdd").disabled){e.preventDefault();$("nextAdd").click()}});
 $("nextAdd").onclick=async()=>{
@@ -742,7 +810,7 @@ $("nextAdd").onclick=async()=>{
   if(homePage!=="detail"||editStopRef!==previous)return;
   const s=await appendAddress(q,"nextAddress",()=>homePage==="detail"&&editStopRef===previous);
   if(!s)return;document.activeElement?.blur();stopDetail(s,true);
- }catch(e){if(homePage==="detail"&&editStopRef===previous)nextMessage(e.message||"Adresse introuvable.")}
+ }catch(e){if(homePage==="detail"&&editStopRef===previous){nextMessage(e.message||"Adresse introuvable.");scopeRetry.nextAddress?.()}}
  finally{nextAdding=false;$("nextAddress").disabled=false;$("nextAdd").disabled=!$("nextAddress").value.trim();}
 };
 $("editSave").onclick=()=>saveEdit();$("editAddNext").onclick=async()=>{if(await saveEdit())openHome("search")};
@@ -860,7 +928,7 @@ function renderProfiles(){const select=$("profileSelect"),current=select.value;s
 function profileMessage(t){setText("profileMessage",t)}
 $("profileSave").onclick=()=>{const name=$("profileName").value.trim();if(!name){profileMessage("Donne un nom au profil.");return}if(profiles.some(x=>x.name===name)){profileMessage("Ce nom existe déjà. Choisis un autre nom.");return}profiles.push({name,svc:$("svc").value,prefs:HentTools.copy({pause:prefs.pause,zone:prefs.zone,start:prefs.start,end:prefs.end,color:prefs.color}),savedStart:readLocal("mt_saved_start",null),end:readLocal("mt_end",null)});localStorage.setItem("mt_profiles",JSON.stringify(profiles));renderProfiles();$("profileSelect").value=name;$("profileName").value="";profileMessage("Profil enregistré.")};
 $("profileDelete").onclick=()=>{const name=$("profileSelect").value;if(!name)return;profiles=profiles.filter(x=>x.name!==name);localStorage.setItem("mt_profiles",JSON.stringify(profiles));renderProfiles();profileMessage("Profil supprimé.")};
-$("profileApply").onclick=()=>{const x=profiles.find(p=>p.name===$("profileSelect").value);if(!x)return;if(stops.length||log.length||absents.length||touring||planning){profileMessage("Clôture d’abord la tournée active pour ne pas modifier ses réglages.");return}Object.assign(prefs,HentTools.copy(x.prefs));prefs.zone=HentZone.normalize(prefs.zone);$("svc").value=x.svc;localStorage.setItem("mt_svc",x.svc);$("prefPauseTime").value=prefs.pause.time;$("prefPauseDur").value=prefs.pause.duration;for(const k of ["Start","End","Color"])$("pref"+k).value=prefs[k.toLowerCase()];if(x.savedStart)localStorage.setItem("mt_saved_start",JSON.stringify(x.savedStart));else localStorage.removeItem("mt_saved_start");end=x.end||null;if(end)localStorage.setItem("mt_end",JSON.stringify(end));else localStorage.removeItem("mt_end");savePrefs();applyTripDefaults();prefsSummary();setText("zoneSummary",prefs.zone.enabled?prefs.zone.codes.length+" codes postaux sélectionnés":"Recherche sans restriction");persist();redraw();profileMessage("Profil appliqué : "+x.name)};
+$("profileApply").onclick=()=>{const x=profiles.find(p=>p.name===$("profileSelect").value);if(!x)return;if(stops.length||log.length||absents.length||touring||planning){profileMessage("Clôture d’abord la tournée active pour ne pas modifier ses réglages.");return}Object.assign(prefs,HentTools.copy(x.prefs));prefs.zone=HentZone.normalize(prefs.zone);$("svc").value=x.svc;localStorage.setItem("mt_svc",x.svc);$("prefPauseTime").value=prefs.pause.time;$("prefPauseDur").value=prefs.pause.duration;for(const k of ["Start","End","Color"])$("pref"+k).value=prefs[k.toLowerCase()];if(x.savedStart)localStorage.setItem("mt_saved_start",JSON.stringify(x.savedStart));else localStorage.removeItem("mt_saved_start");end=x.end||null;if(end)localStorage.setItem("mt_end",JSON.stringify(end));else localStorage.removeItem("mt_end");savePrefs();applyTripDefaults();prefsSummary();setText("zoneSummary",HentZone.summary(prefs.zone));persist();redraw();profileMessage("Profil appliqué : "+x.name)};
 renderProfiles();
 $("statsOpen").onclick=()=>{menu(false);const box=showFeature("Statistiques de livraison","Tournées clôturées et enregistrées sur cet appareil.");const select=document.createElement("select");for(const [v,t] of [["day","Aujourd’hui"],["week","Cette semaine"],["month","Ce mois"]])select.append(new Option(t,v));box.append(select);const grid=document.createElement("div");grid.className="feature-stats";box.append(grid);const update=()=>{const t=HentTools.periodStats(readLocal("mt_history"),select.value);grid.replaceChildren();for(const [value,label] of [[t.trips,"Tournées"],[t.delivered,"Colis livrés"],[t.absent,"Colis absents"],[t.left,"Colis non traités"],[t.stops,"Arrêts traités"]]){const e=document.createElement("div"),b=document.createElement("strong"),small=document.createElement("small");b.textContent=value;small.textContent=label;e.append(b,small);grid.append(e)}};select.onchange=update;update()};
 // OSRM : matrice par blocs, maximum 90 coordonnées par requête.

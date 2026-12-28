@@ -496,3 +496,41 @@ body[data-theme] :is(#homeFind,#navFind,#profileSelect,#profileName,#importFile,
  #tour.sheet-expanded .nav-actions,#tour.sheet-dragging .nav-actions{margin:4px 0}
 }
 body.tour main>#tour{max-height:min(73%,max(125px,calc(100% - var(--nav-hud-bottom,145px) - 80px)))}
+
+/* V22 : fiche coulissante, réglages défilants, conservation de la saisie. */
+#homeDialog[data-page="detail"]{height:93%;min-height:0;max-height:93%}
+#detailSheetGrip{display:flex;align-items:center;justify-content:center;flex:0 0 23px;width:100%;min-height:23px;background:transparent;border:0;padding:7px 0 5px;color:var(--theme-muted);touch-action:none;cursor:grab}
+#detailSheetGrip span{width:42px;height:5px;border-radius:8px;background:var(--theme-muted);opacity:.65}
+#detailSheetGrip:focus-visible{outline:2px solid var(--theme-accent);outline-offset:-2px}
+#homeDialog[data-page="detail"] .modal-head{padding-top:2px}
+#detailPage{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;touch-action:pan-y;padding-bottom:20px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+#homeDialog[data-page="detail"]:not(.detail-dragging){transition:height .19s ease}
+#homeDialog[data-page="detail"].detail-collapsed{height:auto;max-height:93%}
+#homeDialog.detail-collapsed #detailPage{flex:0 1 auto;padding-bottom:3px;overflow:hidden}
+#homeDialog.detail-collapsed #detailPage>:not(.detail-title){display:none!important}
+#homeDialog.detail-collapsed .detail-title{border-bottom:0}
+#homeModal.detail-collapsed .home-veil{background:#17342816}
+#homeDialog.detail-dragging{min-height:0;transition:none!important;user-select:none}
+#homeDialog.detail-dragging #detailPage{pointer-events:none}
+.search-scope-action{display:block;width:100%;padding:11px 9px;margin:6px 0;text-align:center;background:var(--theme-soft,#e9f1eb);color:var(--theme-ink,#19392d);border:1px solid var(--theme-line,#dce7df);border-radius:11px;font-size:13px;font-weight:750}
+.search-scope-info{font-size:12px;color:var(--theme-muted,#657e72);padding:5px 4px;margin:0}
+#nextAddressSugg .search-scope-action{margin:2px 0;min-height:38px;flex-shrink:0}
+@media(max-height:500px){
+ #homeDialog[data-page="detail"]{height:96%;max-height:96%}
+ #detailSheetGrip{flex-basis:18px;min-height:18px;padding:4px 0}
+ #detailPage{padding-bottom:12px}
+}
+@media(prefers-reduced-motion:reduce){#homeDialog[data-page="detail"]{transition:none!important}}
+.zone-preset{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:7px 0 11px;padding:10px 12px;text-align:left;background:var(--theme-panel);color:var(--theme-ink);border:1px solid var(--theme-line);border-radius:12px}
+.zone-preset strong,.zone-preset small{display:block}
+.zone-preset small{margin-top:3px;font-size:12px;color:var(--theme-muted)}
+.zone-preset-mark{display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:9px;background:var(--theme-soft);font-weight:850;font-size:19px;color:var(--theme-ink)}
+.zone-preset[aria-pressed=true]{border-color:var(--theme-accent);background:var(--theme-soft)}
+.zone-preset[aria-pressed=true] .zone-preset-mark{background:var(--theme-accent);color:var(--theme-accent-ink)}
+/* Lors de la réduction de la fiche, dégager la carte au maximum. */
+body.detail-sheet-reduced #homeSheet{visibility:hidden;pointer-events:none}
+/* Le code postal garde la priorité, la commune de référence apparaît au zoom. */
+.postal-code-label.with-city{line-height:14px;padding-top:1px}
+.postal-code-number{display:block;font-weight:750}
+.postal-city-name{display:block;font-size:10px;font-weight:650;line-height:13px;white-space:nowrap;letter-spacing:-.05px}
+.postal-code-label.selected .postal-code-number{font-weight:850}
