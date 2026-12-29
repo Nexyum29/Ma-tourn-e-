@@ -2,7 +2,7 @@
 (async()=>{
  'use strict';
  const $=id=>document.getElementById(id),cfg=window.HENT_FIREBASE_CONFIG;
- const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile"];
+ const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile","mt_stats_share"];
  const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles","mt_profile"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:parse(localStorage.getItem("mt_history"),[])});
  const parse=(s,f)=>{try{return JSON.parse(s)||f}catch{return f}};
  const hash=async o=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(o))))).map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -128,6 +128,61 @@
  }
  $("syncTop").onclick=()=>{$("menuBtn").click();$("accountBtn").click()};
  window.addEventListener("offline",()=>{if(initial)syncState("offline")});
+ // Optional minimal telemetry; separate from personal trip storage.
+ // No network access before explicit account consent. No addresses or coordinates.
+ let statsBusy=false,statsNext=0;
+ function statsToggleUI(message){
+   const button=$("statsShare"),status=$("statsShareStatus");if(!button||!status)return;
+   const enabled=window.HentStatsCollector?.eligible(get("mt_stats_share"))===true;
+   button.textContent=enabled?"Arrêter et supprimer mes statistiques":"Activer le partage de statistiques";
+   if(message!==undefined)status.textContent=message;
+   else status.textContent=enabled?"Partage facultatif activé.":"Désactivé.";
+ }
+ function statsCacheKey(u){return "hm_stats_sent_"+u.uid}
+ function statsOffKey(u){return "hm_stats_off_confirmed_"+u.uid}
+ async function removeStats(u){
+   // Owner-only query; account deletion lock prevents new documents.
+   for(let i=0;i<30;i++){
+     const rows=await F.getDocsFromServer(F.query(F.collection(db,"hmStatsEvents"),F.where("uid","==",u.uid),F.limit(100)));
+     if(rows.empty)return;
+     const batch=F.writeBatch(db);rows.docs.forEach(d=>batch.delete(d.ref));await batch.commit();
+   }
+   throw Error("Statistiques restantes à supprimer. Réessaie.");
+ }
+ async function statsAfterSync(u,snapshot){
+   if(statsBusy||Date.now()<statsNext||!window.HentStatsCollector||!u?.emailVerified||auth.currentUser?.uid!==u.uid||!completeFor(u)||deletionPending||!navigator.onLine)return;
+   const consent=snapshot?.data?.mt_stats_share;
+   // Only the confirmed, synced consent authorizes publication.
+   if(consent!==get("mt_stats_share")||(!window.HentStatsCollector.eligible(consent)&&consent!=="off"))return;
+   if(consent==="off"&&get(statsOffKey(u))==="1")return;
+   statsBusy=true;statsNext=Date.now()+60000;
+   try{
+     if(consent==="off"){
+       await removeStats(u);if(auth.currentUser?.uid===u.uid&&get("mt_stats_share")==="off"){set(statsOffKey(u),"1");localStorage.removeItem(statsCacheKey(u));statsToggleUI("Partage désactivé ; relevés supprimés.")}return;
+     }
+     const cached=parse(get(statsCacheKey(u)),{}),sent=new Set(cached.consent===consent&&Array.isArray(cached.ids)?cached.ids:[]);
+     const rows=window.HentStatsCollector.records(u.uid,consent,snapshot.history);
+     // One activity marker per day, one closed-trip record; never one write per stop.
+     const unsent=rows.filter(x=>!sent.has(x.id)).slice(0,8);
+     if(!unsent.length){statsToggleUI("Partage activé · relevés à jour.");return}
+     if(auth.currentUser?.uid!==u.uid||get("mt_stats_share")!==consent||deletionPending)return;
+     const batch=F.writeBatch(db);
+     unsent.forEach(x=>batch.set(F.doc(db,"hmStatsEvents",x.id),{...x.data,updatedAt:F.serverTimestamp()}));
+     await batch.commit();
+     if(auth.currentUser?.uid===u.uid&&get("mt_stats_share")===consent){unsent.forEach(x=>sent.add(x.id));set(statsCacheKey(u),JSON.stringify({consent,ids:[...sent].slice(-600)}));localStorage.removeItem(statsOffKey(u));statsToggleUI("Partage activé · relevés enregistrés.")}
+   }catch(e){if(auth.currentUser?.uid===u.uid)statsToggleUI(consent==="off"?"Retrait en attente de connexion ou de configuration.":"Relevés en attente ; tes livraisons ne sont pas affectées.")}
+   finally{statsBusy=false}
+ }
+ $("statsShare").onclick=async()=>{
+   if(!user||!initial||working||statsBusy||deletionPending||window.HentIsTouring?.()){statsToggleUI("Quitte le GPS et attends la fin de la sauvegarde.");return}
+   const u=user,enabled=window.HentStatsCollector?.eligible(get("mt_stats_share"))===true;
+   const ok=await askAccount(enabled?"Arrêter le partage ?":"Partager tes compteurs ?",
+     enabled?"Tes relevés statistiques seront supprimés en ligne dès synchronisation. Ton historique privé ne sera pas modifié.":"À partir de maintenant, les comptes de tournées, arrêts et colis ainsi que le jour d’utilisation et la version pourront alimenter des totaux. Aucun nom, adresse ou trajet n’est partagé. Tu peux retirer ton accord quand tu veux.",
+     enabled?"Arrêter et supprimer":"Activer",enabled);
+   if(!ok||auth.currentUser?.uid!==u.uid)return;
+   set("mt_stats_share",enabled?"off":String(Date.now()));localStorage.removeItem(statsOffKey(u));localStorage.removeItem(statsCacheKey(u));statsNext=0;statsToggleUI("Enregistrement du choix…");sync();
+ };
+
  function bootApp(u=null,message=""){
   if(booted)return;
   if(window.HentRecoverValidation?.()===false){status("Une livraison attend sa récupération. Libère de l’espace puis réessaie ; les données sont conservées.");$("welcomeRetry").hidden=false;return}
@@ -135,7 +190,7 @@
   setupPicker?.destroy();setupPicker=null;document.body.classList.remove("account-setup-zone");gateMode("wait");status("Préparation de la carte…");
   $("accountForm").hidden=!!u;$("accountConnected").hidden=!u;$("accountDelete").hidden=!u;booted=true;initial=!!u;
   Promise.resolve().then(()=>window.HentBoot()).then(()=>{
-    document.body.classList.remove("account-gated");$("welcomeScreen").hidden=true;renderProfile();syncState(!navigator.onLine?"offline":blocked?"blocked":"checking");inspectSync();status(message||(u?"Compte connecté":"Mode local · aucune donnée envoyée."));
+    document.body.classList.remove("account-gated");$("welcomeScreen").hidden=true;renderProfile();statsToggleUI();syncState(!navigator.onLine?"offline":blocked?"blocked":"checking");inspectSync();status(message||(u?"Compte connecté":"Mode local · aucune donnée envoyée."));
   }).catch(()=>{$("welcomeLoading").hidden=true;status("Impossible de préparer la carte. Tes données sont conservées.");$("welcomeRetry").hidden=false;$("welcomeRetry").onclick=()=>location.reload()});
  }
  function gateMode(mode){$("welcomeLoading").hidden=mode!=="wait";clearFeedback();$("welcomeAuth").hidden=mode!=="auth";$("welcomeSetup").hidden=mode!=="setup";$("welcomeVerify").hidden=mode!=="verify";$("welcomeRetry").hidden=true;$("welcomeRestore").hidden=true;$("welcomeSignOut").hidden=!user;$("welcomeDelete").hidden=!user;$("welcomeClearLocal").hidden=!!user||!owner();$("welcomeLocal").hidden=true}
@@ -195,9 +250,9 @@
   try{
    const u=user,local=read(),fingerprint=await hash(local),base=get("mt_cloud_baseline"),rev=Number(get("mt_cloud_rev")||0);
    if(fingerprint===base){if(manual){actualSync=true;syncState("syncing");status("Synchronisation…");if((await F.getDocFromServer(deletionRef(u))).exists())throw Error("DELETE_PENDING");const remote=await fetchRemote(u);if(!remote)throw Error("CONFLICT");if(remote.rev!==rev){remoteAhead=true;if(window.HentIsTouring?.()){status("Nouvelle sauvegarde disponible. Quitte le GPS avant de restaurer.");syncState("remote");return false}if(await askAccount("Restaurer la sauvegarde ?","Les réglages et les tournées de ce téléphone seront remplacés par la dernière sauvegarde de ton compte.","Restaurer")){if(await hash(read())!==fingerprint){status("Les données locales ont changé. Relance la synchronisation.");syncState("pending");return false}await apply(remote,u);location.reload();return true}status("Restauration annulée.");syncState("remote");return false}remoteAhead=false;set("mt_cloud_sync_at",String(Date.now()));status("Sauvegarde à jour.")}
-    syncState(remoteAhead?"remote":"ready");return true}
+    syncState(remoteAhead?"remote":"ready");if(!remoteAhead)void statsAfterSync(u,local);return true}
    actualSync=true;syncState("syncing");if(manual)status("Synchronisation…");
-   const newRev=await writeRemote(u,local,rev);remember(u,newRev,fingerprint);const same=await hash(read())===fingerprint;syncState(same?"ready":"pending");status("Dernière sauvegarde : "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));return true;
+   const newRev=await writeRemote(u,local,rev);remember(u,newRev,fingerprint);const same=await hash(read())===fingerprint;syncState(same?"ready":"pending");status("Dernière sauvegarde : "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));if(same)void statsAfterSync(u,local);return true;
   }catch(e){if(e.message==="CONFLICT")blocked=true;if(e.message==="DELETE_PENDING"){deletionGate("Suppression du compte en cours. Reconnecte-toi pour la terminer.");}else{syncState(blocked?"blocked":navigator.onLine?"error":"offline");status(issue(e))}return false}finally{working=false;actualSync=false}
  }
  // Configuration d'un nouveau compte : ne touche pas aux données locales avant confirmation.
@@ -300,6 +355,7 @@
   await F.runTransaction(db,async tx=>{if(!(await tx.get(lock)).exists())tx.set(lock,{startedAt:F.serverTimestamp()})});
   deletionGate("Suppression du compte en cours…");$("welcomeScreen").inert=true;
   securityStatus("Suppression de l’historique, des favoris et des réglages…");
+  await removeStats(u);localStorage.removeItem(statsCacheKey(u));localStorage.removeItem(statsOffKey(u));
   await removeCloudCollection(u,"trips");await removeCloudCollection(u,"state");
   securityStatus("Clôture du compte…");
   signingOut=true;
