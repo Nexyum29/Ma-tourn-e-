@@ -44,7 +44,7 @@ body.tour .maplibregl-ctrl-attrib{font-size:10px}
 .nav-stop-marker{background:#fff;border:2px solid #2461d4;color:#21416e;font-weight:800;border-radius:100%;width:30px;height:30px;display:grid;place-items:center;box-shadow:0 2px 6px #0003;font-size:13px}.nav-stop-marker.active{width:40px;height:40px;background:#16885a;color:white;border-color:white;font-size:18px}
 @media(max-height:600px){body.tour main>#navHud{top:5px;left:7px;right:7px}.nav-top{padding:9px 12px;min-height:70px;grid-template-columns:44px 1fr;gap:8px}#navIcon,#navIcon svg{width:42px;height:42px}#navDistance{font-size:25px}#navInstruction{font-size:16px}#navRoad{font-size:12px}.nav-tools .nav-tool,#navMapTools .nav-tool{min-height:34px;padding:6px 10px}#navSpeed{font-size:16px;padding:5px 10px}body.tour main>#tour{padding:10px 12px;max-height:58%}.nav-sheet-handle{display:none}.nav-summary{margin-bottom:5px}.nav-summary b{font-size:18px}.nav-next{padding:6px 0 0}.nav-pin{width:31px;height:31px}#tour h2#tourName{font-size:15px}#tour .nav-actions{margin:5px 0}#tour button#tourDone,#tour button#tourAbsent{min-height:42px}#tour .nav-secondary{margin-top:5px}#tour .nav-secondary button{min-height:33px;padding:6px 3px}}
 #tour{display:none}
-body.tour header,body.tour main>*:not(#map):not(#navMap):not(#navHud):not(#navMapTools):not(#tour){display:none!important}
+body.tour header,body.tour main>*:not(#map):not(#navMap):not(#navHud):not(#navMapTools):not(#tour):not(#navBoot){display:none!important}
 body.tour main>#navMap{opacity:0;pointer-events:none}
 body.tour.map3d main>#navMap{opacity:1;pointer-events:auto}
 body.tour #tourClose{margin:8px 0 0}
@@ -855,7 +855,7 @@ body.pref-dark #drawer .account-delete-link{color:#ffb5b5}
 
 /* V26 – démarrage GPS : aucune durée artificielle, annulation toujours visible. */
 #navBoot[hidden]{display:none!important}
-#navBoot{position:fixed;inset:0;z-index:2500;display:grid;place-items:center;background:color-mix(in srgb,var(--theme-bg,#f7faf8) 96%,transparent);padding:24px;overscroll-behavior:contain}
+#navBoot{position:fixed;inset:0;z-index:2500;display:grid;place-items:center;background:var(--theme-surface,#f7faf8);padding:24px;overscroll-behavior:contain}
 .nav-boot-card{width:min(310px,100%);text-align:center;color:var(--theme-ink,#173c30);display:flex;flex-direction:column;align-items:center;gap:12px}
 .nav-boot-ring{position:relative;width:106px;height:106px;display:grid;place-items:center;margin-bottom:12px}
 .nav-boot-ring:before{content:"";position:absolute;inset:0;border:4px solid var(--theme-line,#d4e4dc);border-top-color:#22865a;border-right-color:#6db691;border-radius:50%;animation:hentBootSpin 1s linear infinite}
@@ -873,6 +873,30 @@ body.pref-dark #drawer .account-delete-link{color:#ffb5b5}
 
 .address-mic.home-icon{display:grid;place-items:center;flex:0 0 35px;min-width:35px;width:35px;padding:0;color:var(--theme-ink)}
 .address-mic svg{width:20px;height:20px}
-#editAccess{box-sizing:border-box;width:100%;padding:10px 12px;border:1px solid var(--theme-line);border-radius:12px;background:var(--theme-panel);color:var(--theme-ink);font:inherit;resize:vertical}
 #navAccessNote{font-size:12px;line-height:1.35;color:var(--theme-ink);margin-top:5px;overflow-wrap:anywhere;white-space:pre-wrap}
-#navPostpone{width:100%;font-size:12px;min-height:34px;margin-top:3px;padding:5px 9px}
+
+/* V27 — panneau de calcul plus visible, sans masquer les erreurs. */
+body:not(.tour) #planOverlay:not(.plan-error){top:50%;left:50%;right:auto;width:min(88vw,360px);transform:translate(-50%,-50%);z-index:1250}
+#planOverlay:not(.plan-error) .plan-progress{box-sizing:border-box;flex-direction:column;justify-content:center;text-align:center;padding:24px 20px;gap:14px;min-height:214px;border-radius:26px;box-shadow:0 12px 40px #09291e55}
+#planOverlay:not(.plan-error) .plan-progress-copy{flex:0 1 auto;width:100%}
+#planOverlay:not(.plan-error) .plan-progress strong{font-size:20px;line-height:1.2}
+#planOverlay:not(.plan-error) .plan-progress span{font-size:14px;line-height:1.35;min-height:36px;margin-top:8px;color:inherit;opacity:.8}
+#planOverlay:not(.plan-error) .plan-orbit{width:90px;height:90px;display:grid;place-items:center;transform:none;border:2px solid #ffffff30;border-radius:50%;box-sizing:border-box}
+.plan-orbit img{width:60px;height:60px;padding:3px;box-sizing:border-box;object-fit:contain;background:white;border-radius:17px}
+#planOverlay:not(.plan-error) .plan-orbit i{position:absolute;width:13px;height:13px;top:-7px;left:calc(50% - 6.5px);transform-origin:6.5px 50px;animation:plan-route-spin 2.8s linear infinite;background:#9be9c1;box-shadow:0 0 8px #80e3ad50}
+#planOverlay:not(.plan-error) .plan-orbit i:nth-of-type(2){animation-delay:-.7s;opacity:.72}#planOverlay:not(.plan-error) .plan-orbit i:nth-of-type(3){animation-delay:-1.4s;opacity:.5}#planOverlay:not(.plan-error) .plan-orbit i:nth-of-type(4){animation-delay:-2.1s;opacity:.3}
+@keyframes plan-route-spin{to{transform:rotate(360deg)}}
+.plan-loading-track{height:5px;border-radius:8px;background:#ffffff25;overflow:hidden;margin:12px auto 0;width:75%}
+.plan-loading-track i{height:100%;width:40%;display:block;background:#9be9c1;border-radius:8px;animation:plan-loading-slide 1.6s ease-in-out infinite alternate}
+@keyframes plan-loading-slide{from{transform:translateX(-20%)}to{transform:translateX(170%)}}
+.plan-error .plan-loading-track{display:none}
+@media(max-height:460px){#planOverlay:not(.plan-error) .plan-progress{min-height:140px;padding:12px;gap:8px}#planOverlay:not(.plan-error) .plan-orbit{width:64px;height:64px}#planOverlay:not(.plan-error) .plan-orbit img{width:44px;height:44px}#planOverlay:not(.plan-error) .plan-orbit i{transform-origin:6.5px 37px}}
+@media(prefers-reduced-motion:reduce){#planOverlay:not(.plan-error) .plan-orbit i,.plan-loading-track i{animation:none}#planOverlay:not(.plan-error) .plan-orbit i:not(:first-of-type){display:none}}
+
+/* Reprise GPS : indicateur discret, carte et tournée toujours utilisables. */
+#mapLocate[data-gps="loading"]{position:relative}#mapLocate[data-gps="loading"]:after{content:"";position:absolute;inset:4px;border:2px solid transparent;border-top-color:var(--theme-accent,#238456);border-radius:11px;animation:hentBootSpin .9s linear infinite;pointer-events:none}@media(prefers-reduced-motion:reduce){#mapLocate[data-gps="loading"]:after{animation:none}}
+
+/* Espace fixe entre l’ajout d’adresse et la zone de recherche/liste défilante.
+   La marge est portée par le bouton, donc elle ne disparaît pas au défilement. */
+#homeSearch{margin-bottom:10px}
+#homeScroll{padding-top:0}
