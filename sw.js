@@ -1,5 +1,5 @@
-const CACHE='hentmat-gps-v28-shell';
-const FILES=['./','./index.html','./privacy.html','./navigation.css?v=28','./navigation.js?v=28','./navigation-map.js?v=28','./search-zone.js?v=28','./poi-index.js?v=28','./bretagne-postal.json','./bretagne-postal-zones.geojson','./tour-engine.js?v=28','./tour-tools.js?v=28','./firebase-config.js','./account.js?v=28','./leaflet-maplibre-gl.js','./manifest.webmanifest','./logo-hent-mat.png','./icon-192.png','./icon-512.png','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+const CACHE='hentmat-gps-v28.1-shell';
+const FILES=['./','./index.html','./privacy.html','./navigation.css?v=28.1','./navigation.js?v=28.1','./navigation-map.js?v=28.1','./search-zone.js?v=28.1','./poi-index.js?v=28.1','./bretagne-postal.json','./bretagne-postal-zones.geojson','./tour-engine.js?v=28.1','./tour-tools.js?v=28.1','./firebase-config.js','./account.js?v=28.1','./leaflet-maplibre-gl.js','./manifest.webmanifest','./logo-hent-mat.png','./icon-192.png','./icon-512.png','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 const SDK='https://www.gstatic.com/firebasejs/10.14.1/';
 const OPTIONAL=[SDK+'firebase-app.js',SDK+'firebase-auth.js',SDK+'firebase-firestore.js','https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css','https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js'];
 const absolute=p=>new URL(p,self.registration.scope).href;
@@ -14,7 +14,7 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
 })()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  // GitHub Pages shares an origin between repositories. Never clear another app's cache.
- await Promise.all((await caches.keys()).filter(k=>k!==CACHE&&/^hentmat-gps-v\d+(?:-shell)?$/.test(k)).map(k=>caches.delete(k)));
+ await Promise.all((await caches.keys()).filter(k=>k!==CACHE&&/^hentmat-gps-v\d+(?:\.\d+)?(?:-shell)?$/.test(k)).map(k=>caches.delete(k)));
  await self.clients.claim();
 })()));
 self.addEventListener('fetch',e=>{

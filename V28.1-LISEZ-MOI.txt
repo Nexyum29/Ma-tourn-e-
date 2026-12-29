@@ -1,0 +1,44 @@
+HENT MAT V28.1 - correctif des notifications
+Base : Hent Mat V28 (commit 3631c84)
+
+INSTALLATION SUR GITHUB
+1. Décompresser HentMat-V28.1-correctif.zip.
+2. Sur le dépôt Nexyum29/Ma-tourn-e-, branche main, remplacer
+   ces trois fichiers à la racine en un seul upload/commit :
+     index.html
+     sw.js
+     MaTournee-projet-Android-test.zip
+   Ne PAS décompresser MaTournee-projet-Android-test.zip.
+   Le fichier LISEZ-MOI est facultatif.
+3. Ne rien modifier d'autre : signature, Firebase, stockage, workflow
+   GitHub Actions et identifiant de l'application restent inchangés.
+4. Attendre la compilation et télécharger le nouvel APK dans Releases.
+   Le workflow actuel ne comprend que les versions entières dans
+   le nom du fichier : l'APK peut donc être nommé HentMat-buildXXX.apk.
+   Dans l'application, le numéro affiché est v28.1.
+5. Installer par-dessus la V28, sans désinstaller ni effacer les données.
+
+CHANGEMENTS
+- Canal Android de priorité normale, sans son ni vibration.
+- Livré et Absent : ouvrent directement Hent Mat et valident l'arrêt
+  si son jeton correspond toujours à l'arrêt actif ; le GPS se recentre,
+  le panneau se replie et le guidage suivant s'actualise.
+- Réouvrir : ouvre l'application sans modifier la tournée.
+- Double tap, jeton périmé, arrêt différent ou activité tuée :
+  ne valide jamais un nouvel arrêt à l'aveugle. Vérifier manuellement.
+- Un canal précédemment bloqué reste bloqué. Android gère l'ordre
+  d'affichage et les réglages choisis sur le téléphone.
+
+TESTS AVANT UTILISATION
+Compilation Android et signature à confirmer sur GitHub Actions.
+Puis, à l'arrêt avec deux ou trois adresses fictives :
+1. GPS actif, quitter temporairement Hent Mat, ouvrir les notifications.
+2. Vérifier la priorité (Paramètres Android > Hent Mat > Tournée en cours)
+   et l'absence de son/vibration.
+3. Livré : Hent Mat se rouvre, un seul arrêt est validé, le prochain
+   trajet est affiché et la carte se recentre.
+4. Absent : idem, enregistrement dans les absents.
+5. Réouvrir : ne modifie aucun arrêt ; tester aussi une ancienne
+   notification après avoir changé l'arrêt.
+Les tests JS (jetons, anti-double validation, reprise GPS), la syntaxe JS,
+les XML et l'intégrité de l'archive Android ont été contrôlés.
