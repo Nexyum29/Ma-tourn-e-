@@ -173,6 +173,28 @@
    }catch(e){if(auth.currentUser?.uid===u.uid)statsToggleUI(consent==="off"?"Retrait en attente de connexion ou de configuration.":"Relevés en attente ; tes livraisons ne sont pas affectées.")}
    finally{statsBusy=false}
  }
+ // One clear choice at first connected use, never preselected or auto-enabled.
+ let statsPromptPending=false;
+ async function maybePromptStats(u){
+   if(!u||!u.emailVerified||statsPromptPending||working||!initial||!completeFor(u)
+     ||auth.currentUser?.uid!==u.uid||get("mt_stats_share")!==null||deletionPending
+     ||document.hidden||accountConfirm.open||profileDialog.open||!$("accountSecurity").hidden
+     ||window.HentIsTouring?.()||!window.HentStatsCollector)return;
+   statsPromptPending=true;
+   const cancel=$("accountConfirmCancel"),oldLabel=cancel.textContent;
+   try{
+     cancel.textContent="Non merci";
+     const yes=await askAccount("Participer aux statistiques Hent Mat ?",
+       "Tu peux aider à mesurer l’utilisation de Hent Mat en partageant le nombre de tournées clôturées, d’arrêts et de colis, le jour d’utilisation et la version de l’application. Aucun nom, adresse ou trajet n’est partagé. C’est facultatif : le GPS reste disponible quel que soit ton choix. Tu pourras retirer ton accord dans Mon compte.",
+       "Autoriser",false);
+     if(auth.currentUser?.uid!==u.uid||!completeFor(u)||get("mt_stats_share")!==null)return;
+     // A negative choice is recorded as such; no stats writes are made.
+     set("mt_stats_share",yes?String(Date.now()):"declined");
+     if(yes){localStorage.removeItem(statsOffKey(u));localStorage.removeItem(statsCacheKey(u));statsNext=0;}
+     statsToggleUI(yes?"Choix enregistré, synchronisation en cours.":"Partage désactivé : aucun relevé envoyé.");
+     sync();
+   }finally{cancel.textContent=oldLabel;statsPromptPending=false}
+ }
  $("statsShare").onclick=async()=>{
    if(!user||!initial||working||statsBusy||deletionPending||window.HentIsTouring?.()){statsToggleUI("Quitte le GPS et attends la fin de la sauvegarde.");return}
    const u=user,enabled=window.HentStatsCollector?.eligible(get("mt_stats_share"))===true;
@@ -190,7 +212,7 @@
   setupPicker?.destroy();setupPicker=null;document.body.classList.remove("account-setup-zone");gateMode("wait");status("Préparation de la carte…");
   $("accountForm").hidden=!!u;$("accountConnected").hidden=!u;$("accountDelete").hidden=!u;booted=true;initial=!!u;
   Promise.resolve().then(()=>window.HentBoot()).then(()=>{
-    document.body.classList.remove("account-gated");$("welcomeScreen").hidden=true;renderProfile();statsToggleUI();syncState(!navigator.onLine?"offline":blocked?"blocked":"checking");inspectSync();status(message||(u?"Compte connecté":"Mode local · aucune donnée envoyée."));
+    document.body.classList.remove("account-gated");$("welcomeScreen").hidden=true;renderProfile();statsToggleUI();syncState(!navigator.onLine?"offline":blocked?"blocked":"checking");inspectSync();status(message||(u?"Compte connecté":"Mode local · aucune donnée envoyée."));if(u)setTimeout(()=>{void maybePromptStats(u)},350);
   }).catch(()=>{$("welcomeLoading").hidden=true;status("Impossible de préparer la carte. Tes données sont conservées.");$("welcomeRetry").hidden=false;$("welcomeRetry").onclick=()=>location.reload()});
  }
  function gateMode(mode){$("welcomeLoading").hidden=mode!=="wait";clearFeedback();$("welcomeAuth").hidden=mode!=="auth";$("welcomeSetup").hidden=mode!=="setup";$("welcomeVerify").hidden=mode!=="verify";$("welcomeRetry").hidden=true;$("welcomeRestore").hidden=true;$("welcomeSignOut").hidden=!user;$("welcomeDelete").hidden=!user;$("welcomeClearLocal").hidden=!!user||!owner();$("welcomeLocal").hidden=true}
@@ -250,9 +272,9 @@
   try{
    const u=user,local=read(),fingerprint=await hash(local),base=get("mt_cloud_baseline"),rev=Number(get("mt_cloud_rev")||0);
    if(fingerprint===base){if(manual){actualSync=true;syncState("syncing");status("Synchronisation…");if((await F.getDocFromServer(deletionRef(u))).exists())throw Error("DELETE_PENDING");const remote=await fetchRemote(u);if(!remote)throw Error("CONFLICT");if(remote.rev!==rev){remoteAhead=true;if(window.HentIsTouring?.()){status("Nouvelle sauvegarde disponible. Quitte le GPS avant de restaurer.");syncState("remote");return false}if(await askAccount("Restaurer la sauvegarde ?","Les réglages et les tournées de ce téléphone seront remplacés par la dernière sauvegarde de ton compte.","Restaurer")){if(await hash(read())!==fingerprint){status("Les données locales ont changé. Relance la synchronisation.");syncState("pending");return false}await apply(remote,u);location.reload();return true}status("Restauration annulée.");syncState("remote");return false}remoteAhead=false;set("mt_cloud_sync_at",String(Date.now()));status("Sauvegarde à jour.")}
-    syncState(remoteAhead?"remote":"ready");if(!remoteAhead)void statsAfterSync(u,local);return true}
+    syncState(remoteAhead?"remote":"ready");if(!remoteAhead){void statsAfterSync(u,local);setTimeout(()=>{void maybePromptStats(u)},0)}return true}
    actualSync=true;syncState("syncing");if(manual)status("Synchronisation…");
-   const newRev=await writeRemote(u,local,rev);remember(u,newRev,fingerprint);const same=await hash(read())===fingerprint;syncState(same?"ready":"pending");status("Dernière sauvegarde : "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));if(same)void statsAfterSync(u,local);return true;
+   const newRev=await writeRemote(u,local,rev);remember(u,newRev,fingerprint);const same=await hash(read())===fingerprint;syncState(same?"ready":"pending");status("Dernière sauvegarde : "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));if(same){void statsAfterSync(u,local);setTimeout(()=>{void maybePromptStats(u)},0)}return true;
   }catch(e){if(e.message==="CONFLICT")blocked=true;if(e.message==="DELETE_PENDING"){deletionGate("Suppression du compte en cours. Reconnecte-toi pour la terminer.");}else{syncState(blocked?"blocked":navigator.onLine?"error":"offline");status(issue(e))}return false}finally{working=false;actualSync=false}
  }
  // Configuration d'un nouveau compte : ne touche pas aux données locales avant confirmation.

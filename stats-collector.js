@@ -1,7 +1,7 @@
 /* Hent Mat – statistiques facultatives, uniquement compteurs et jour local. */
 (function(root){
  'use strict';
- const VERSION='28.2',COLLECTION='hmStatsEvents';
+ const VERSION='28.3',COLLECTION='hmStatsEvents';
  const day=t=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t));
  const validTime=x=>typeof x==='string'&&/^[0-9]{13}$/.test(x)&&Number(x)>0&&Number(x)<=Date.now()+60000;
  const eligible=x=>validTime(x);
