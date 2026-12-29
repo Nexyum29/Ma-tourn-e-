@@ -1,54 +1,155 @@
-/* Hent Mat V23 – compte individuel, démarrage protégé et configuration initiale. */
+/* Hent Mat V24 – compte individuel, démarrage protégé et configuration initiale. */
 (async()=>{
  'use strict';
  const $=id=>document.getElementById(id),cfg=window.HENT_FIREBASE_CONFIG;
- const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles"];
- const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:parse(localStorage.getItem("mt_history"),[])});
+ const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile"];
+ const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles","mt_profile"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:parse(localStorage.getItem("mt_history"),[])});
  const parse=(s,f)=>{try{return JSON.parse(s)||f}catch{return f}};
  const hash=async o=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(o))))).map(b=>b.toString(16).padStart(2,"0")).join("");
  const get=k=>localStorage.getItem(k),set=(k,v)=>localStorage.setItem(k,v);
  const status=t=>{$("welcomeStatus").textContent=t;$("accountStatus").textContent=t};
  const owner=()=>get("mt_cloud_owner");
  const completeFor=u=>owner()===u.uid&&get("mt_cloud_ready")===u.uid;
- const remember=(u,rev,baseline)=>{set("mt_cloud_owner",u.uid);set("mt_cloud_email",u.email||"");set("mt_cloud_rev",String(rev));set("mt_cloud_baseline",baseline);set("mt_cloud_ready",u.uid)};
+ const remember=(u,rev,baseline,confirmed=true)=>{set("mt_cloud_owner",u.uid);set("mt_cloud_email",u.email||"");set("mt_cloud_rev",String(rev));set("mt_cloud_baseline",baseline);set("mt_cloud_ready",u.uid);if(confirmed)set("mt_cloud_sync_at",String(Date.now()))};
  const apply=async(s,u)=>{
   if(auth.currentUser?.uid!==u.uid)throw Error("CONFLICT");
-  const all=[...keys,"mt_history","mt_tour","mt_active","mt_cloud_owner","mt_cloud_email","mt_cloud_rev","mt_cloud_baseline","mt_cloud_ready"], before=all.map(k=>[k,get(k)]);
-  try{for(const k of keys){const v=s.data[k];if(typeof v==="string")set(k,v);else localStorage.removeItem(k)}set("mt_history",JSON.stringify(s.history));localStorage.removeItem("mt_tour");set("mt_active",Date.now());remember(u,s.rev,await hash(read()))}
+  const all=[...keys,"mt_history","mt_offline_legs","mt_validation_pending","mt_tour","mt_active","mt_cloud_owner","mt_cloud_email","mt_cloud_rev","mt_cloud_baseline","mt_cloud_ready","mt_cloud_sync_at"], before=all.map(k=>[k,get(k)]);
+  try{for(const k of keys){const v=s.data[k];if(typeof v==="string")set(k,v);else localStorage.removeItem(k)}set("mt_history",JSON.stringify(s.history));localStorage.removeItem("mt_offline_legs");localStorage.removeItem("mt_validation_pending");localStorage.removeItem("mt_tour");set("mt_active",Date.now());remember(u,s.rev,await hash(read()))}
   catch(e){for(const k of all)localStorage.removeItem(k);for(const [k,v] of before)if(v!==null)set(k,v);throw e}
  };
  const hasLocal=s=>s.history.length>0||keys.some(k=>{const x=s.data[k];return x!==null&&x!==undefined&&!["[]","null","0",""].includes(x)});
  function preserveLocal(s){if(!hasLocal(s))return;const old=parse(get("mt_v23_local_recovery"),[]);old.push({at:Date.now(),snapshot:s});set("mt_v23_local_recovery",JSON.stringify(old))}
- const clearAccount=()=>{for(const k of [...keys,"mt_history","mt_tour","mt_active","mt_cloud_owner","mt_cloud_email","mt_cloud_rev","mt_cloud_baseline","mt_cloud_ready"])localStorage.removeItem(k)};
+ const clearAccount=()=>{for(const k of [...keys,"mt_history","mt_offline_legs","mt_validation_pending","mt_tour","mt_active","mt_cloud_owner","mt_cloud_email","mt_cloud_rev","mt_cloud_baseline","mt_cloud_ready","mt_cloud_sync_at"])localStorage.removeItem(k)};
  const validConfig=!!(cfg?.apiKey&&cfg?.projectId&&cfg?.authDomain&&cfg?.appId);
  const externalDelete=new URLSearchParams(location.search).get("account")==="delete";
- let auth,db,A,F,user=null,initial=false,working=false,blocked=false,booted=false,authReady=false,create=false,setupStep=0,setupPicker=null,setupZone=HentZone.normalize(null),theme="hent",initialLocal=null,points={},busyAuth=false,restoring=null,authEpoch=0,signingOut=false,autoVerify=false,verifySentAt=0,securityMode="",deletionPending=false;
+ let auth,db,A,F,user=null,initial=false,working=false,blocked=false,booted=false,authReady=false,create=false,setupStep=0,setupPicker=null,setupZone=HentZone.normalize(null),theme="hent",initialLocal=null,points={},busyAuth=false,restoring=null,authEpoch=0,signingOut=false,autoVerify=false,verifySentAt=0,securityMode="",deletionPending=false,setupVehicle="arrow";
  if(externalDelete){$("welcomeTitle").textContent="Supprimer ton compte Hent Mat";$("welcomeAuth").querySelector(".welcome-copy").textContent="Connecte-toi au compte à supprimer. Aucun nouveau compte ne sera créé."; $("welcomeCreateTab").hidden=true;}
 
- const chooseTheme=t=>{theme=t;document.body.dataset.theme=t;document.body.classList.toggle("pref-dark",["midnight","contrast"].includes(t));for(const b of $("setupThemes").children)b.setAttribute("aria-pressed",String(b.dataset.theme===t))};
- const syncBtns=()=>{for(const id of ["welcomeSubmit","welcomeReset"])$(id).disabled=!validConfig||!authReady||busyAuth;for(const id of ["welcomeLoginTab","welcomeCreateTab","welcomeEmail","welcomePassword","welcomeConfirm"])$(id).disabled=busyAuth};
+ const chooseTheme=t=>{theme=t;const actual=window.HentEffectiveTheme(t);document.body.dataset.theme=actual;document.body.classList.toggle("pref-dark",["midnight","contrast"].includes(actual));window.Android?.appearanceTheme?.(["midnight","contrast"].includes(actual));for(const b of $("setupThemes").children)b.setAttribute("aria-pressed",String(b.dataset.theme===t))};
+ const syncBtns=()=>{for(const id of ["welcomeSubmit","welcomeReset","welcomeGoogle"])$(id).disabled=!validConfig||!authReady||busyAuth;for(const id of ["welcomeLoginTab","welcomeCreateTab","welcomeEmail","welcomePassword","welcomeConfirm"])$(id).disabled=busyAuth};
  const tab=(v)=>{create=v;$("welcomeLoginTab").setAttribute("aria-pressed",String(!v));$("welcomeCreateTab").setAttribute("aria-pressed",String(v));$("welcomeConfirmWrap").hidden=!v;$("welcomeConfirm").required=v;$("welcomePassword").autocomplete=v?"new-password":"current-password";$("welcomePassword").minLength=v?8:0;$("welcomeSubmit").textContent=v?"Créer mon compte":"Se connecter";$("welcomeReset").hidden=v;$("welcomeConfirm").value=""};
  $("welcomeLoginTab").onclick=()=>tab(false);$("welcomeCreateTab").onclick=()=>tab(true);
+
+ // Native Google sign-in uses an origin-restricted WebMessageListener, not an
+ // embedded OAuth page. Standard browsers use Firebase's popup authentication.
+ const embedded=!!window.Android||/\bwv\b|MaTournee\/|HentMat\//i.test(navigator.userAgent);
+ const googleNative=()=>typeof window.HentGoogleNative?.postMessage==="function";
+ const hasProvider=(u,id)=>Array.isArray(u?.providerData)?u.providerData.some(p=>p.providerId===id):id==="password"; // older offline/mock records
+ const googleProvider=()=>{const p=new A.GoogleAuthProvider();p.setCustomParameters({prompt:"select_account"});return p};
+ const webClientId=window.HENT_GOOGLE_CLIENT_ID||"";
+ function nativeToken(){
+  if(!googleNative()||!webClientId)throw Object.assign(Error("Google Android indisponible"),{code:"auth/native-unavailable"});
+  return new Promise((resolve,reject)=>{
+   const id=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+   const finish=(ok,value)=>{clearTimeout(timer);window.HentGoogleNative.onmessage=null;ok?resolve(value):reject(Object.assign(Error(value),{code:value}))};
+   const timer=setTimeout(()=>finish(false,"auth/native-timeout"),180000);
+   window.HentGoogleNative.onmessage=e=>{let v;try{v=JSON.parse(e.data)}catch{return}if(v.id!==id)return;if(v.token&&typeof v.token==="string")finish(true,v.token);else finish(false,v.code||"auth/native-unavailable")};
+   try{window.HentGoogleNative.postMessage(JSON.stringify({id}))}catch{finish(false,"auth/native-unavailable")}
+  })
+ }
+ async function googleOperation(mode,u){
+  if(embedded){
+   const credential=A.GoogleAuthProvider.credential(await nativeToken());
+   if(mode==="login")return A.signInWithCredential(auth,credential);
+   if(mode==="link")return A.linkWithCredential(u,credential);
+   return A.reauthenticateWithCredential(u,credential)
+  }
+  const provider=googleProvider();
+  if(mode==="login")return A.signInWithPopup(auth,provider);
+  if(mode==="link")return A.linkWithPopup(u,provider);
+  return A.reauthenticateWithPopup(u,provider)
+ }
+ function updateProviders(){
+  const g=hasProvider(user,"google.com"),password=hasProvider(user,"password");
+  $("accountGoogleProvider").hidden=!g;$("accountGoogleLink").hidden=!user||g;
+  $("accountPasswordChange").hidden=!password;
+ }
+ // Only a tiny, locally-selected JPEG thumbnail is stored with the existing
+ // private account documents. No remote photo URL, metadata or Google access token.
+ const photoOK=v=>typeof v==="string"&&v.length<=42000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v);
+ const cleanName=v=>String(v||"").replace(/[\u0000-\u001f\u007f]/g,"").trim().slice(0,40);
+ const profile=()=>{const p=parse(get("mt_profile"),{});return {firstName:cleanName(p.firstName),photo:photoOK(p.photo)?p.photo:""}};
+ const nameInitial=(name,email)=>Array.from(name||email||"H")[0].toLocaleUpperCase("fr-FR");
+ function avatar(id,p){const el=$(id);el.replaceChildren();if(p.photo){const img=document.createElement("img");img.alt="";img.src=p.photo;el.append(img)}else el.textContent=nameInitial(p.firstName,user?.email)}
+ function renderProfile(){
+  const p=profile(),connected=!!user&&booted;
+  $("drawerAvatar").hidden=!connected;$("meName").textContent=connected&&p.firstName?p.firstName:"Mon compte";$("meMail").textContent=connected?user.email||"Compte connecté":"Mode local";
+  if(connected){avatar("drawerAvatar",p);avatar("accountAvatar",p);$("accountDisplayName").textContent=p.firstName||"Mon profil";$("accountEmail").textContent=user.email||"";updateProviders()}
+ }
+ window.HentRenderProfile=renderProfile;
+ const profileDialog=$("profileEdit");let draftProfile=null,photoVersion=0,photoWorking=false;
+ function editPreview(){if(!draftProfile)return;avatar("profileEditAvatar",{...draftProfile,firstName:cleanName($("profileFirstName").value)});$("profilePhotoRemove").hidden=!draftProfile.photo}
+ function closeProfile(){photoVersion++;photoWorking=false;draftProfile=null;profileDialog.close();$("profilePhoto").value="";$("profileEditSave").disabled=false}
+ $("profileEditOpen").onclick=()=>{if(!user||!initial||deletionPending)return;draftProfile=profile();$("profileFirstName").value=draftProfile.firstName;$("profileEditStatus").textContent="";$("profilePhoto").value="";editPreview();profileDialog.showModal()};
+ $("profileEditCancel").onclick=closeProfile;profileDialog.addEventListener("cancel",e=>{e.preventDefault();closeProfile()});
+ profileDialog.addEventListener("close",()=>{photoVersion++;draftProfile=null;photoWorking=false;$("profileEditSave").disabled=false});
+ $("profileFirstName").oninput=editPreview;
+ $("profilePhotoRemove").onclick=()=>{if(!draftProfile)return;photoVersion++;photoWorking=false;$("profileEditSave").disabled=false;draftProfile.photo="";$("profilePhoto").value="";$("profileEditStatus").textContent="";editPreview()};
+ $("profilePhoto").onchange=async()=>{
+  const file=$("profilePhoto").files?.[0];if(!file||!draftProfile)return;const version=++photoVersion;
+  if(file.size>12*1024*1024){photoWorking=false;$("profileEditSave").disabled=false;$("profileEditStatus").textContent="Photo trop volumineuse (12 Mo maximum).";return}
+  photoWorking=true;$("profileEditSave").disabled=true;$("profileEditStatus").textContent="Préparation de la photo…";
+  const url=URL.createObjectURL(file);
+  try{
+   const img=new Image();img.src=url;await img.decode();if(version!==photoVersion||!draftProfile)return;
+   if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth*img.naturalHeight>50000000)throw Error();
+   const c=document.createElement("canvas"),n=160;c.width=c.height=n;const ctx=c.getContext("2d");ctx.fillStyle="#ffffff";ctx.fillRect(0,0,n,n);const side=Math.min(img.naturalWidth,img.naturalHeight);ctx.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,0,0,n,n);
+   let photo=c.toDataURL("image/jpeg",.82);for(let q=.7;!photoOK(photo)&&q>=.25;q-=.15)photo=c.toDataURL("image/jpeg",q);
+   if(!photoOK(photo))throw Error();draftProfile.photo=photo;$("profileEditStatus").textContent="Photo prête.";editPreview()
+  }catch{if(version===photoVersion)$("profileEditStatus").textContent="Photo illisible. Choisis une autre image JPG ou PNG."}
+  finally{URL.revokeObjectURL(url);if(version===photoVersion){photoWorking=false;$("profileEditSave").disabled=false;$("profilePhoto").value=""}}
+ };
+ $("profileEditForm").onsubmit=e=>{e.preventDefault();if(!draftProfile||photoWorking||!user||owner()!==user.uid||deletionPending)return;try{set("mt_profile",JSON.stringify({firstName:cleanName($("profileFirstName").value),photo:draftProfile.photo}));closeProfile();renderProfile();syncState("pending");status("Profil enregistré sur cet appareil.");sync()}catch{$("profileEditStatus").textContent="Stockage local insuffisant. Le profil précédent est conservé."}};
+ // Keep account status messages separate from the automatic sync indicator.
+ let syncStateName="checking",dirtyCheck=false,actualSync=false,remoteAhead=false;
+ const syncLabels={checking:"Vérification…",pending:"Modifications à sauvegarder",syncing:"Synchronisation en cours",ready:"Sauvegarde à jour",offline:"Hors connexion",error:"Sauvegarde à réessayer",blocked:"Synchronisation bloquée",remote:"Sauvegarde distante disponible"};
+ function syncState(state){
+  syncStateName=state;const on=!!user&&initial&&!deletionPending;
+  $("syncTop").hidden=!on;$("accountAutoSync").dataset.state=state;$("syncTop").dataset.state=state;
+  $("accountSyncLabel").textContent=syncLabels[state]||syncLabels.checking;
+  const last=Number(get("mt_cloud_sync_at")||0),date=last?new Date(last):null;
+  $("accountSyncLast").textContent=date?"Dernière confirmation : "+date.toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"Aucune confirmation sur cet appareil";
+  const label="Synchronisation automatique : "+(syncLabels[state]||"Vérification");$("syncTop").setAttribute("aria-label",label);$("syncTop").title=label;
+ }
+ async function inspectSync(){
+  if(!user||!initial||dirtyCheck||actualSync||deletionPending)return;
+  if(blocked){syncState("blocked");return}if(!navigator.onLine){syncState("offline");return}
+  const u=user;dirtyCheck=true;
+  try{const same=await hash(read())===get("mt_cloud_baseline");if(user===u&&!actualSync&&!working&&!blocked){if(!same)syncState(syncStateName==="error"?"error":"pending");else if(remoteAhead)syncState("remote");else if(syncStateName!=="error")syncState("ready")}}catch{if(!actualSync)syncState("error")}finally{dirtyCheck=false}
+ }
+ $("syncTop").onclick=()=>{$("menuBtn").click();$("accountBtn").click()};
+ window.addEventListener("offline",()=>{if(initial)syncState("offline")});
  function bootApp(u=null,message=""){
   if(booted)return;
+  if(window.HentRecoverValidation?.()===false){status("Une livraison attend sa récupération. Libère de l’espace puis réessaie ; les données sont conservées.");$("welcomeRetry").hidden=false;return}
   $("accountVerified").textContent=u?"Adresse e-mail vérifiée ✓":"";
   setupPicker?.destroy();setupPicker=null;document.body.classList.remove("account-gated","account-setup-zone");$("welcomeScreen").hidden=true;
   $("accountForm").hidden=!!u;$("accountConnected").hidden=!u;booted=true;initial=!!u;
-  window.HentBoot();status(message||(u?"Compte connecté · "+u.email:"Mode local · aucune donnée envoyée."));
+  window.HentBoot();renderProfile();syncState(!navigator.onLine?"offline":blocked?"blocked":"checking");inspectSync();status(message||(u?"Compte connecté · "+u.email:"Mode local · aucune donnée envoyée."));
  }
  function gateMode(mode){$("welcomeAuth").hidden=mode!=="auth";$("welcomeSetup").hidden=mode!=="setup";$("welcomeVerify").hidden=mode!=="verify";$("welcomeRetry").hidden=true;$("welcomeRestore").hidden=true;$("welcomeSignOut").hidden=!user;$("welcomeDelete").hidden=!user;$("welcomeClearLocal").hidden=!!user||!owner();$("welcomeLocal").hidden=true}
+ // Confirmation intégrée, commune à toutes les actions sensibles du compte.
+ const accountConfirm=$("accountConfirm");let confirmResolve=null,logoutPending=false;
+ function finishConfirmation(ok){if(!confirmResolve)return;const resolve=confirmResolve;confirmResolve=null;accountConfirm.close();resolve(ok)}
+ function askAccount(title,message,action,danger=false){if(confirmResolve||accountConfirm.open)return Promise.resolve(false);$("accountConfirmTitle").textContent=title;$("accountConfirmText").textContent=message;$("accountConfirmOK").textContent=action;accountConfirm.dataset.danger=String(danger);return new Promise(resolve=>{confirmResolve=resolve;accountConfirm.showModal();$("accountConfirmCancel").focus({preventScroll:true})})}
+ $("accountConfirmCancel").onclick=()=>finishConfirmation(false);
+ $("accountConfirmOK").onclick=()=>finishConfirmation(true);
+ accountConfirm.addEventListener("cancel",e=>{e.preventDefault();finishConfirmation(false)});
+ accountConfirm.addEventListener("close",()=>{if(confirmResolve&&!accountConfirm.open){const resolve=confirmResolve;confirmResolve=null;resolve(false)}});
+ accountConfirm.addEventListener("click",e=>{if(e.target===accountConfirm){const r=accountConfirm.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)finishConfirmation(false)}});
+ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&accountConfirm.open){e.preventDefault();e.stopImmediatePropagation();finishConfirmation(false)}},true);
  function securityStatus(t){$("securityStatus").textContent=t}
  function disableSecurity(on){for(const id of ["securityCurrent","securityNew","securityConfirm","securityDeleteConfirm","securitySubmit","securityClose"])$(id).disabled=on}
  function closeSecurity(){if(working)return;$("accountSecurity").hidden=true;$("securityForm").reset();$("securityStatus").textContent="";$("welcomeScreen").inert=false;for(const id of ["drawer","homeHeader"])$(id).inert=false;document.querySelector("main").inert=false;if(deletionPending&&booted)location.reload()}
  function openSecurity(mode){
   if(!user||working||window.HentIsTouring?.()){status("Quitte le GPS et attends la fin de la sauvegarde.");return}
-  securityMode=mode;const del=mode==="delete";$("accountSecurity").dataset.mode=mode;$("securityTitle").textContent=del?"Supprimer mon compte":"Modifier mon mot de passe";
-  $("securityDescription").textContent=del?"Cette action supprime tes données enregistrées en ligne et les données de ce compte sur cet appareil. Si la connexion est interrompue, la suppression pourra être reprise en te reconnectant.":"Confirme ton mot de passe actuel et choisis un nouveau mot de passe d’au moins 8 caractères.";
-  $("securityForm").reset();$("securityCurrent").required=true;$("securityNew").required=$("securityConfirm").required=!del;$("securityDeleteConfirm").required=del;
-  $("securityChangeFields").hidden=del;$("securityDeleteFields").hidden=!del;$("securitySubmit").textContent=del?"Supprimer définitivement":"Enregistrer le mot de passe";
-  $("securityStatus").textContent="";$("accountSecurity").hidden=false;$("welcomeScreen").inert=true;for(const id of ["drawer","homeHeader"])$(id).inert=true;document.querySelector("main").inert=true;disableSecurity(false);$("securityCurrent").focus();
+  securityMode=mode;const del=mode==="delete",googleOnly=del&&hasProvider(user,"google.com")&&!hasProvider(user,"password");$("accountSecurity").dataset.mode=mode;$("securityTitle").textContent=del?"Supprimer mon compte":"Modifier mon mot de passe";
+  $("securityDescription").textContent=del?"Cette action supprime tes données enregistrées en ligne et les données de ce compte sur cet appareil. Si la connexion est interrompue, la suppression pourra être reprise en te reconnectant." :"Confirme ton mot de passe actuel et choisis un nouveau mot de passe d’au moins 8 caractères.";if(googleOnly)$("securityDescription").textContent+=" Confirme ton identité avec Google pour continuer.";
+  $("securityForm").reset();$("securityPasswordWrap").hidden=googleOnly;$("securityCurrent").required=!googleOnly;$("securityNew").required=$("securityConfirm").required=!del;$("securityDeleteConfirm").required=del;
+  $("securityChangeFields").hidden=del;$("securityDeleteFields").hidden=!del;$("securitySubmit").textContent=del?(googleOnly?"Confirmer avec Google":"Supprimer définitivement"):"Enregistrer le mot de passe";
+  $("securityStatus").textContent="";$("accountSecurity").hidden=false;$("welcomeScreen").inert=true;for(const id of ["drawer","homeHeader"])$(id).inert=true;document.querySelector("main").inert=true;disableSecurity(false);(googleOnly?$("securityDeleteConfirm"):$("securityCurrent")).focus();
  }
- function deletionGate(message){if(window.HentIsTouring?.())$("tourQuit").click();deletionPending=true;blocked=true;initial=false;document.body.classList.add("account-gated");$("welcomeScreen").hidden=false;gateMode("wait");status(message)}
+ function deletionGate(message){syncState("blocked");$("syncTop").hidden=true;if(window.HentIsTouring?.())$("tourQuit").click();deletionPending=true;blocked=true;initial=false;document.body.classList.add("account-gated");$("welcomeScreen").hidden=false;gateMode("wait");status(message)}
  async function sendVerification(u,automatic=false){
   if(!u||u.emailVerified)return;
   if(Date.now()-verifySentAt<60000){if(!automatic)status("Un lien a déjà été envoyé. Attends une minute avant de le renvoyer.");return}
@@ -61,10 +162,10 @@
  $("verifyContinue").onclick=async()=>{if(!user||working)return;working=true;$("verifyContinue").disabled=true;try{const u=user;await A.reload(u);if(!u.emailVerified){status("Adresse pas encore confirmée. Ouvre le lien reçu par e-mail.");return}await A.getIdToken(u,true);working=false;await resolve(u)}catch(e){status(issue(e))}finally{working=false;$("verifyContinue").disabled=false}};
  $("securityClose").onclick=closeSecurity;document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("accountSecurity").hidden){e.stopImmediatePropagation();closeSecurity()}},true);
  $("welcomeDelete").onclick=()=>openSecurity("delete");$("accountDelete").onclick=()=>openSecurity("delete");$("accountPasswordChange").onclick=()=>openSecurity("password");
- $("welcomeClearLocal").onclick=()=>{if(user||!owner())return;if(confirm("Retirer les données locales de ce compte ? Les changements non synchronisés seront perdus. Les données en ligne ne sont pas supprimées.")){clearAccount();location.reload()}};
+ $("welcomeClearLocal").onclick=async()=>{if(user||!owner())return;const previousOwner=owner();if(await askAccount("Retirer les données de cet appareil ?","Les changements non synchronisés seront perdus. Les données enregistrées en ligne ne seront pas supprimées.","Retirer les données",true)&&!user&&owner()===previousOwner){clearAccount();location.reload()}};
 
  function showAuth(){gateMode("auth");busyAuth=false;syncBtns();status(sessionStorage.getItem("hm_deleted")==="1"?"Compte supprimé.":externalDelete?"Connecte-toi au compte que tu veux supprimer.":"Connecte-toi ou crée un compte.");sessionStorage.removeItem("hm_deleted")}
- function issue(e){const c=e?.code||"";return c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found")?"Adresse e-mail ou mot de passe incorrect.":c.includes("email-already-in-use")?"Cette adresse est déjà utilisée. Connecte-toi à ce compte.":c.includes("weak-password")?"Choisis un mot de passe d’au moins 8 caractères.":c.includes("invalid-email")?"Adresse e-mail invalide.":c.includes("too-many-requests")?"Trop de tentatives. Réessaie plus tard.":c.includes("network")||c.includes("unavailable")?"Connexion indisponible. Réessaie.":e?.message==="DELETE_PENDING"?"Suppression de compte en cours : les sauvegardes sont bloquées.":e?.message==="CONFLICT"?"Conflit entre appareils : aucune donnée écrasée.":e?.message==="STORAGE"?"Stockage local insuffisant. Les données d’origine sont conservées.":"Service de comptes indisponible. Vérifie la connexion et la configuration."}
+ function issue(e){const c=e?.code||"";return c.includes("native-unavailable")?(googleNative()?"Connexion Google Android indisponible. Vérifie l’enregistrement Android et le certificat SHA-1 dans Firebase.":"La connexion Google dans l’application nécessite le nouvel APK. Tu peux toujours utiliser ton adresse e-mail."):c.includes("native-timeout")?"Connexion Google expirée. Réessaie.":c.includes("popup-closed")||c.includes("cancelled-popup")||c.includes("native-cancel")?"Connexion Google annulée.":c.includes("popup-blocked")?"Autorise les fenêtres de connexion Google dans ton navigateur.":c.includes("unauthorized-domain")?"Domaine GitHub Pages à autoriser dans Firebase Authentication.":c.includes("account-exists-with-different-credential")||c.includes("credential-already-in-use")?"Un compte existe déjà. Connecte-toi au compte d’origine et associe Google dans Mon compte.":c.includes("user-mismatch")?"Choisis le compte Google lié à ce compte Hent Mat.":c.includes("invalid-credential")||c.includes("wrong-password")||c.includes("user-not-found")?"Adresse e-mail ou mot de passe incorrect.":c.includes("email-already-in-use")?"Cette adresse est déjà utilisée. Connecte-toi à ce compte.":c.includes("weak-password")?"Choisis un mot de passe d’au moins 8 caractères.":c.includes("invalid-email")?"Adresse e-mail invalide.":c.includes("too-many-requests")?"Trop de tentatives. Réessaie plus tard.":c.includes("network")||c.includes("unavailable")?"Connexion indisponible. Réessaie.":e?.message==="DELETE_PENDING"?"Suppression de compte en cours : les sauvegardes sont bloquées.":e?.message==="CONFLICT"?"Conflit entre appareils : aucune donnée écrasée.":e?.message==="STORAGE"?"Stockage local insuffisant. Les données d’origine sont conservées.":"Service de comptes indisponible. Vérifie la connexion et la configuration."}
  const stateRef=u=>F.doc(db,"users",u.uid,"state","current");
  const deletionRef=u=>F.doc(db,"users",u.uid,"meta","deletion");
  const tripRef=(u,id)=>F.doc(db,"users",u.uid,"trips",id);
@@ -76,17 +177,21 @@
   return rev+1;
  }
  async function sync(manual=false){
-  if(!user||working||!initial||blocked||!completeFor(user)||!user.emailVerified||deletionPending||!$("accountSecurity").hidden)return false;
-  working=true;if(manual)status("Synchronisation…");
+  if(get("mt_validation_pending")!==null){syncState("error");if(manual)status("Validation locale en attente. Redémarre Hent Mat.");return false}
+  if(!user||working||!initial||blocked||!completeFor(user)||!user.emailVerified||deletionPending||accountConfirm.open||!$("accountSecurity").hidden||profileDialog.open)return false;
+  if(!navigator.onLine){syncState("offline");if(manual)status("Hors connexion · les modifications restent sur cet appareil.");return false}
+  working=true;
   try{
    const u=user,local=read(),fingerprint=await hash(local),base=get("mt_cloud_baseline"),rev=Number(get("mt_cloud_rev")||0);
-   if(fingerprint===base){if(manual){if((await F.getDocFromServer(deletionRef(u))).exists())throw Error("DELETE_PENDING");const remote=await fetchRemote(u);if(remote&&remote.rev!==rev){if(window.HentIsTouring?.()){status("Nouvelle sauvegarde disponible. Quitte le GPS avant de restaurer.");return false}if(confirm("Récupérer la dernière sauvegarde de ce compte ?")){await apply(remote,u);location.reload();return true}return false}status("Sauvegarde à jour.")}return true}
-   const newRev=await writeRemote(u,local,rev);remember(u,newRev,fingerprint);status("Dernière sauvegarde : "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));return true;
-  }catch(e){if(e.message==="CONFLICT")blocked=true;if(e.message==="DELETE_PENDING"){deletionGate("Suppression du compte en cours. Reconnecte-toi pour la terminer.");}else status(issue(e));return false}finally{working=false}
+   if(fingerprint===base){if(manual){actualSync=true;syncState("syncing");status("Synchronisation…");if((await F.getDocFromServer(deletionRef(u))).exists())throw Error("DELETE_PENDING");const remote=await fetchRemote(u);if(!remote)throw Error("CONFLICT");if(remote.rev!==rev){remoteAhead=true;if(window.HentIsTouring?.()){status("Nouvelle sauvegarde disponible. Quitte le GPS avant de restaurer.");syncState("remote");return false}if(await askAccount("Restaurer la sauvegarde ?","Les réglages et les tournées de ce téléphone seront remplacés par la dernière sauvegarde de ton compte.","Restaurer")){if(await hash(read())!==fingerprint){status("Les données locales ont changé. Relance la synchronisation.");syncState("pending");return false}await apply(remote,u);location.reload();return true}status("Restauration annulée.");syncState("remote");return false}remoteAhead=false;set("mt_cloud_sync_at",String(Date.now()));status("Sauvegarde à jour.")}
+    syncState(remoteAhead?"remote":"ready");return true}
+   actualSync=true;syncState("syncing");if(manual)status("Synchronisation…");
+   const newRev=await writeRemote(u,local,rev);remember(u,newRev,fingerprint);const same=await hash(read())===fingerprint;syncState(same?"ready":"pending");status("Dernière sauvegarde : "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}));return true;
+  }catch(e){if(e.message==="CONFLICT")blocked=true;if(e.message==="DELETE_PENDING"){deletionGate("Suppression du compte en cours. Reconnecte-toi pour la terminer.");}else{syncState(blocked?"blocked":navigator.onLine?"error":"offline");status(issue(e))}return false}finally{working=false;actualSync=false}
  }
  // Configuration d'un nouveau compte : ne touche pas aux données locales avant confirmation.
- const defaults=()=>({color:"blue",pause:{time:"12:00",duration:0},start:"gps",end:"",voice:true,flat:false,arrival:true,vibrate:false,awake:true,theme:"hent",zone:HentZone.normalize(null),processed:true,labels:"numbers"});
- const themes=[["hent","Hent Mat","#e9f1eb","#238456"],["glacier","Glacier","#e5edf7","#245edb"],["midnight","Midnight","#2a3848","#248457"],["sand","Sable","#f0e9dd","#8c5c37"],["contrast","Contraste Pro","#30383f","#ffcf24"]];
+ const defaults=()=>({color:"blue",pause:{time:"12:00",duration:0},start:"gps",end:"",voice:true,flat:false,arrival:true,vibrate:false,awake:true,vehicle:"arrow",theme:"hent",zone:HentZone.normalize(null),processed:true,labels:"numbers"});
+ const themes=[["auto","Automatique","#d8e7e1","#28695c"],["hent","Clair · Hent Mat","#e9f1eb","#238456"],["glacier","Glacier","#e5edf7","#245edb"],["midnight","Sombre · Midnight","#2a3848","#248457"],["sand","Sable","#f0e9dd","#8c5c37"],["contrast","Contraste Pro","#30383f","#ffcf24"]];
  for(const [id,name,bg,accent] of themes){const b=document.createElement("button");b.type="button";b.className="setup-theme";b.dataset.theme=id;const sw=document.createElement("span");sw.className="setup-swatch";sw.style.background=bg;const bar=document.createElement("b"),dot=document.createElement("i");bar.style.background=dot.style.background=accent;sw.append(bar,dot);b.append(sw,document.createTextNode(name));b.onclick=()=>chooseTheme(id);$("setupThemes").append(b)}
  const zoneUI=()=>{const qf=setupZone.enabled&&HentZone.isQf(setupZone);$("setupFrance").setAttribute("aria-pressed",String(!setupZone.enabled));$("setupQf").setAttribute("aria-pressed",String(qf));$("setupMap").setAttribute("aria-pressed",String(setupZone.enabled&&!qf));$("setupZoneSummary").textContent=HentZone.summary(setupZone)};
  $("setupFrance").onclick=()=>{setupZone=HentZone.normalize(null);zoneUI()};$("setupQf").onclick=()=>{setupZone=HentZone.normalize({enabled:true,codes:HentZone.QF_CODES});zoneUI()};
@@ -98,12 +203,12 @@
  }
  function populate(useLocal){
   const d=useLocal?initialLocal.data:{},p={...defaults(),...parse(d.mt_prefs,{})};p.pause={...defaults().pause,...p.pause};
-  setupZone=HentZone.normalize(p.zone);zoneUI();$("setupSvc").value=d.mt_svc??"2";
+  $("setupFirstName").value=cleanName(parse(d.mt_profile,{}).firstName||user?.displayName?.trim().split(/\s+/)[0]||"");setupZone=HentZone.normalize(p.zone);zoneUI();$("setupSvc").value=d.mt_svc??"2";
   $("setupStart").value=p.start;$("setupEnd").value=p.end;$("setupPauseTime").value=p.pause.time;$("setupPauseDuration").value=p.pause.duration;$("setupColor").value=p.color;
   points={Start:parse(d.mt_saved_start,null),End:parse(d.mt_end,null)};
   for(const role of ["Start","End"]){$("setup"+role+"Address").value=points[role]?.name||"";$("setup"+role+"Results").replaceChildren()}
   for(const [id,k] of [["Voice","voice"],["Arrival","arrival"],["Vibrate","vibrate"],["Awake","awake"],["Processed","processed"]])$("setup"+id).checked=!!p[k];
-  $("setupView").value=p.flat?"2d":"3d";$("setupLabels").value=p.labels;chooseTheme(themes.some(t=>t[0]===p.theme)?p.theme:"hent");pointUI()
+  $("setupView").value=p.flat?"2d":"3d";setupVehicle=HentVehicleId(p.vehicle);HentVehiclePicker($("setupVehicle"),setupVehicle,id=>setupVehicle=id);$("setupLabels").value=p.labels;chooseTheme(themes.some(t=>t[0]===p.theme)?p.theme:"hent");pointUI()
  }
  $("setupImportLocal").onchange=()=>populate($("setupImportLocal").checked);
  const pages=["setupZone","setupTrip","setupNav","setupAppearance"],titles=["Ta zone de recherche","Tes tournées","Ton GPS","Ton apparence"];
@@ -111,9 +216,10 @@
  function onboarding(local){initialLocal=local;gateMode("setup");$("setupImportLocal").checked=false;populate(false);step(0)}
  function validateStep(){if(setupStep!==1)return true;for(const id of ["setupSvc","setupPauseDuration"]){const v=$(id).value;if(v===""||!$(id).checkValidity()){status("Indique une durée comprise entre 0 et 180 minutes.");$(id).focus();return false}}if($("setupStart").value==="manual"&&!points.Start?.point||$("setupEnd").value==="addr"&&!points.End?.point){status("Sélectionne une adresse dans les résultats, ou choisis un autre mode de départ/fin.");return false}return true}
  function configuration(){
-  const p={color:$("setupColor").value,pause:{time:$("setupPauseTime").value||"12:00",duration:Number($("setupPauseDuration").value)},start:$("setupStart").value,end:$("setupEnd").value,voice:$("setupVoice").checked,flat:$("setupView").value==="2d",arrival:$("setupArrival").checked,vibrate:$("setupVibrate").checked,awake:$("setupAwake").checked,theme,zone:setupZone,processed:$("setupProcessed").checked,labels:$("setupLabels").value};
+  const p={color:$("setupColor").value,pause:{time:$("setupPauseTime").value||"12:00",duration:Number($("setupPauseDuration").value)},start:$("setupStart").value,end:$("setupEnd").value,voice:$("setupVoice").checked,flat:$("setupView").value==="2d",arrival:$("setupArrival").checked,vibrate:$("setupVibrate").checked,awake:$("setupAwake").checked,vehicle:setupVehicle,theme,zone:setupZone,processed:$("setupProcessed").checked,labels:$("setupLabels").value};
   const use=$("setupImportLocal").checked, s=use?JSON.parse(JSON.stringify(initialLocal)):{data:Object.fromEntries(keys.map(k=>[k,null])),history:[]};
   const active=use&&(parse(s.data.mt_stops,[]).length||parse(s.data.mt_log,[]).length||parse(s.data.mt_absents,[]).length);
+  const firstName=cleanName($("setupFirstName").value),oldProfile=parse(s.data.mt_profile,{});if(firstName||photoOK(oldProfile.photo))s.data.mt_profile=JSON.stringify({firstName,photo:photoOK(oldProfile.photo)?oldProfile.photo:""});else s.data.mt_profile=null;
   Object.assign(s.data,{mt_prefs:JSON.stringify(p),mt_svc:$("setupSvc").value,mt_nav_mute:p.voice?"0":"1",mt_nav_flat:p.flat?"1":"0",mt_saved_start:points.Start?JSON.stringify(points.Start):null});
   if(!active){s.data.mt_start=p.start==="manual"?JSON.stringify(points.Start):null;s.data.mt_start_mode=p.start;s.data.mt_end=p.end==="addr"?JSON.stringify(points.End):null;s.data.mt_endmode=p.end}
   else if(p.end==="addr")s.data.mt_end=JSON.stringify(points.End);
@@ -131,6 +237,8 @@
   if(!u.emailVerified){verifyGate(u);return}
 
   if(owner()&&owner()!==u.uid){status("Ce téléphone contient les données d’un autre compte. Reconnecte-toi à ce compte pour les sauvegarder et te déconnecter correctement.");return}
+  if(window.HentRecoverValidation?.()===false){status("Une livraison attend sa récupération. Libère de l’espace puis réessaie ; les données sont conservées.");$("welcomeRetry").hidden=false;return}
+  if(!navigator.onLine&&completeFor(u)){bootApp(u,"Hors connexion · données enregistrées sur ce téléphone.");return}
   const local=read();
   try{
    const lock=await F.getDocFromServer(deletionRef(u));if(epoch!==authEpoch)return;if(lock.exists()){deletionGate("La suppression de ce compte a déjà été demandée. Termine-la pour effacer les données restantes.");openSecurity("delete");return}const remote=await fetchRemote(u);if(epoch!==authEpoch)return;
@@ -141,16 +249,21 @@
    const restore=async()=>{if(epoch!==authEpoch||working)return;working=true;try{if(!owner())preserveLocal(local);await apply(remote,u);bootApp(u,"Réglages et tournées restaurés.")}catch(e){status(issue(e));$("welcomeRetry").hidden=false}finally{working=false}};
    if(!owner()&&hasLocal(local)){restoring=restore;$("welcomeRestore").hidden=false;status("Une ancienne tournée ou des réglages sont présents sur ce téléphone. La restauration conservera une copie locale de sécurité.");return}
    await restore()
-  }catch(e){if(epoch!==authEpoch)return;if(owner()===u.uid&&(completeFor(u)||get("mt_cloud_baseline"))&&(e.code?.includes("unavailable")||e.code?.includes("network")||!navigator.onLine)){remember(u,Number(get("mt_cloud_rev")||0),get("mt_cloud_baseline")||"");bootApp(u,"Hors connexion · données enregistrées sur ce téléphone.");return}status(issue(e));$("welcomeRetry").hidden=false}
+  }catch(e){if(epoch!==authEpoch)return;if(owner()===u.uid&&(completeFor(u)||get("mt_cloud_baseline"))&&(e.code?.includes("unavailable")||e.code?.includes("network")||!navigator.onLine)){remember(u,Number(get("mt_cloud_rev")||0),get("mt_cloud_baseline")||"",false);bootApp(u,"Hors connexion · données enregistrées sur ce téléphone.");return}status(issue(e));$("welcomeRetry").hidden=false}
  }
  $("welcomeRestore").onclick=()=>{if(restoring){$("welcomeRestore").disabled=true;restoring().finally(()=>{$("welcomeRestore").disabled=false})}};
  $("welcomeRetry").onclick=()=>{if(!working){if(user)resolve(user);else location.reload()}};
  $("welcomeSignOut").onclick=async()=>{if(working)return;setupPicker?.destroy();setupPicker=null;document.body.classList.remove("account-setup-zone");$("welcomeScreen").inert=false;await A.signOut(auth);location.reload()};
- window.HentHandleBack=()=>{if(!$("accountSecurity").hidden){closeSecurity();return true}if(! $("zoneScreen").hidden){setupPicker?.dismiss();return true}if(!$("welcomeSetup").hidden){if(setupStep>0)step(setupStep-1);return true}return false};
+ window.HentHandleBack=()=>{if(profileDialog.open){closeProfile();return true}if(accountConfirm.open){finishConfirmation(false);return true}if(!$("accountSecurity").hidden){closeSecurity();return true}if(! $("zoneScreen").hidden){setupPicker?.dismiss();return true}if(!$("welcomeSetup").hidden){if(setupStep>0)step(setupStep-1);return true}return false};
  $("accountOpen").onclick=()=>location.reload();
  $("welcomeLocal").onclick=()=>{if(!validConfig&&!owner())bootApp(null,"Mode local de test · aucune donnée envoyée.")};
  if(!validConfig){$("welcomeClearLocal").hidden=!owner();status("Service de comptes non configuré. Les données existantes restent sur ce téléphone.");$("welcomeLocal").hidden=!!owner();syncBtns();return}
  try{const base="https://www.gstatic.com/firebasejs/10.14.1/";const [app,a,f]=await Promise.all([import(base+"firebase-app.js"),import(base+"firebase-auth.js"),import(base+"firebase-firestore.js")]);A=a;F=f;const instance=app.initializeApp(cfg);auth=A.getAuth(instance);auth.languageCode="fr";db=F.getFirestore(instance)}catch(e){status("Service de comptes indisponible. Vérifie ta connexion.");$("welcomeRetry").hidden=false;return}
+ if(embedded&&!googleNative()){$("googleHint").hidden=false;$("googleHint").textContent="Google est disponible après la prochaine mise à jour Android. La connexion par e-mail reste disponible."}
+ $("welcomeGoogle").onclick=async()=>{if(busyAuth||!authReady||user)return;busyAuth=true;autoVerify=false;syncBtns();status("Connexion avec Google…");try{await googleOperation("login")}catch(e){status(issue(e));busyAuth=false;syncBtns()}};
+ $("accountGoogleLink").onclick=async()=>{if(!user||working||!initial||blocked)return;const u=user;working=true;$("accountGoogleLink").disabled=true;try{await googleOperation("link",u);await A.reload(u);updateProviders();status("Compte Google associé. Tu peux désormais te connecter avec Google.")}catch(e){status(issue(e))}finally{working=false;$("accountGoogleLink").disabled=false}};
+ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>{if(!booted&&theme==="auto")chooseTheme(theme)});
+ window.addEventListener("hent-system-theme",()=>{if(!booted&&theme==="auto")chooseTheme(theme)});
  A.onAuthStateChanged(auth,resolve,e=>{status(issue(e));$("welcomeRetry").hidden=false});
  $("welcomeForm").onsubmit=async e=>{e.preventDefault();if(busyAuth||!authReady)return;const email=$("welcomeEmail").value.trim(),password=$("welcomePassword").value;if(externalDelete&&create)return;if(create&&password!==$("welcomeConfirm").value){status("Les mots de passe ne correspondent pas.");return}busyAuth=true;autoVerify=create;syncBtns();status(create?"Création du compte…":"Connexion…");try{await(create?A.createUserWithEmailAndPassword(auth,email,password):A.signInWithEmailAndPassword(auth,email,password));$("welcomePassword").value=$("welcomeConfirm").value=""}catch(e){autoVerify=false;status(issue(e));busyAuth=false;syncBtns()}};
  $("welcomeReset").onclick=async()=>{const input=$("welcomeEmail");if(!input.checkValidity()||!input.value.trim()){status("Saisis ton adresse e-mail.");input.focus();return}try{await A.sendPasswordResetEmail(auth,input.value.trim());status("Si ce compte existe, un lien de réinitialisation a été envoyé.")}catch(e){status(issue(e))}};
@@ -184,15 +297,25 @@
   if(!u.email){securityStatus("Ce compte ne possède pas d’adresse e-mail utilisable.");return}
   working=true;disableSecurity(true);securityStatus("Vérification de ton identité…");
   try{
-   await A.reauthenticateWithCredential(u,A.EmailAuthProvider.credential(u.email,password));
+   if(del&&hasProvider(u,"google.com")&&!hasProvider(u,"password"))await googleOperation("reauth",u);else await A.reauthenticateWithCredential(u,A.EmailAuthProvider.credential(u.email,password));
    if(del){await deleteAccount(u);return}
    await A.updatePassword(u,next);$("securityForm").reset();securityStatus("Mot de passe modifié avec succès. Tu peux fermer cet écran.")}
   catch(e){securityStatus(deletionPending?"Suppression interrompue. Tes données en ligne ne pourront plus être modifiées. Réessaie pour terminer. "+issue(e):issue(e))}
   finally{$("securityCurrent").value="";$("securityNew").value="";$("securityConfirm").value="";working=false;disableSecurity(false)}
  };
  $("accountSync").onclick=()=>{if(blocked){status("Synchronisation bloquée pour éviter un écrasement. Vérifie les sauvegardes des deux appareils.");return}sync(true)};
- $("accountLogout").onclick=async()=>{if(working||window.HentIsTouring?.()){status("Attends la fin de la sauvegarde et quitte le GPS.");return}if(blocked||!await sync(true)||await hash(read())!==get("mt_cloud_baseline")){status("Sauvegarde non terminée. Les données restent sur ce téléphone.");return}if(!confirm("Se déconnecter de ce compte ? Les données sauvegardées resteront disponibles après reconnexion."))return;try{signingOut=true;await A.signOut(auth);clearAccount();location.reload()}catch(e){signingOut=false;status(issue(e))}};
+ $("accountLogout").onclick=async()=>{
+  if(logoutPending)return;if(working||window.HentIsTouring?.()){status("Attends la fin de la sauvegarde et quitte le GPS.");return}
+  logoutPending=true;$("accountLogout").disabled=true;
+  const u=user;
+  try{
+   if(!await askAccount("Se déconnecter ?","Tes réglages et tes tournées seront sauvegardés avant de te déconnecter. Tu les retrouveras à ta prochaine connexion.","Se déconnecter"))return;
+   if(auth.currentUser?.uid!==u?.uid||blocked||!await sync(true)||await hash(read())!==get("mt_cloud_baseline")){status("Sauvegarde non terminée. Les données restent sur ce téléphone.");return}
+   signingOut=true;await A.signOut(auth);clearAccount();location.reload()
+  }catch(e){signingOut=false;status(issue(e))}finally{logoutPending=false;$("accountLogout").disabled=false}
+ };
  async function checkDeletion(){if(!booted||!user||working||deletionPending||!navigator.onLine)return;try{if((await F.getDocFromServer(deletionRef(user))).exists()){deletionGate("Suppression du compte en cours. Termine-la pour effacer les données restantes.")}}catch{}}
  setInterval(()=>{if(!document.hidden)checkDeletion()},60000);
+ setInterval(()=>{if(!document.hidden)inspectSync()},3000);
  setInterval(()=>{if(!document.hidden)sync()},15000);window.addEventListener("online",()=>sync());document.addEventListener("visibilitychange",()=>{if(!document.hidden){checkDeletion();sync()}});
 })();

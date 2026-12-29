@@ -5,7 +5,7 @@
  const sum=list=>list.reduce((n,s)=>n+parcels(s),0);
  const progress=(log,absents,stops)=>{const delivered=sum(log),absent=sum(absents),left=sum(stops),total=delivered+absent+left;return{delivered,absent,left,total,pct:total?Math.round((delivered+absent)/total*100):0}};
  const copy=s=>JSON.parse(JSON.stringify(s));
- const favorite=s=>({address:s.address,point:copy(s.point),from:s.from||'',to:s.to||'',dur:s.dur??'',constraint:s.constraint||'',priority:s.priority||'auto',color:s.color||'blue',pointSource:s.pointSource||''});
+ const favorite=s=>({address:s.address,point:copy(s.point),from:s.from||'',to:s.to||'',dur:s.dur??'',constraint:s.constraint||'',priority:s.priority||'auto',color:s.color||'blue',pointSource:s.pointSource||'',...(s.searchKind?{searchKind:s.searchKind,searchName:s.searchName||'',searchAddress:s.searchAddress||''}:{})});
  const match=(a,b)=>normalize(a)===normalize(b);
  function csv(text){
   text=text.replace(/^\uFEFF/,'');const line=text.split(/\r?\n/,1)[0],sep=line.includes(';')?';':line.includes('\t')?'\t':',';let rows=[],row=[],cell='',quoted=false;
@@ -33,9 +33,47 @@
   if(!result.length)throw Error('Aucune adresse à importer.');return result;
  }
  async function readImport(file){if(!file||file.size>5e6)throw Error('Fichier trop volumineux (5 Mo maximum).');const rows=/\.xlsx$/i.test(file.name)?await xlsx(await file.arrayBuffer()):/\.(csv|tsv|txt)$/i.test(file.name)?csv(await file.text()):null;if(!rows)throw Error('Choisis un fichier .xlsx ou .csv (pas .xls).');return importRows(rows)}
- function periodStats(history,period,now=new Date()){
-  const start=new Date(now);start.setHours(0,0,0,0);if(period==='week')start.setDate(start.getDate()-(start.getDay()+6)%7);if(period==='month')start.setDate(1);const end=new Date(now);end.setHours(23,59,59,999);
-  const items=history.filter(t=>Number(t.date)>=+start&&Number(t.date)<=+end),tot={trips:items.length,delivered:0,absent:0,left:0,stops:0};for(const t of items){tot.delivered+=sum(t.stops||[]);tot.absent+=sum(t.absents||[]);tot.left+=sum(t.left||[]);tot.stops+=(t.stops||[]).length+(t.absents||[]).length;}return tot;
+ // Dates civiles locales : pas de division en jours de 24 h (changement d'heure).
+ const dayKey=v=>{const d=new Date(v);return Number.isFinite(+d)?[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'):''};
+ const monthKey=v=>dayKey(v).slice(0,7);
+ const historyItems=history=>Array.isArray(history)?history.filter(t=>t&&Number.isFinite(+new Date(Number(t.date)))&&Number(t.date)>0):[];
+ const stopList=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
+ function tripStats(t){
+  const delivered=stopList(t.stops),absent=stopList(t.absents),left=stopList(t.left),times=[...delivered,...absent].map(s=>Number(s.at)).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
+  const a=sum(delivered),b=sum(absent),c=sum(left);
+  return {delivered:a,absent:b,left:c,deliveredStops:delivered.length,absentStops:absent.length,leftStops:left.length,stops:delivered.length+absent.length,totalStops:delivered.length+absent.length+left.length,total:a+b+c,first:times[0]??null,last:times.at(-1)??null,span:times.length>=2?Math.max(0,times.at(-1)-times[0]):null};
  }
- root.HentTools={normalize,match,copy,parcels,sum,progress,favorite,csv,readImport,periodStats,importRows};
+ function periodItems(history,period,now=new Date()){
+  const start=new Date(now);start.setHours(0,0,0,0);if(period==='week')start.setDate(start.getDate()-(start.getDay()+6)%7);if(period==='month')start.setDate(1);if(period==='year')start.setMonth(0,1);
+  const end=new Date(now);end.setHours(23,59,59,999);
+  return historyItems(history).filter(t=>(period==='all'||Number(t.date)>=+start)&&Number(t.date)<=+end);
+ }
+ function periodStats(history,period,now=new Date()){
+  const items=periodItems(history,period,now),tot={trips:items.length,delivered:0,absent:0,left:0,stops:0,deliveredStops:0,absentStops:0,leftStops:0,days:0},days=new Map();
+  for(const t of items){const x=tripStats(t);for(const k of ['delivered','absent','left','stops','deliveredStops','absentStops','leftStops'])tot[k]+=x[k];const day=dayKey(+t.date);days.set(day,(days.get(day)||0)+x.delivered)}
+  tot.days=days.size;tot.daily=tot.days?tot.delivered/tot.days:null;tot.perTrip=tot.trips?tot.delivered/tot.trips:null;tot.success=tot.delivered+tot.absent?tot.delivered/(tot.delivered+tot.absent):null;tot.processed=tot.delivered+tot.absent+tot.left?(tot.delivered+tot.absent)/(tot.delivered+tot.absent+tot.left):null;
+  tot.best=[...days].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]||null;return tot;
+ }
+ function activity(history,period,now=new Date()){
+  const items=periodItems(history,period,now),bins=[],push=(key,label,test)=>bins.push({key,label,test,delivered:0,absent:0,left:0,trips:0});
+  const month=d=>d.toLocaleDateString('fr-FR',{month:'short',year:'2-digit'});
+  let title='';if(period==='day'){
+   title='Tournées du jour';const ordered=[...items].sort((a,b)=>a.date-b.date),recent=ordered.slice(-8);for(let i=0;i<recent.length;i++){const t=recent[i],n=ordered.length-recent.length+i+1;push(String(n),'Tournée '+n,x=>x===t)}if(ordered.length>8)title='8 dernières tournées du jour';
+  }else if(period==='week'){
+   title='Activité de la semaine';const base=new Date(now);base.setHours(0,0,0,0);base.setDate(base.getDate()-(base.getDay()+6)%7);for(let i=0;i<7;i++){const d=new Date(base);d.setDate(d.getDate()+i);if(dayKey(d)>dayKey(now))break;const key=dayKey(d);push(key,d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'}),t=>dayKey(+t.date)===key)}
+  }else if(period==='month'){
+   title='Activité du mois';const y=now.getFullYear(),m=now.getMonth();for(let start=1;start<=now.getDate();start+=7){const end=Math.min(start+6,new Date(y,m+1,0).getDate(),now.getDate());push(String(start),start+'–'+end+' '+now.toLocaleDateString('fr-FR',{month:'short'}),t=>{const d=new Date(+t.date);return d.getDate()>=start&&d.getDate()<=end})}
+  }else{
+   title=period==='all'?'Activité · 12 derniers mois':'Activité de l’année';const base=new Date(now.getFullYear(),period==='all'?now.getMonth()-11:0,1);const count=period==='all'?12:now.getMonth()+1;for(let i=0;i<count;i++){const d=new Date(base.getFullYear(),base.getMonth()+i,1),key=monthKey(d);push(key,month(d),t=>monthKey(+t.date)===key)}
+  }
+  for(const t of items){const bin=bins.find(b=>b.test(t));if(!bin)continue;const x=tripStats(t);bin.delivered+=x.delivered;bin.absent+=x.absent;bin.left+=x.left;bin.trips++}
+  return {title,bins:bins.map(({test,...b})=>b)};
+ }
+ // Expansion prudente des abréviations courantes et classement tolérant
+ // aux préfixes/typos. Les numéros et codes postaux restent stricts.
+ const abbrev={av:'avenue',bd:'boulevard',bld:'boulevard',rte:'route',imp:'impasse',pl:'place',all:'allee',st:'saint',ste:'sainte'};
+ const searchText=v=>normalize(v).split(' ').map(t=>abbrev[t]||t).join(' ');
+ function editDistance(a,b){let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+Number(a[i-1]!==b[j-1]));row=next}return row[b.length]}
+ function searchScore(query,value){const q=searchText(query),v=searchText(value);if(!q)return 0;if(q===v)return 1;if((' '+v+' ').includes(' '+q+' ')&&!/^\d+$/.test(q))return .96;const words=v.split(' '),terms=q.split(' ');let total=0;for(const term of terms){let best=0;for(const w of words){if(term===w)best=1;else if(/^\d+$/.test(term))continue;else if(term.length>=2&&w.startsWith(term))best=Math.max(best,.85);else if(term.length>=4&&Math.abs(term.length-w.length)<=(term.length>=7?2:1)&&editDistance(term,w)<=(term.length>=7?2:1))best=Math.max(best,.67)}if(!best)return 0;total+=best}return total/terms.length*.9}
+ root.HentTools={normalize,match,copy,parcels,sum,progress,favorite,csv,readImport,periodStats,periodItems,tripStats,historyItems,dayKey,monthKey,activity,importRows,searchText,searchScore};
 })(typeof window!=='undefined'?window:globalThis);

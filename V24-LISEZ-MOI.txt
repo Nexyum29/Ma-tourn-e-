@@ -1,0 +1,113 @@
+HENT MAT V24 — VERSION PILOTE
+29 décembre 2026 — mise à jour de la V23, Web + Android.
+
+INSTALLATION DEPUIS LE TÉLÉPHONE
+1. Avant mise à jour : ouvrir Mon compte dans Hent Mat, synchroniser et
+   vérifier le succès de la sauvegarde. Si une tournée est en cours,
+   attendre la fin ou vérifier qu'elle est bien sauvegardée.
+2. Décompresser HentMat-v24-GPS.zip (uniquement le ZIP extérieur).
+3. Dans GitHub, dépôt Nexyum29/Ma-tourn-e-, branche main :
+   Add file > Upload files. Sélectionner tous les fichiers extraits
+   et les déposer à la racine en UN SEUL commit.
+   IMPORTANT : conserver le ZIP intérieur MaTournee-projet-Android-test.zip
+   sous ce nom, sans le décompresser. Ne pas supprimer d'autres fichiers
+   du dépôt, surtout .github/workflows/android.yml.
+   L'envoi sur main déclenche la mise à jour publique de GitHub Pages
+   et le workflow Android qui publie automatiquement un APK signé.
+4. Attendre la fin de GitHub Pages et de Build Ma Tournee APK dans Actions.
+   https://github.com/Nexyum29/Ma-tourn-e-/actions
+   Le workflow existant utilise JDK 17, Gradle 8.11.1, une signature
+   fixe et un numéro Android croissant ; nous les conservons.
+   La V24 nécessite le SDK Android 36. Si la compilation signale
+   l'absence de android-36, ajouter une étape sdkmanager "platforms;android-36"
+   dans le workflow avant gradle assembleDebug et relancer.
+5. Ouvrir Hent Mat en ligne : l'étiquette doit afficher v24.
+   Télécharger le dernier APK uniquement après réussite du workflow :
+   https://github.com/Nexyum29/Ma-tourn-e-/releases/latest
+   Installer PAR-DESSUS l'application actuelle, sans la désinstaller.
+   Si Android refuse l'installation, ne pas effacer l'application ni ses
+   données : vérifier la signature et le numéro de version.
+6. Ouvrir/refermer/réouvrir en ligne pour permettre le nouveau cache.
+   Vérifier compte et réglages existants avant de lancer une tournée de test.
+   Renseigner le SHA-1 de l'APK dans Firebase pour Google (voir
+   FIREBASE-SETUP-V24.txt) et tester la connexion avec Google.
+   L'APK V23 peut charger l'interface Web V24, mais certaines fonctions
+   natives (Google, thème système, sélection photo) nécessitent le nouvel APK.
+
+NOUVEAUTÉS
+- Menu Compte/Paramètres : flèche de retour, confirmations intégrées au thème,
+  profils de tournée rangés dans les paramètres avancés.
+- Recherche : Tout / Adresses / Professionnels ; lieux nommés, sociétés,
+  enseignes, établissements, favoris/récents, classement amélioré,
+  zone postale conservée et élargissement ponctuel.
+- GPS : flèche animée par défaut, voiture/fourgon/camion au choix (visuel
+  uniquement) ; indications adaptées aux virages, GPS faible et déviations,
+  fin estimée, retour à la tournée optimisée sans perdre les arrêts.
+- Comptes : connexion Google (Web et Android), statut de synchronisation,
+  prénom et photo facultatifs, thème automatique clair/sombre et les
+  thèmes existants. Pas de nouveau projet Firebase à créer.
+- Optimisation : comparaison avant/après, horaires, fermeture de midi,
+  alertes de marge/retard, priorité Premier/Auto/Dernier, ETA, nouveau
+  calcul possible pour les arrêts restants sans supprimer les livraisons.
+  Pas de trafic en temps réel ni de promesse d'optimum mathématique.
+- Statistiques : jour/semaine/mois/année/depuis le début, productivité,
+  graphique, historique détaillé, cartes, filtres et partage de bilans
+  (adresses exclues par défaut). "Depuis le début" correspond aux tournées
+  encore conservées (historique plafonné à 400 comme auparavant).
+- Hors connexion : préparer volontairement les instructions depuis une
+  tournée optimisée. Cache local des étapes préparées, utilisables au plus
+  24 h avec position précise et cohérente. Aucun nouveau chemin calculé
+  sans Internet ; pas de téléchargement de cartes hors connexion. Le
+  GPS suspend les directions si la position ne permet pas de confirmer
+  le chemin. Les étapes mémorisées ne partent pas vers Firebase.
+- Reprise d'une tournée interrompue, même le lendemain, et journal local
+  de validation des livraisons/absences. Pas de clôture automatique après
+  10 h. La protection de stockage ne couvre pas l'effacement des données
+  par le système ou la désinstallation.
+- Android : cible SDK 36, permissions GPS contextuelles, thème des barres
+  système, compatibilité conservée avec le package fr.matournee.app.
+
+CHECKLIST DE TEST SUR ANDROID
+[ ] Ouvrir le compte existant, vérifier réglages, favoris, tournées.
+[ ] Synchroniser et observer l'indicateur.
+[ ] Connexion Google et association au compte existant (compte fictif).
+[ ] Prénom, photo, thème automatique, retour dans compte et paramètres.
+[ ] Recherche Adresse/Professionnels et plusieurs saisies de suite.
+[ ] Optimisation fictive de 5 à 10 arrêts avec horaires ; comparer avant/après.
+[ ] Lancer/quitter le GPS : trajet optimisé et destination préservés.
+[ ] Changer le véhicule, vérifier l'heure estimée de fin ; retour Android.
+[ ] Préparer le guidage hors connexion, couper le réseau à l'arrêt,
+    vérifier une étape et une validation, puis reconnecter.
+[ ] Interrompre, relancer et reprendre la tournée sans perte.
+[ ] Fin de tournée : bilan, statistiques depuis le début et historique.
+[ ] Deux comptes fictifs, restauration et suppression d'un compte de test.
+[ ] Essai d'une grande tournée fictive, vérifier latence et consignes.
+Ne jamais manipuler l'écran pendant la conduite. Respecter la signalisation.
+
+DONNÉES CARTOGRAPHIQUES ET IMPORT
+Catalogue des codes : API Découpage administratif (Etalab),
+https://geo.api.gouv.fr/communes?codeRegion=53&fields=nom,codesPostaux,centre&format=json
+Contour postal : TempoGéo, contours des codes postaux – COG 2026,
+https://www.data.gouv.fr/datasets/contours-des-codes-postaux-france-code-officiel-geographique-2026
+Source et base dérivée bretagne-postal-zones.geojson : licence
+Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/
+La base dérivée est fournie intégralement : extraction Bretagne et
+simplification topologique des limites. Le filtrage utilise le code postal
+du géocodeur, non le polygone. Les fonds conservent leurs attributions.
+Import : CSV UTF-8 ou XLSX (1re feuille), 5 Mo et 150 arrêts actifs maximum.
+Colonnes : Adresse;Code postal;Ville;Colis;Début;Fin;Durée
+Les adresses à vérifier sont envoyées aux géocodeurs, pas le classeur entier.
+Exemple fictif : 12 rue Exemple;29270;Carhaix-Plouguer;2;08:00;12:00;3
+
+TESTS DU PAQUET
+Six tests unitaires JavaScript et quatre suites navigateur rejoués après
+passage à v24 : PASS. Autres suites de non-régression effectuées pendant
+le développement : cinq thèmes, 320 px, carte postale, GPS, saisie rapide,
+recherche, compte, synchronisation simulée, profils, optimisation et
+statistiques. Aucun échec des tests finaux ni erreur JS constatée.
+Les services de réseau/GPS/Firebase sont simulés : aucune validation
+de la compilation Android V24 ou de Google/Firebase réels dans cet
+environnement. Le ZIP n'est pas un APK. Le workflow Android doit réussir.
+Tester avec des données fictives. Pas encore prêt pour diffusion générale :
+publications de règles, confidentialité, droits et services professionnels
+restent à valider avant données clients réelles. Voir PREPARATION-PLAY-V24.txt.

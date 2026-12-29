@@ -1,0 +1,58 @@
+HENT MAT — PRÉPARATION PLAY STORE (BROUILLON, 29/12/2026)
+=======================================================
+Ce document est un plan de validation. Aucune publication, aucune
+soumission et aucun changement de signature n'ont été effectués.
+
+1. Compilation Android
+   [x] Package actuel conservé : fr.matournee.app ; libellé Hent Mat.
+   [x] SDK cible et de compilation 36 dans les sources, AGP 8.10.0.
+   [x] Permission de localisation demandée lorsque le WebView en a besoin.
+   [ ] Aligner CI : Java 17, Gradle 8.11.1, SDK Platform 36.
+   [ ] Compiler et installer APK test ; confirmer signature compatible.
+   [ ] Vérifier versionCode monotone par rapport à la version installée.
+   [ ] Certificat SHA-1 du véritable APK de test dans Firebase.
+   [ ] Tester sur téléphone (autorisation GPS, Google, compte, clavier,
+       barres système, retour Android, thèmes, guidage, perte du réseau).
+   [ ] Générer AAB signé avec clé d'importation et activer Play App Signing.
+   [ ] Ajouter le SHA-1 du certificat de signature Play à Firebase, tester
+       l'application installée via Play, indépendamment de l'APK direct.
+
+2. Compte et piste de test
+   [ ] Compte développeur Play Console et vérifications demandées.
+   [ ] Fiche Hent Mat, captures de la vraie application, icône et description.
+   [ ] Si compte personnel créé après le 13/11/2023, test fermé avec au
+       moins 12 testeurs inscrits pendant 14 jours consécutifs avant de
+       demander l'accès à la production. Vérifier les exigences du compte.
+   [ ] Vérifier exigences cibles en vigueur au jour de soumission.
+
+3. Données et conformité (à valider avant données clients réelles)
+   [ ] Politique de confidentialité publique complétée : responsable,
+       contact, base de traitement, durées et procédure de purge.
+   [ ] Valider règles Firestore et isolation entre comptes. Contrôler le
+       journal de suppression, l'effacement des documents et la purge.
+   [ ] Lien public vers suppression de compte, testé depuis navigateur
+       sans l'application installée. Action identifiée dans l'app.
+   [ ] Déclaration Data safety fidèle aux données et flux réellement utilisés
+       (authentification, e-mail, prénom/photo facultatifs, adresses et
+       positions, historique, prestataires de recherche/routage/cartographie).
+       Déterminer ce qui est collecté/partagé selon les définitions de Play.
+   [ ] Vérifier licences, attributions, conditions des fournisseurs et
+       autorisation de traiter les adresses professionnelles. Ne pas
+       prétendre à un usage illimité des infrastructures publiques.
+       Prévoir un service de routage dimensionné et adapté à la
+       confidentialité professionnelle ; le serveur OSRM de démonstration
+       n'est pas une garantie de disponibilité de production.
+   [ ] Aucun téléchargement massif de tuiles OSM. Hors connexion partiel :
+       données locales et instructions préparées, pas de carte hors ligne
+       garantie et pas de recalcul/recherche distante sans Internet.
+   [ ] Tester avec adresses fictives jusqu'à validation des conditions.
+
+Références officielles (à vérifier à la soumission)
+https://support.google.com/googleplay/android-developer/answer/11926878
+https://developer.android.com/build/releases/agp-8-10-0-release-notes
+https://support.google.com/googleplay/android-developer/answer/14151465
+https://support.google.com/googleplay/android-developer/answer/9859152
+https://support.google.com/googleplay/android-developer/answer/13327111
+https://support.google.com/googleplay/android-developer/answer/10787469
+https://operations.osmfoundation.org/policies/tiles/
+https://developer.android.com/studio/publish/app-signing

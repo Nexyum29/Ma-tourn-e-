@@ -7,7 +7,24 @@
   const baseColors={water:'#b2d8ec',land:'#edf0f3',park:'#cde8d1',wood:'#bcdcc4',grass:'#d8ebd9',road:'#b5bec8',roadDark:'#a6b0bd',roadEdge:'#8997a7',minor:'#fcfdfe',minorEdge:'#c4ccd4',building:'#dce2e8',text:'#394957'};
   // Original delivery-vehicle position symbol. Its front points in the direction of travel.
   const carSVG='<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><ellipse cx="33" cy="37" rx="19" ry="24" fill="#18314b" opacity=".15"/><path d="M32 2 38 11H26Z" fill="#2668d8" stroke="#fff" stroke-width="1.3"/><g class="nav-wheel-front"><rect x="16" y="17" width="5" height="12" rx="2" fill="#243747"/></g><g class="nav-wheel-front"><rect x="43" y="17" width="5" height="12" rx="2" fill="#243747"/></g><rect x="16" y="44" width="5" height="11" rx="2" fill="#243747"/><rect x="43" y="44" width="5" height="11" rx="2" fill="#243747"/><g class="nav-car-body"><path d="M24 13H40Q45 13 45 21V53Q45 59 39 59H25Q19 59 19 53V21Q19 13 24 13Z" fill="#fff" stroke="#243747" stroke-width="2.2"/><path d="M23 20Q23 17 26 17H38Q41 17 41 20L40 26H24Z" fill="#516a82"/><rect x="23" y="29" width="18" height="22" rx="3" fill="#edf2f5" stroke="#cfdae2" stroke-width="1"/><path d="M24 49H40" stroke="#2e975f" stroke-width="3" stroke-linecap="round"/><path d="M25 54H29M35 54H39" stroke="#dc695c" stroke-width="2.4" stroke-linecap="round"/></g></svg>';
+  const arrowSVG='<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><circle cx="32" cy="33" r="25" fill="#e9f2ff" opacity=".8" stroke="#fff" stroke-width="2"/><g class="nav-car-body"><path d="M32 6 55 54 32 43 9 54Z" fill="#143a80" opacity=".18" transform="translate(0 2)"/><path d="M32 5 54 53 32 42 10 53Z" fill="#286bd6" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/><path d="M32 9 32 39 13 49Z" fill="#78a8ff" opacity=".6"/></g></svg>';
+  const vanSVG='<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><ellipse cx="33" cy="34" rx="18" ry="27" fill="#18314b" opacity=".15"/><g class="nav-wheel-front"><rect x="14" y="12" width="6" height="13" rx="3" fill="#263544"/></g><g class="nav-wheel-front"><rect x="44" y="12" width="6" height="13" rx="3" fill="#263544"/></g><rect x="14" y="44" width="6" height="13" rx="3" fill="#263544"/><rect x="44" y="44" width="6" height="13" rx="3" fill="#263544"/><g class="nav-car-body"><rect x="18" y="3" width="28" height="58" rx="9" fill="#fff" stroke="#214b3a" stroke-width="2.4"/><path d="M22 13 Q22 9 27 9H37Q42 9 42 13L40 20H24Z" fill="#55839a"/><rect x="22" y="24" width="20" height="30" rx="3" fill="#e0eee6" stroke="#b3c9b9"/><path d="M24 39Q32 29 40 39L32 45Z" fill="#238456"/><path d="M32 51V58" stroke="#aac0b2" stroke-width="1.5"/><path d="M20 53H24M40 53H44" stroke="#c94747" stroke-width="3" stroke-linecap="round"/></g></svg>';
+  const truckSVG='<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><ellipse cx="33" cy="34" rx="20" ry="27" fill="#18314b" opacity=".15"/><g class="nav-wheel-front"><rect x="13" y="9" width="7" height="13" rx="3" fill="#243747"/></g><g class="nav-wheel-front"><rect x="44" y="9" width="7" height="13" rx="3" fill="#243747"/></g><path d="M13 41H20V56H13ZM44 41H51V56H44Z" fill="#243747"/><g class="nav-car-body"><rect x="18" y="3" width="28" height="23" rx="6" fill="#286bd6" stroke="#17396d" stroke-width="2"/><path d="M23 8H41L40 15H24Z" fill="#b9ddf5"/><rect x="16" y="24" width="32" height="37" rx="4" fill="#fff" stroke="#243747" stroke-width="2.2"/><path d="M20 30H44M20 35H44" stroke="#d8e4eb" stroke-width="1.6"/><path d="M23 53H41" stroke="#9bb7ca" stroke-width="2"/><path d="M19 58H24M40 58H45" stroke="#dc4f4f" stroke-width="3" stroke-linecap="round"/></g></svg>';
+  const vehicles={arrow:{name:'Flèche',svg:arrowSVG},car:{name:'Voiture',svg:carSVG},van:{name:'Fourgon',svg:vanSVG},truck:{name:'Camion',svg:truckSVG}};
+  const vehicleId=id=>Object.prototype.hasOwnProperty.call(vehicles,id)?id:'arrow';
+  root.HentVehicleId=vehicleId;
+  root.HentVehicleSVG=id=>vehicles[vehicleId(id)].svg;
   root.HentCarSVG=carSVG;
+  root.HentVehiclePicker=function(container,selected,change){
+    if(!container)return;
+    const current=vehicleId(selected);container.replaceChildren();
+    for(const [id,v] of Object.entries(vehicles)){
+      const b=document.createElement('button');b.type='button';b.dataset.vehicle=id;b.className='vehicle-choice';b.setAttribute('aria-pressed',String(id===current));
+      const preview=document.createElement('span');preview.className='vehicle-preview';preview.setAttribute('aria-hidden','true');preview.innerHTML=v.svg;
+      const label=document.createElement('span');label.textContent=v.name;b.append(preview,label);
+      b.onclick=()=>{for(const child of container.children)child.setAttribute('aria-pressed',String(child===b));change(id)};container.append(b)
+    }
+  };
   // The marker transform is owned by MapLibre/Leaflet; only animate its SVG
   // internals. Applying tilt to the marker itself would move/rotate the anchor.
   function paintCarMotion(el,p){
@@ -111,7 +128,7 @@
   }
   root.HentMotionPlayer=MotionPlayer;
   class NavMap{
-    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4}){this.initial=initial;this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.future=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.start()}
+    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){this.vehicle=vehicleId(vehicle);this.initial=initial;this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.future=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.start()}
     async start(){try{const [lib,style]=await Promise.all([load(),getStyle('nav')]);if(this.dead)return;
       if(typeof lib.supported==='function'&&!lib.supported())throw Error('WebGL indisponible');this.lib=lib;this.container.style.display='block';
       this.map=new lib.Map({container:this.container,style,center:this.pos?[this.pos.lon,this.pos.lat]:[this.initial.lon,this.initial.lat],zoom:this.pos?this.zoom:12,pitch:this.flat?0:45,bearing:0,maxPitch:55,attributionControl:{compact:false},fadeDuration:0});
@@ -131,7 +148,7 @@
     setStops(stops){this.positions=stops;if(!this.ready)return;this.markers.forEach(m=>m.remove());this.markers=[];
       stops.filter(s=>s.point).slice(0,300).forEach((s,i)=>{const el=document.createElement('button');el.type='button';el.className='nav-stop-marker'+(s._processed?' processed':'')+(i===0&&!s._processed?' active':'');el.textContent=s._processed?(s._processed==='delivered'?'✓':'×'):String(i+1);el.style.setProperty('--stop-color',s._processed?'#8d969b':root.HentStopColor?.(s)||'#286bd6');el.title=s.address||s.name||'';el.setAttribute('aria-label',el.title);if(root.HentStopLabels==='names'){const label=document.createElement('span');label.className='nav-marker-label';label.textContent=s.address.split(',')[0].slice(0,32);el.append(label)}el.addEventListener('click',e=>{e.stopPropagation();root.HentOpenPoint?.(s._ref||s,s._processed||null)});this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
     paintCar(p){if(!this.ready)return;
-      if(!this.car){const el=document.createElement('div');el.className='nav-car';el.innerHTML=carSVG;this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
+      if(!this.car){const el=document.createElement('div');el.className='nav-car';el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle);this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
       this.car.setLngLat([p.lon,p.lat]);paintCarMotion(this.car.getElement(),p);if(this.drawHeading===undefined||Math.abs(root.HentNav.angleDelta(this.drawHeading,p.heading))>=.15||p.done){this.car.setRotation(p.heading);this.drawHeading=p.heading}
     }
     moveCamera(p,duration,force,initial){if(!this.ready||!this.follow)return;
@@ -145,6 +162,8 @@
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;if(this.ready)this.player.update(p,this.bearing,follow,force)}
     release(){this.follow=false;this.map?.stop()}
+    setVehicle(id){this.vehicle=vehicleId(id);if(this.car){const el=this.car.getElement();el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle)}}
+    async refreshTheme(){if(!this.ready||this.dead)return;const seq=(this.themeSeq||0)+1;this.themeSeq=seq;try{const style=await getStyle('nav');if(this.dead||!this.ready||seq!==this.themeSeq)return;for(const layer of style.layers){if(!this.map.getLayer(layer.id))continue;for(const [k,v] of Object.entries(layer.paint||{}))this.map.setPaintProperty(layer.id,k,v);for(const [k,v] of Object.entries(layer.layout||{}))if(k==='visibility')this.map.setLayoutProperty(layer.id,k,v)}}catch(e){/* Retain current map and route on style error. */}}
     setFlat(flat){this.flat=flat;if(!this.ready)return;if(this.follow&&this.pos)this.update(this.pos,this.bearing,true,true);
       else this.map.easeTo({pitch:flat?0:45,bearing:flat?0:this.map.getBearing(),duration:350})}
     destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
