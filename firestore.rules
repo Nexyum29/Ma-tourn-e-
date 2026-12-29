@@ -1,8 +1,37 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    function own(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function verified(uid) {
+      return own(uid) && request.auth.token.email_verified == true;
+    }
+    function deleting(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)/meta/deletion);
+    }
+    // A validated e-mail is required for cloud storage. Other users never
+    // have access. Once a deletion begins, even a previously connected
+    // device cannot create or update a document for this account.
+    match /users/{uid}/state/{id} {
+      allow read, delete: if own(uid) && (verified(uid) || deleting(uid));
+      allow create, update: if verified(uid) && !deleting(uid);
+    }
+    match /users/{uid}/trips/{id} {
+      allow read, delete: if own(uid) && (verified(uid) || deleting(uid));
+      allow create, update: if verified(uid) && !deleting(uid);
+    }
+    match /users/{uid}/meta/deletion {
+      allow get: if own(uid);
+      allow create: if own(uid)
+        && request.resource.data.keys().hasOnly(['startedAt'])
+        && request.resource.data.startedAt == request.time;
+      // Only the project administrator removes this minimal lock after
+      // confirming the Auth account was deleted and its old tokens expired.
+      allow update, delete, list: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -534,3 +534,71 @@ body.detail-sheet-reduced #homeSheet{visibility:hidden;pointer-events:none}
 .postal-code-number{display:block;font-weight:750}
 .postal-city-name{display:block;font-size:10px;font-weight:650;line-height:13px;white-space:nowrap;letter-spacing:-.05px}
 .postal-code-label.selected .postal-code-number{font-weight:850}
+
+/* V23 – compte et configuration initiale, accessibles sans démarrer le GPS. */
+body.account-gated > :is(main,#homeHeader,#drawer,#shade,#trip,.home-modal,.close-dialog){visibility:hidden!important;pointer-events:none!important}
+#welcomeScreen{position:fixed;inset:0;z-index:3250;background:var(--theme-surface);color:var(--theme-ink);overflow-y:auto;overscroll-behavior:contain;padding:max(24px,env(safe-area-inset-top)) 23px max(24px,env(safe-area-inset-bottom))}
+.welcome-layout{width:100%;max-width:460px;margin:0 auto;padding:10px 0 16px}
+.welcome-brand{display:flex;align-items:center;gap:12px;margin:8px 0 33px;font-size:30px;font-weight:850;letter-spacing:-1.2px;color:var(--theme-ink)}
+.welcome-brand .home-logo-frame{width:52px;height:52px;flex-basis:52px;border-radius:12px}.welcome-brand .home-original-logo{width:124px;height:124px;left:-36px;top:-30px}
+.welcome-brand b span{color:var(--theme-accent)}
+#welcomeScreen h1{font-size:clamp(23px,6.6vw,32px);line-height:1.13;margin:0 0 10px;letter-spacing:-.8px}
+.welcome-copy{font-size:14px;line-height:1.5;color:var(--theme-muted);margin:8px 0 20px}
+#welcomeScreen label{font-size:14px;font-weight:600;color:var(--theme-ink);margin:15px 0 7px}
+#welcomeScreen :is(input:not([type=checkbox]),select){width:100%;min-height:50px;border-radius:12px;background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--theme-line);font-size:16px}
+#welcomeScreen button{min-height:46px}
+#welcomeScreen :is(.home-primary,.home-secondary,.welcome-link){width:100%;margin-top:11px}
+#welcomeScreen .home-primary{background:var(--theme-accent);color:var(--theme-accent-ink);border-color:var(--theme-accent)}
+#welcomeScreen .home-secondary{background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+.welcome-tabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:4px;background:var(--theme-soft);border-radius:14px;margin:23px 0}
+.welcome-tabs button{background:transparent;border:0;color:var(--theme-muted);padding:10px 7px}
+.welcome-tabs button[aria-pressed=true]{background:var(--theme-panel);color:var(--theme-ink);box-shadow:0 2px 6px #0001}
+#welcomeScreen .welcome-link{background:none;border:0;color:var(--theme-accent);font-size:14px}
+#welcomeStatus{font-size:14px;line-height:1.45;color:var(--theme-muted);min-height:0;margin:16px 0 0;white-space:pre-line}
+#setupProgress{font-size:13px;font-weight:700;color:var(--theme-muted);margin-bottom:8px}.setup-track{height:5px;border-radius:8px;background:var(--theme-soft);overflow:hidden;margin-bottom:25px}.setup-track i{height:100%;display:block;background:var(--theme-accent);transition:width .2s}
+.setup-choice{width:100%;text-align:left;display:flex;flex-direction:column;gap:6px;margin:9px 0;border:1px solid var(--theme-line);background:var(--theme-panel);color:var(--theme-ink);padding:15px 16px}
+.setup-choice small{font-size:13px;font-weight:500;color:var(--theme-muted)}.setup-choice[aria-pressed=true]{border:2px solid var(--theme-accent);padding:14px 15px;background:var(--theme-soft)}
+.setup-check{display:flex;align-items:center;gap:12px;padding:11px 0;line-height:1.4}.setup-check input{flex:0 0 auto;accent-color:var(--theme-accent);width:20px;height:20px;margin:0}
+.setup-actions{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin:16px 0 0}
+#setupThemes{display:grid;grid-template-columns:1fr 1fr;gap:9px}.setup-theme{padding:9px;text-align:left;background:var(--theme-panel);color:var(--theme-ink);border:1px solid var(--theme-line)}.setup-theme[aria-pressed=true]{outline:2px solid var(--theme-accent);outline-offset:1px}
+.setup-swatch{display:flex;justify-content:space-between;align-items:center;border-radius:8px;height:44px;padding:8px;margin-bottom:7px}.setup-swatch i{width:18px;height:18px;border-radius:50%;border:2px solid #fff}.setup-swatch b{display:block;width:60%;height:13px;border-radius:4px}
+.setup-results button{display:block;width:100%;margin-top:5px;text-align:left;background:var(--theme-panel);color:var(--theme-ink);border-color:var(--theme-line);font-weight:550;font-size:13px}
+#setupMigration{padding:2px 10px;background:var(--theme-soft);border-radius:12px;margin-bottom:14px}
+body.account-setup-zone #zoneScreen{z-index:3400;visibility:visible!important}
+@media(min-width:650px){#welcomeScreen{padding-top:45px}.welcome-layout{padding:22px 26px;background:var(--theme-panel);border:1px solid var(--theme-line);border-radius:22px}}
+
+.setup-actions:has(#setupBack[hidden]){grid-template-columns:1fr}
+
+/* V23 – fin de tournée estimée, à droite du guidage. */
+.nav-top{grid-template-columns:52px minmax(0,1fr) max-content;gap:11px;padding:13px 12px}
+#navIcon,#navIcon svg{width:50px;height:50px}
+.nav-direction{min-width:0}
+#navInstruction{overflow-wrap:anywhere}
+.nav-finish{align-self:start;min-width:76px;text-align:right;border-left:1px solid #ffffff36;padding:3px 0 3px 9px;white-space:nowrap;line-height:1.15}
+.nav-finish span,.nav-finish small{display:block;color:var(--theme-command-muted,#b9ced9);font-size:11px;font-weight:650}
+.nav-finish strong{display:block;font-variant-numeric:tabular-nums;font-size:23px;font-weight:850;margin:3px 0 0;letter-spacing:-.5px;color:inherit}
+.nav-finish small{font-size:10px;margin-top:3px}
+@media(max-width:370px){.nav-top{grid-template-columns:40px minmax(0,1fr) max-content;gap:8px;padding:12px 9px}#navIcon,#navIcon svg{width:38px;height:38px}#navDistance{font-size:27px}#navInstruction{font-size:16px}.nav-finish{min-width:63px;padding-left:7px}.nav-finish span{font-size:10px}.nav-finish strong{font-size:20px}}
+@media(max-height:600px){.nav-top{grid-template-columns:42px minmax(0,1fr) max-content;padding:9px 10px;gap:8px}#navIcon,#navIcon svg{width:40px;height:40px}.nav-finish strong{font-size:20px}}
+
+/* V23 – léger braquage des roues et inclinaison dans les vrais virages.
+   Les animations se limitent à l'icône ; position et cap restent issus du GPS. */
+.nav-car .nav-wheel-front{transform-box:fill-box;transform-origin:center;transform:rotate(var(--car-steer,0deg))}
+.nav-car .nav-car-body{transform-box:view-box;transform-origin:center;transform:skewX(var(--car-bank,0deg))}
+@media(prefers-reduced-motion:reduce){.nav-car .nav-wheel-front,.nav-car .nav-car-body{transform:none}}
+
+/* V23 – vérification et sécurité du compte. */
+.verify-address{font-weight:750;overflow-wrap:anywhere;padding:12px;background:var(--theme-soft);border-radius:11px}
+.account-privacy-link{display:block;color:var(--theme-accent,#238456);font-size:13px;font-weight:650;line-height:1.45;text-align:center;padding:15px 0;text-decoration:underline;text-underline-offset:3px}
+#accountPanel .account-privacy-link{font-size:12px}
+#accountPanel .account-danger{width:100%;margin-top:9px;color:#a52e32;border:1px solid #ca7e80;background:transparent}
+body.pref-dark #accountPanel .account-danger{color:#ffb5b5;border-color:#a75c60}
+#accountSecurity{position:fixed;inset:0;z-index:3600;background:var(--theme-surface);color:var(--theme-ink);overflow-y:auto;overscroll-behavior:contain;padding:max(20px,env(safe-area-inset-top)) 21px max(24px,env(safe-area-inset-bottom))}
+.security-card{max-width:460px;margin:12px auto;position:relative;padding-top:48px}
+.security-card h1{font-size:27px;line-height:1.15;letter-spacing:-.7px;margin:6px 0 16px}
+#securityDescription,#securityStatus{font-size:14px;line-height:1.5;color:var(--theme-muted);white-space:pre-line}
+.security-close{position:absolute;right:0;top:0;width:44px;height:44px;font-size:23px;padding:0}
+#accountSecurity label{font-size:14px;font-weight:650;color:var(--theme-ink);margin:14px 0 7px}
+#accountSecurity input:not([type=checkbox]){background:var(--theme-soft);color:var(--theme-ink);border:1px solid var(--theme-line);min-height:50px}
+#securitySubmit{width:100%;margin-top:14px;min-height:48px;background:var(--theme-accent);color:var(--theme-accent-ink);border-color:var(--theme-accent)}
+#accountSecurity[data-mode=delete] #securitySubmit{background:#a52e32;border-color:#a52e32;color:#fff}

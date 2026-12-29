@@ -6,8 +6,18 @@
   const ATTR='© <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   const baseColors={water:'#b2d8ec',land:'#edf0f3',park:'#cde8d1',wood:'#bcdcc4',grass:'#d8ebd9',road:'#b5bec8',roadDark:'#a6b0bd',roadEdge:'#8997a7',minor:'#fcfdfe',minorEdge:'#c4ccd4',building:'#dce2e8',text:'#394957'};
   // Original delivery-vehicle position symbol. Its front points in the direction of travel.
-  const carSVG='<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><ellipse cx="33" cy="37" rx="19" ry="24" fill="#18314b" opacity=".15"/><path d="M32 2 38 11H26Z" fill="#2668d8" stroke="#fff" stroke-width="1.3"/><rect x="16" y="17" width="5" height="12" rx="2" fill="#243747"/><rect x="43" y="17" width="5" height="12" rx="2" fill="#243747"/><rect x="16" y="44" width="5" height="11" rx="2" fill="#243747"/><rect x="43" y="44" width="5" height="11" rx="2" fill="#243747"/><path d="M24 13H40Q45 13 45 21V53Q45 59 39 59H25Q19 59 19 53V21Q19 13 24 13Z" fill="#fff" stroke="#243747" stroke-width="2.2"/><path d="M23 20Q23 17 26 17H38Q41 17 41 20L40 26H24Z" fill="#516a82"/><rect x="23" y="29" width="18" height="22" rx="3" fill="#edf2f5" stroke="#cfdae2" stroke-width="1"/><path d="M24 49H40" stroke="#2e975f" stroke-width="3" stroke-linecap="round"/><path d="M25 54H29M35 54H39" stroke="#dc695c" stroke-width="2.4" stroke-linecap="round"/></svg>';
+  const carSVG='<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><ellipse cx="33" cy="37" rx="19" ry="24" fill="#18314b" opacity=".15"/><path d="M32 2 38 11H26Z" fill="#2668d8" stroke="#fff" stroke-width="1.3"/><g class="nav-wheel-front"><rect x="16" y="17" width="5" height="12" rx="2" fill="#243747"/></g><g class="nav-wheel-front"><rect x="43" y="17" width="5" height="12" rx="2" fill="#243747"/></g><rect x="16" y="44" width="5" height="11" rx="2" fill="#243747"/><rect x="43" y="44" width="5" height="11" rx="2" fill="#243747"/><g class="nav-car-body"><path d="M24 13H40Q45 13 45 21V53Q45 59 39 59H25Q19 59 19 53V21Q19 13 24 13Z" fill="#fff" stroke="#243747" stroke-width="2.2"/><path d="M23 20Q23 17 26 17H38Q41 17 41 20L40 26H24Z" fill="#516a82"/><rect x="23" y="29" width="18" height="22" rx="3" fill="#edf2f5" stroke="#cfdae2" stroke-width="1"/><path d="M24 49H40" stroke="#2e975f" stroke-width="3" stroke-linecap="round"/><path d="M25 54H29M35 54H39" stroke="#dc695c" stroke-width="2.4" stroke-linecap="round"/></g></svg>';
   root.HentCarSVG=carSVG;
+  // The marker transform is owned by MapLibre/Leaflet; only animate its SVG
+  // internals. Applying tilt to the marker itself would move/rotate the anchor.
+  function paintCarMotion(el,p){
+    if(!el)return;const svg=el.querySelector('svg');if(!svg)return;
+    const steer=(p.steer||0).toFixed(1)+'deg',bank=(p.bank||0).toFixed(1)+'deg';
+    if(svg.style.getPropertyValue('--car-steer')!==steer)svg.style.setProperty('--car-steer',steer);
+    if(svg.style.getPropertyValue('--car-bank')!==bank)svg.style.setProperty('--car-bank',bank);
+  }
+  root.HentPaintCarMotion=paintCarMotion;
+
   let loadPromise,stylePromise,adapterPromise;
   function timeout(p,ms){let timer;return Promise.race([p,new Promise((_,no)=>timer=setTimeout(()=>no(Error('Carte indisponible')),ms))]).finally(()=>clearTimeout(timer))}
   function load(){if(root.maplibregl)return Promise.resolve(root.maplibregl);if(loadPromise)return loadPromise;
@@ -83,19 +93,19 @@
     suspend(){this.paused=true;this.generation++;this.pending=false;clearTimeout(this.timer);if(this.layer){try{if(this.map.hasLayer(this.layer))this.map.removeLayer(this.layer)}catch(e){/* raster below remains usable */}this.layer=null}this.map.getContainer().classList.remove('hent-vector-ready');const pane=this.map.getPane('hentVectorPane');if(pane)pane.style.opacity='0'}
   }
   // The marker and native camera receive the same target and interpolation duration.
-  // Limit DOM updates to ~30 fps; stop requesting frames once the last real fix is reached.
+  // Draw smoothly at display cadence (up to ~60 fps), only between real GPS fixes.
   class MotionPlayer{
-    constructor(paint,camera){this.motion=new root.HentNav.Motion();this.paint=paint;this.camera=camera;this.raf=0;this.lastDraw=-Infinity;this.dead=false}
+    constructor(paint,camera){this.motion=new root.HentNav.Motion();this.paint=paint;this.camera=camera;this.raf=0;this.lastDraw=-Infinity;this.dead=false;this.motion.reduced=!!root.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
     update(p,heading,follow,force=false){
       if(this.dead)return;
       const now=performance.now(),t=this.motion.push(p,heading,now);
       if(!t&&!force)return;
       if(t){this.cancelFrame();this.paint(this.motion.sample(now));this.lastDraw=now;if(t.duration)this.raf=requestAnimationFrame(this.tick)}
       const active=this.motion.transition;
-      if(follow&&active){const remaining=Math.max(0,active.at+active.duration-now);this.camera(active.to,force?Math.max(remaining,300):remaining,!t&&force,t?.duration===0)}
+      if(follow&&active){const remaining=Math.max(0,active.at+active.duration-now);this.camera(active.to,this.motion.reduced?0:force?Math.max(remaining,300):remaining,!t&&force,t?.duration===0)}
     }
     tick=(now)=>{this.raf=0;if(this.dead)return;const sample=this.motion.sample(now);if(!sample)return;
-      if(sample.done||now-this.lastDraw>=31){this.paint(sample);this.lastDraw=now}if(!sample.done)this.raf=requestAnimationFrame(this.tick)}
+      if(sample.done||now-this.lastDraw>=15){this.paint(sample);this.lastDraw=now}if(!sample.done)this.raf=requestAnimationFrame(this.tick)}
     cancelFrame(){if(this.raf)cancelAnimationFrame(this.raf);this.raf=0}
     destroy(){this.dead=true;this.cancelFrame()}
   }
@@ -122,7 +132,7 @@
       stops.filter(s=>s.point).slice(0,300).forEach((s,i)=>{const el=document.createElement('button');el.type='button';el.className='nav-stop-marker'+(s._processed?' processed':'')+(i===0&&!s._processed?' active':'');el.textContent=s._processed?(s._processed==='delivered'?'✓':'×'):String(i+1);el.style.setProperty('--stop-color',s._processed?'#8d969b':root.HentStopColor?.(s)||'#286bd6');el.title=s.address||s.name||'';el.setAttribute('aria-label',el.title);if(root.HentStopLabels==='names'){const label=document.createElement('span');label.className='nav-marker-label';label.textContent=s.address.split(',')[0].slice(0,32);el.append(label)}el.addEventListener('click',e=>{e.stopPropagation();root.HentOpenPoint?.(s._ref||s,s._processed||null)});this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map))})}
     paintCar(p){if(!this.ready)return;
       if(!this.car){const el=document.createElement('div');el.className='nav-car';el.innerHTML=carSVG;this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
-      this.car.setLngLat([p.lon,p.lat]);if(this.drawHeading===undefined||Math.abs(root.HentNav.angleDelta(this.drawHeading,p.heading))>=.5||p.done){this.car.setRotation(p.heading);this.drawHeading=p.heading}
+      this.car.setLngLat([p.lon,p.lat]);paintCarMotion(this.car.getElement(),p);if(this.drawHeading===undefined||Math.abs(root.HentNav.angleDelta(this.drawHeading,p.heading))>=.15||p.done){this.car.setRotation(p.heading);this.drawHeading=p.heading}
     }
     moveCamera(p,duration,force,initial){if(!this.ready||!this.follow)return;
       const sheet=document.getElementById('tour').offsetHeight,top=document.getElementById('navHud').offsetHeight,
@@ -131,7 +141,7 @@
       // Stable zoom and shortest rotation across north. Native camera easing, one call per useful fix.
       const options={center:[p.lon,p.lat],bearing:this.flat?0:p.heading,zoom:this.zoom,pitch:this.flat?0:45,padding};
       if(!this.cameraStarted||initial){this.cameraStarted=true;this.map.jumpTo(options)}
-      else this.map.easeTo({...options,duration:Math.round(duration),easing:t=>t,essential:true});
+      else if(duration<=0)this.map.jumpTo(options);else this.map.easeTo({...options,duration:Math.round(duration),easing:root.HentNav.motionEase,essential:true});
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;if(this.ready)this.player.update(p,this.bearing,follow,force)}
     release(){this.follow=false;this.map?.stop()}

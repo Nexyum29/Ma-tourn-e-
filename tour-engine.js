@@ -17,6 +17,18 @@
     if(ret!=null){const d=M[prev][ret];drive+=d;t=travel(t,d)}
     return {at,late,end:t,drive,cost:late*1000+t+drive*.1};
   }
+  // Estimation dans l'ordre actuellement suivi : trajet GPS courant, trajets
+  // entre les arrêts, durées sur place, fenêtres horaires, pause et retour.
+  function remainingEnd(list,seconds,followingMinutes,dep,svc,hasEnd,pause={}){
+    if(!Number.isFinite(seconds)||seconds<0||!Number.isFinite(dep))return null;
+    const count=list.length+(hasEnd?1:0);
+    if(!count)return dep;
+    if(followingMinutes.length!==count-1||followingMinutes.some(d=>!Number.isFinite(d)||d<0))return null;
+    const legs=[seconds/60,...followingMinutes];
+    // simulate ne parcourt que les arcs consécutifs pour cet ordre.
+    const M=Array.from({length:count},(_,i)=>({[i+1]:legs[i]}));
+    return simulate(list.map((_,i)=>i),M,list,dep,svc,hasEnd?list.length+1:null,pause).end;
+  }
   async function optimize(M,list,dep,svc,ret,check=()=>{},pause={},forced=-1){
     const ids=list.map((_,i)=>i),rank=i=>i===forced?-1:priority(list[i]),sortGroup=o=>o.slice().sort((a,b)=>rank(a)-rank(b));
     const valid=o=>o.every((v,i)=>!i||rank(o[i-1])<=rank(v));
@@ -40,5 +52,5 @@
     }
     check();return best||[];
   }
-  const api={simulate,optimize,priority};root.HentTour=api;if(typeof module!=='undefined')module.exports=api;
+  const api={simulate,optimize,priority,remainingEnd};root.HentTour=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

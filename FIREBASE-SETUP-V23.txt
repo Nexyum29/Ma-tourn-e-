@@ -1,0 +1,75 @@
+HENT MAT V23 — CONFIGURATION DES COMPTES (à activer avant mise en production)
+
+Le projet hent-mat a été créé et configuré par Florian le 29/12/2026.
+Il confirme avoir activé E-mail/Mot de passe et Google, autorisé le
+domaine GitHub Pages, créé Firestore en production, publié les règles V23
+et terminé les réglages de connexion. La configuration Web publique est
+déjà incluse dans firebase-config.js. Ne communiquer aucune clé privée.
+Les étapes 1 à 4 ci-dessous servent de référence ; ne pas recréer le
+projet. Les écrans ont été testés avec un service simulé, pas avec les
+services réels du projet. Les tests de l'étape 6 restent indispensables.
+
+1. Aller sur https://console.firebase.google.com/ avec ton compte Google.
+   Créer un projet Hent Mat (ou reprendre le projet existant s'il a déjà
+   été créé). La configuration de base peut rester sur l'offre Spark
+   sous réserve des limites et conditions du fournisseur.
+2. Ajouter une application Web au projet. Copier uniquement les valeurs
+   publiques de firebaseConfig (apiKey, authDomain, projectId, appId)
+   dans le fichier firebase-config.js situé à la racine du dépôt GitHub.
+   Ne pas transmettre de mot de passe ni de clé de compte de service.
+3. Authentication > Sign-in method : activer Email/Password.
+   Authentication > Settings > Authorized domains : ajouter le domaine
+   GitHub Pages (nexyum29.github.io si c'est toujours ton hébergeur).
+   Configurer les modèles e-mail de vérification et de réinitialisation
+   (nom Hent Mat et langue française). Choisir une politique de mot de
+   passe d'au moins 8 caractères et surveiller les quotas d'e-mails.
+4. Firestore Database : créer la base en mode production, sélectionner
+   une région européenne appropriée. Publier le NOUVEAU firestore.rules
+   de V23 dans Firebase Console > Firestore Database > Rules.
+   Les règles précédentes étaient seulement un filtrage UID ; les nouvelles
+   exigent un e-mail validé pour écrire et bloquent les comptes en suppression.
+   Ne pas publier des règles ouvertes.
+5. Mettre à jour le site selon V23-LISEZ-MOI.txt : le ZIP V23 inclut
+   firebase-config.js configuré pour hent-mat. Ne pas remplacer une
+   configuration active par une configuration vide. Attendre GitHub
+   Pages et installer l'APK actualisé sans désinstaller l'ancien.
+6. Tester en réel avec deux comptes FICTIFS :
+   - Envoi/réception du message de vérification ; bouton confirmation.
+   - Inscription, configuration, synchro, restauration d'un autre appareil.
+   - Mot de passe erroné, mot de passe modifié puis reconnexion.
+   - Vérifier avec le simulateur de règles Firestore : un compte ne peut
+     ni lire ni modifier les documents de l'autre ; non vérifié ne peut
+     pas créer/mettre à jour les données ; compte verrouillé ne peut plus
+     écrire. Vérifier également l'absence de droits sur les autres chemins.
+   - Tester la suppression sur un compte fictif et un historique fictif :
+     supprimer aussi les anciens documents trips non référencés, vérifier
+     l'absence du compte dans Authentication et des documents state/trips.
+     Tester l'interruption réseau et reprise (ne jamais effacer manuellement
+     le marqueur de verrou tant que la procédure est inachevée).
+   - Une fois Auth supprimé et les anciens jetons expirés (prévoir une
+     marge et le confirmer ; attendre au moins une heure après suppression),
+     l'administrateur purge le document technique users/<uid>/meta/deletion.
+     Il ne contient pas les données de tournée ni l'e-mail. Ne pas supprimer
+     ce document plus tôt. En production, automatiser ce nettoyage via
+     un backend administrateur approprié ou une tâche de maintenance définie.
+7. Avant Play Store : compléter et faire valider privacy.html (identité,
+   contact, gestion des données, conservation et purge), et renseigner
+   le lien externe de suppression :
+   https://nexyum29.github.io/Ma-tourn-e-/index.html?account=delete
+   (Vérifier l'URL de l'hébergement réel. La page est le même parcours
+   sécurisé accessible dans un navigateur ; tester sans session.)
+   Ne jamais synchroniser des adresses clients réels sans autorisation
+   et validation des règles et des services de routage/géocodage.
+8. Connexion Google : non intégrée à cette V23. Le wrapper Android est
+   une WebView ; Google n'y prend pas en charge les connexions OAuth
+   embarquées. Il faudra intégrer l'authentification Android via
+   Credential Manager, configurer le client OAuth Android et les empreintes
+   de signature, et tester les opérations sensibles de réauthentification.
+   L'authentification e-mail/mot de passe fonctionne indépendamment.
+
+Documentation :
+https://firebase.google.com/docs/auth/web/manage-users
+https://firebase.google.com/docs/firestore/security/rules-conditions
+https://firebase.google.com/docs/firestore/manage-data/delete-data
+https://support.google.com/googleplay/android-developer/answer/13327111
+https://developers.google.com/identity/siwg/best-practices

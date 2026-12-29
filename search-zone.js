@@ -114,6 +114,8 @@
     $('zoneClear').onclick=()=>{draft.codes=[];draft.enabled=false;render()};
     $('zoneAdd').onclick=()=>{const s=$('zoneManual').value.trim();if(!VALID.test(s)||(catalog.length&&!catalog.some(e=>e.code===s))){$('zoneError').textContent='Saisis un code postal breton à 5 chiffres (22, 29, 35, 56).';return}$('zoneError').textContent='';if(!draft.codes.includes(s))toggle(s);$('zoneManual').value=''};
     $('zoneSave').onclick=()=>{if(draft.enabled&&!draft.codes.length)return;save(normalize(draft));updateSummary();dismiss()};
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&draft){e.stopImmediatePropagation();dismiss() }},true);updateSummary();
+    const escape=e=>{if(e.key==='Escape'&&draft){e.stopImmediatePropagation();dismiss()}};
+    document.addEventListener('keydown',escape,true);updateSummary();
+    return {show,dismiss,destroy(){session++;draft=null;cancelAnimationFrame(labelFrame);document.removeEventListener('keydown',escape,true);map?.remove();map=null;$('zoneScreen').hidden=true}};
   }
 })(window);

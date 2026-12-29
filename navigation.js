@@ -60,29 +60,40 @@
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const angleDelta=(a,b)=>((b-a+540)%360)-180;
   const norm=a=>((a%360)+360)%360;
+  // Mostly linear (no exaggerated acceleration on every GPS fix), with a
+  // gentle ease at each end. Used by the native vector camera as well.
+  const motionEase=t=>{t=clamp(t,0,1);return .72*t+.28*t*t*(3-2*t)};
   class Motion {
-    constructor(){this.transition=null;this.lastFix=null;this.interval=1000}
+    constructor(){this.transition=null;this.lastFix=null;this.interval=1000;this.reduced=false}
     sample(now){
       const t=this.transition;if(!t)return null;
-      const progress=t.duration?clamp((now-t.at)/t.duration,0,1):1;
-      return {lat:t.from.lat+(t.to.lat-t.from.lat)*progress,lon:t.from.lon+(t.to.lon-t.from.lon)*progress,
-        heading:norm(t.from.heading+angleDelta(t.from.heading,t.to.heading)*progress),done:progress===1};
+      const progress=t.duration?clamp((now-t.at)/t.duration,0,1):1,ease=motionEase(progress);
+      const delta=angleDelta(t.from.heading,t.to.heading);
+      // The visible turn is subtle and is driven by actual heading changes;
+      // the body and wheels relax to neutral as the fix is reached.
+      const turn=this.reduced||t.duration===0?0:clamp((t.from.steer||0)*(1-progress)+(t.moving?clamp(delta*.46,-22,22)*Math.sin(Math.PI*progress):0),-22,22);
+      return {lat:t.from.lat+(t.to.lat-t.from.lat)*ease,lon:t.from.lon+(t.to.lon-t.from.lon)*ease,
+        heading:norm(t.from.heading+delta*ease),steer:progress===1?0:turn,bank:progress===1?0:-turn*.13,done:progress===1};
     }
     push(pos,heading,now){
       const stamp=pos.timestamp??now;
       if(this.lastFix!==null&&stamp<=this.lastFix)return null;
-      const prev=this.transition?.to;
-      if(this.lastFix!==null){const gap=stamp-this.lastFix;if(gap>0&&gap<5000)this.interval=.65*this.interval+.35*gap;else this.interval=1000}
+      const prev=this.transition?.to,gap=this.lastFix===null?null:stamp-this.lastFix;
+      if(gap!==null){if(gap>0&&gap<4000)this.interval=.7*this.interval+.3*gap;else this.interval=1000}
       this.lastFix=stamp;
       const to={lat:pos.lat,lon:pos.lon,heading:Number.isFinite(heading)?norm(heading):prev?.heading??0};
-      if(!prev){return this.transition={from:to,to,at:now,duration:0}}
+      if(!prev){return this.transition={from:to,to,at:now,duration:0,moving:false}}
       const meters=dist([prev.lon,prev.lat],[pos.lon,pos.lat]),stationary=Number.isFinite(pos.speed)?pos.speed<1.1:meters<4;
       if(stationary&&meters<=clamp((pos.accuracy??10)*.45,3,9)){to.lat=prev.lat;to.lon=prev.lon;to.heading=prev.heading}
-      else if(stationary||Math.abs(angleDelta(prev.heading,to.heading))<5)to.heading=prev.heading;
+      else if(stationary||Math.abs(angleDelta(prev.heading,to.heading))<2.5)to.heading=prev.heading;
       const from=this.sample(now);
       if(dist([prev.lon,prev.lat],[to.lon,to.lat])<.2&&Math.abs(angleDelta(prev.heading,to.heading))<.5)return null;
-      return this.transition={from,to,at:now,duration:Math.round(clamp(this.interval*.98,350,1950))};
+      // When GPS resumes after a gap, avoid visibly sliding across an
+      // unobserved road. The marker immediately uses the confirmed fix.
+      const jump=gap>4000||meters>Math.max(100,((pos.speed??15)+15)*(gap??1000)/1000+2*(pos.accuracy??10));
+      const duration=this.reduced||jump?0:Math.round(clamp(this.interval*.98,280,1450));
+      return this.transition={from:duration?from:to,to,at:now,duration,moving:!stationary&&meters>.5};
     }
   }
-  const api={dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
+  const api={dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
