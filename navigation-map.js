@@ -47,7 +47,7 @@
   function makeStyle(base,mode){
     const st=JSON.parse(JSON.stringify(base));const theme=root.HentTheme||'hent';st.name='Hent Mat · '+theme;
     const palettes={
-      hent:{land:'#edf3e9',water:'#b2d8ec',park:'#c4e3bf',wood:'#b6d5b6',grass:'#d8ebd1',road:'#b5bec2',roadDark:'#a6afb4',roadEdge:'#8997a0',minor:'#fcfdf9',minorEdge:'#c4ccd0',building:'#d8e2d7',text:'#394957'},
+      hent:{land:'#f4f3ef',water:'#afd5e5',park:'#dce9d8',wood:'#cbdcc8',grass:'#eceee5',road:'#aab5bf',roadDark:'#9aa9b5',roadEdge:'#8495a0',minor:'#fdfdfb',minorEdge:'#bbc5ca',building:'#d5d9d9',text:'#354857'},
       glacier:{land:'#edf2f8',water:'#b8dbee',park:'#d0e7dc',wood:'#bddecf',grass:'#dcece3',road:'#b1bfce',roadDark:'#9aaebe',roadEdge:'#8398ad',minor:'#fff',minorEdge:'#c5d0de',building:'#d6e0ec',text:'#324e68'},
       sand:{land:'#f4ecdf',water:'#b8d6dd',park:'#d9e3be',wood:'#cad8b6',grass:'#e4e9cf',road:'#c6b5a1',roadDark:'#a99883',roadEdge:'#978771',minor:'#fffaf0',minorEdge:'#d3c3af',building:'#e3d8c6',text:'#544737'}
     };
@@ -63,9 +63,15 @@
     ['landuse_pitch','landuse_track','landuse_cemetery'].forEach(id=>paint(id,{'fill-color':'#d8e6d5'}));
     ['landuse_hospital','landuse_school'].forEach(id=>paint(id,{'fill-color':'#e2e8ee'}));
     paint('water',{'fill-color':colors.water});['waterway_tunnel','waterway_river','waterway_other'].forEach(id=>paint(id,{'line-color':'#a6cfe7'}));
-    paint('landcover_sand',{'fill-color':'#ebe5d7'});
+    paint('landcover_sand',{'fill-color':'#ebe5d7'});for(const l of st.layers){if(l.type==='fill'&&/farmland|farmyard|agricultur|orchard/.test(l.id))Object.assign(l.paint??={}, {'fill-color':colors.land,'fill-opacity':.6});}
     const area=byId('road_area_pattern');if(area){delete area.paint['fill-pattern'];Object.assign(area.paint,{'fill-color':'#e8ebee','fill-opacity':.85})}
-    paint('building',{'fill-color':colors.building,'fill-outline-color':'#ccd5de','fill-opacity':.88});
+    for(const l of st.layers){
+      if(l.type==='fill'&&(l['source-layer']==='building'||l.id==='building')){
+        l.minzoom=15;Object.assign(l.layout??={}, {visibility:'visible'});
+        Object.assign(l.paint??={}, {'fill-color':colors.building,'fill-outline-color':'#b0b9ba','fill-opacity':['interpolate',['linear'],['zoom'],15,0,15.8,.72,17,.95]});
+      }
+      if(l.type==='symbol'&&l['source-layer']==='housenumber'){l.minzoom=17;Object.assign(l.layout??={}, {visibility:'visible'});Object.assign(l.paint??={}, {'text-color':colors.text,'text-halo-color':'#f8fafb','text-halo-width':1.2});}
+    }
     // Keep the perspective, but avoid the costly extruded geometry during driving.
     hide('building-3d');
     // Gray road hierarchy, wider contrast on primary/secondary axes. Keep all filters, direction arrows and road names from the open style.
@@ -83,7 +89,7 @@
         Object.assign(l.paint??={}, {'text-color':colors.text,'text-halo-color':'#f8fafc','text-halo-width':1.4,'text-halo-blur':.1});
         if(/path/.test(id))Object.assign(l.paint,{'text-color':'#76838e'});
       }else if(l.type==='symbol'&&l['source-layer']==='place'){
-        Object.assign(l.paint??={}, {'text-color':'#354c60','text-halo-color':'#f8fafb','text-halo-width':1.4,'text-halo-blur':.1});
+        Object.assign(l.paint??={}, {'text-color':'#354c60','text-halo-color':'#f8fafb','text-halo-width':1.4,'text-halo-blur':.1,'text-opacity':['step',['zoom'],['match',['get','class'],['hamlet','isolated_dwelling','locality'],0,1],13.5,1]});
       }
     }
     // Hide low-priority points of interest, keeping higher priority transport landmarks and all place/street names.
@@ -96,18 +102,19 @@
   root.HentMapStyle=makeStyle;
   // Keep the existing Leaflet planner and its numbered/animated markers; replace only its background.
   class PlanMap{
-    constructor(L,map,raster){this.L=L;this.map=map;this.raster=raster;this.layer=null;this.pending=false;this.paused=false;this.generation=0;this.resume()}
+    constructor(L,map,raster){this.L=L;this.map=map;this.raster=raster;this.layer=null;this.pending=false;this.paused=false;this.generation=0;this.initialReady=new Promise(r=>this.resolveInitial=r);this.resume()}
+    pois(){const gl=this.layer?.getMaplibreMap?.();if(!gl||this.pending)return [];const result=[];for(const [id,src] of Object.entries(gl.getStyle()?.sources||{})){if(src.type!=='vector')continue;try{for(const f of gl.querySourceFeatures(id,{sourceLayer:'poi'})){const c=f.geometry?.coordinates,p=f.properties||{};if(f.geometry?.type==='Point'&&p.name&&Array.isArray(c)&&c.every(Number.isFinite))result.push({name:p.name,point:{lat:c[1],lon:c[0]},category:p.class||p.subclass||''})}}catch{}}return result}
     ensureRaster(){if(!this.map.hasLayer(this.raster))this.raster.addTo(this.map)}
-    async resume(){this.paused=false;if(this.layer&&!this.pending)return;this.ensureRaster();if(this.layer||this.pending)return;const gen=++this.generation;this.pending=true;
+    async resume(){this.paused=false;if(this.layer&&!this.pending)return;this.ensureRaster();if(this.layer||this.pending)return;const gen=++this.generation;this.pending=true;this.startupTimer=setTimeout(()=>this.fallback(gen),10000);
       try{await load();if(this.paused||gen!==this.generation)return;const style=await getStyle('plan');await loadAdapter();if(this.paused||gen!==this.generation)return;
         let pane=this.map.getPane('hentVectorPane');if(!pane){pane=this.map.createPane('hentVectorPane');pane.style.zIndex='201';pane.style.pointerEvents='none'}pane.style.opacity='0';
         const layer=this.L.maplibreGL({style,pane:'hentVectorPane',interactive:false,attribution:ATTR,padding:.08,maxPitch:0});this.layer=layer;layer.addTo(this.map);const gl=layer.getMaplibreMap();
         const fail=()=>{if(gen!==this.generation)return;this.fallback(gen)};
-        this.timer=setTimeout(fail,15000);gl.once('load',()=>{if(gen!==this.generation||this.paused)return;clearTimeout(this.timer);pane.style.opacity='1';this.pending=false;this.map.getContainer().classList.add('hent-vector-ready');if(this.map.hasLayer(this.raster))this.map.removeLayer(this.raster)});
+        this.timer=setTimeout(fail,15000);gl.once('load',()=>{if(gen!==this.generation||this.paused)return;clearTimeout(this.timer);clearTimeout(this.startupTimer);pane.style.opacity='1';this.pending=false;this.map.getContainer().classList.add('hent-vector-ready');if(this.map.hasLayer(this.raster))this.map.removeLayer(this.raster);this.resolveInitial?.();});
         gl.on('error',()=>{if(this.pending)fail()});gl.on('webglcontextlost',fail);
       }catch(e){if(gen===this.generation)this.fallback(gen)}}
-    fallback(gen){if(gen!==this.generation)return;this.suspend();this.paused=false;this.ensureRaster()}
-    suspend(){this.paused=true;this.generation++;this.pending=false;clearTimeout(this.timer);if(this.layer){try{if(this.map.hasLayer(this.layer))this.map.removeLayer(this.layer)}catch(e){/* raster below remains usable */}this.layer=null}this.map.getContainer().classList.remove('hent-vector-ready');const pane=this.map.getPane('hentVectorPane');if(pane)pane.style.opacity='0'}
+    fallback(gen){if(gen!==this.generation)return;this.suspend();this.paused=false;this.ensureRaster();this.resolveInitial?.()}
+    suspend(){this.paused=true;this.generation++;this.pending=false;clearTimeout(this.timer);clearTimeout(this.startupTimer);this.resolveInitial?.();if(this.layer){try{if(this.map.hasLayer(this.layer))this.map.removeLayer(this.layer)}catch(e){/* raster below remains usable */}this.layer=null}this.map.getContainer().classList.remove('hent-vector-ready');const pane=this.map.getPane('hentVectorPane');if(pane)pane.style.opacity='0'}
   }
   // The marker and native camera receive the same target and interpolation duration.
   // Draw smoothly at display cadence (up to ~60 fps), only between real GPS fixes.
@@ -121,6 +128,7 @@
       const active=this.motion.transition;
       if(follow&&active){const remaining=Math.max(0,active.at+active.duration-now);this.camera(active.to,this.motion.reduced?0:force?Math.max(remaining,300):remaining,!t&&force,t?.duration===0)}
     }
+    orient(heading,follow){if(this.dead)return;const now=performance.now(),t=this.motion.orient(heading,now);if(!t)return;this.cancelFrame();this.paint(this.motion.sample(now));this.lastDraw=now;if(t.duration)this.raf=requestAnimationFrame(this.tick);if(follow)this.camera(t.to,t.duration,false,false)}
     tick=(now)=>{this.raf=0;if(this.dead)return;const sample=this.motion.sample(now);if(!sample)return;
       if(sample.done||now-this.lastDraw>=15){this.paint(sample);this.lastDraw=now}if(!sample.done)this.raf=requestAnimationFrame(this.tick)}
     cancelFrame(){if(this.raf)cancelAnimationFrame(this.raf);this.raf=0}
@@ -128,19 +136,19 @@
   }
   root.HentMotionPlayer=MotionPlayer;
   class NavMap{
-    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){this.vehicle=vehicleId(vehicle);this.initial=initial;this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.future=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.start()}
+    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){this.vehicle=vehicleId(vehicle);this.initial=initial;this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.future=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.initialReady=new Promise(r=>this.resolveInitial=r);this.initialTimer=setTimeout(()=>{if(!this.ready)this.fail()},10000);this.start()}
     async start(){try{const [lib,style]=await Promise.all([load(),getStyle('nav')]);if(this.dead)return;
       if(typeof lib.supported==='function'&&!lib.supported())throw Error('WebGL indisponible');this.lib=lib;this.container.style.display='block';
       this.map=new lib.Map({container:this.container,style,center:this.pos?[this.pos.lon,this.pos.lat]:[this.initial.lon,this.initial.lat],zoom:this.pos?this.zoom:12,pitch:this.flat?0:45,bearing:0,maxPitch:55,attributionControl:{compact:false},fadeDuration:0});
       this.map.on('dragstart',e=>{if(e.originalEvent)this.onFree()});this.map.on('zoomstart',e=>{if(e.originalEvent)this.onFree()});this.map.on('rotatestart',e=>{if(e.originalEvent)this.onFree()});
       this.map.on('error',()=>{if(!this.ready)this.fail()});this.map.on('webglcontextlost',()=>this.fail());this.timer=setTimeout(()=>{if(!this.ready)this.fail()},15000);
-      this.map.once('load',()=>{if(this.dead)return;clearTimeout(this.timer);this.map.addSource('hent-route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-future',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      this.map.once('load',()=>{if(this.dead)return;clearTimeout(this.timer);clearTimeout(this.initialTimer);this.map.addSource('hent-route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-future',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
         const before=this.map.getStyle().layers.find(l=>l.id==='highway-name-minor')?.id;
         const line=(id,color,width,opacity)=>this.map.addLayer({id,type:'line',source:'hent-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':color,'line-width':width,'line-opacity':opacity}},before);
         this.map.addLayer({id:'hent-future-line',type:'line',source:'hent-future',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#92c4fa','line-width':6,'line-opacity':.88}},before);
         line('hent-route-halo','#f8fbff',14,.98);line('hent-route-outline','#133a82',10.5,1);line('hent-route-line','#245cc0',7.5,1);
         this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial));
-        this.ready=true;this.map.resize();this.setRoute(this.route);this.setFuture(this.future);this.setStops(this.positions);this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);});
+        this.ready=true;this.map.resize();this.setRoute(this.route);this.setFuture(this.future);this.setStops(this.positions);this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
     }catch(e){this.fail()}}
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
     setRoute(geo){this.route=geo;if(this.ready)this.map.getSource('hent-route').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
@@ -161,12 +169,14 @@
       else if(duration<=0)this.map.jumpTo(options);else this.map.easeTo({...options,duration:Math.round(duration),easing:root.HentNav.motionEase,essential:true});
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;if(this.ready)this.player.update(p,this.bearing,follow,force)}
+    orient(heading){this.bearing=heading;if(this.ready)this.player.orient(heading,this.follow)}
+    approach(meters){if(!Number.isFinite(meters))return;this.zoom=meters<170?18:meters>260?17:this.zoom}
     release(){this.follow=false;this.map?.stop()}
     setVehicle(id){this.vehicle=vehicleId(id);if(this.car){const el=this.car.getElement();el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle)}}
     async refreshTheme(){if(!this.ready||this.dead)return;const seq=(this.themeSeq||0)+1;this.themeSeq=seq;try{const style=await getStyle('nav');if(this.dead||!this.ready||seq!==this.themeSeq)return;for(const layer of style.layers){if(!this.map.getLayer(layer.id))continue;for(const [k,v] of Object.entries(layer.paint||{}))this.map.setPaintProperty(layer.id,k,v);for(const [k,v] of Object.entries(layer.layout||{}))if(k==='visibility')this.map.setLayoutProperty(layer.id,k,v)}}catch(e){/* Retain current map and route on style error. */}}
     setFlat(flat){this.flat=flat;if(!this.ready)return;if(this.follow&&this.pos)this.update(this.pos,this.bearing,true,true);
       else this.map.easeTo({pitch:flat?0:45,bearing:flat?0:this.map.getBearing(),duration:350})}
-    destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
+    destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);clearTimeout(this.initialTimer);this.resolveInitial?.();if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
   }
   root.HentPlanMap=PlanMap;root.HentNavMap=NavMap;
 })(window);

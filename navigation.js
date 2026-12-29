@@ -97,6 +97,8 @@
       return {lat:t.from.lat+(t.to.lat-t.from.lat)*ease,lon:t.from.lon+(t.to.lon-t.from.lon)*ease,
         heading:norm(t.from.heading+delta*ease),steer:progress===1?0:turn,bank:progress===1?0:-turn*.13,done:progress===1};
     }
+    // A compass sample may change the bearing, never the GPS coordinates or fix timestamp.
+    orient(heading,now){const prev=this.transition?.to;if(!prev||!Number.isFinite(heading)||Math.abs(angleDelta(prev.heading,heading))<1.6)return null;const from=this.sample(now),to={...prev,heading:norm(heading)};const duration=this.reduced?0:220;return this.transition={from:duration?from:to,to,at:now,duration,moving:false}}
     push(pos,heading,now){
       const stamp=pos.timestamp??now;
       if(this.lastFix!==null&&stamp<=this.lastFix)return null;

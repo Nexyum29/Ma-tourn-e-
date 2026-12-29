@@ -1,0 +1,25 @@
+HENT MAT – V25 • 29 décembre 2026
+Correctifs des premiers retours de terrain V24.
+
+GPS
+- Autorisation WebView Android : l'origine HTTPS exacte est acceptée avec ou sans slash final et port HTTPS standard ; le document Hent Mat et les permissions Android restent contrôlés.
+- Une acquisition partagée, deuxième tentative bornée, précision au maximum 65 m, messages GPS distincts. Aucune substitution par un ancien départ.
+- Le capteur Android Rotation Vector fusionne gyroscope, accéléromètre et boussole ; uniquement au premier plan pendant le guidage. À l'arrêt, rotation de la flèche sans déplacer le point GPS ; en roulant le cap GPS prime. Sans capteur fiable, comportement GPS existant. Le cap magnétique du téléphone peut différer du cap vrai, notamment près d'un support magnétique.
+
+COMPTES
+- Nouveau flux natif explicitement prévu pour le bouton Google. SHA-1 du certificat Android ajouté dans Firebase par Florian (à vérifier sur l'APK).
+- Messages d'erreur rouges et confirmatifs verts à côté des actions, bouton afficher/masquer le mot de passe, attente 60 secondes pour renvoyer le lien de réinitialisation.
+- Ecran de chargement initial jusqu'à résolution du compte et disponibilité de la carte ; repli sur la carte légère si la carte vectorielle ne répond pas après 10 s.
+- Doublon du profil dans l'en-tête du compte supprimé ; statistiques uniquement dans Mon compte ; suppression du compte en petit lien en bas, confirmations et protection des données conservées ; retour recentré.
+
+RECHERCHE
+- Suggestions mémorisées, recherche IGN (adresses, POI et complétion officielle), données des lieux OpenStreetMap déjà chargés par le fond de carte, informations de l'Annuaire des entreprises sans mode minimal.
+- Complément local de noms/adresses vérifiés : Servimedia (adresse fournie par Florian), Super U Pleyber-Christ (www.magasins-u.com/magasin/superu-pleyberchrist), Gémo Morlaix (www.gemo.fr/100554037/magasin/GEMO_MORLAIX_chaussures_et_vetements/GEMO_5456). Aucune coordonnée inventée ; géocodage IGN et indication « Point à vérifier » pour ces adresses. L'utilisateur garde le contrôle du point GPS.
+- Zone et codes postaux respectés ; couverture des enseignes variable selon les données disponibles ; pas d'API payante ni de serveur supplémentaire.
+
+CARTE
+- Moins de vert sur le fond, zones agricoles et sol neutres, bois atténués, routes contrastées, moins de lieux-dits à faible zoom, bâtiments 2D progressifs dès zoom 15, numéros suivant les données disponibles à partir de 17, zoom proche à l'approche du prochain arrêt.
+
+TESTS
+Tests JS : navigation, trajectoire, mode hors ligne, service worker, optimisation 120 arrêts, statistiques, acquisition GPS, orientation sans faux déplacement, styles, recherche sur réponses simulées, messages et anti-doublon de réinitialisation. Syntaxe JS/HTML et ZIP contrôlées.
+Le Chrome local n'est pas disponible : les tests d'interface complets et réels sur Android restent à réaliser. Le GPS et Google doivent être confirmés sur le téléphone. Pas de modification des règles Firestore ni des données déjà sauvegardées.

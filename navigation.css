@@ -826,3 +826,29 @@ body.pref-dark:not([data-theme=contrast]) .stats-rate-value strong,body.pref-dar
 #homeFooter #offlinePrepare{font-weight:650;font-size:12px}
 #homeFooter #offlineStart{width:100%;margin:0 0 7px;min-height:43px}
 @media(max-width:350px){#homeFooter #offlinePrepare{font-size:11px}}
+
+/* V25 : ouverture stable, retours de connexion et compte compact */
+#welcomeLoading{display:grid;justify-items:center;text-align:center;padding:35px 0 18px;gap:12px}
+#welcomeLoading[hidden],.auth-feedback[hidden]{display:none!important}
+.launch-ring{width:45px;height:45px;border:4px solid var(--theme-line);border-top-color:var(--theme-accent);border-radius:50%;animation:hent-launch-spin .9s linear infinite}
+@keyframes hent-launch-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.launch-ring{animation:none}}
+.password-field{position:relative;display:flex;align-items:center}
+#welcomeScreen .password-field input{padding-right:86px}
+#welcomeScreen .password-field button{position:absolute;right:5px;width:auto;padding:6px 9px;min-height:40px;color:var(--theme-accent);background:transparent;font-size:12px}
+.auth-feedback{padding:12px 13px;border-radius:12px;font-size:14px;font-weight:650;line-height:1.4;margin:11px 0 0;border:1px solid transparent;overflow-wrap:anywhere}
+.auth-feedback[data-tone="error"]{background:#ffeded;color:#a52a32;border-color:#e5a0a5}
+.auth-feedback[data-tone="success"]{background:#e2f5e9;color:#17633f;border-color:#9cceae}
+.auth-feedback[data-tone="wait"]{background:var(--theme-soft);color:var(--theme-ink);border-color:var(--theme-line)}
+body.pref-dark .auth-feedback[data-tone="error"]{background:#41252b;color:#ffbfc3;border-color:#754349}
+body.pref-dark .auth-feedback[data-tone="success"]{background:#203e31;color:#aee3ba;border-color:#436c53}
+#welcomeScreen input[aria-invalid="true"]{border:2px solid #d34b50}
+#welcomeScreen .home-primary[aria-busy="true"]::before,#welcomeScreen .google-button[aria-busy="true"]::after{content:"";display:inline-block;vertical-align:middle;width:15px;height:15px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:hent-launch-spin .8s linear infinite}
+#drawer[data-view="account"] .drawer-identity,#drawer[data-view="settings"] .drawer-identity{display:none}
+#drawer[data-view="account"] #dHead,#drawer[data-view="settings"] #dHead{padding-bottom:10px}
+#drawer .account-delete-link{display:block;width:auto;margin:22px auto 10px;padding:12px 14px;min-height:44px;background:transparent;color:#a52e32;font-size:12px;font-weight:600;text-decoration:underline;border:0;text-underline-offset:3px}
+#drawer .account-delete-link[hidden]{display:none}
+body.pref-dark #drawer .account-delete-link{color:#ffb5b5}
+#dHead .icons #drawerBack,#tripBack,#zoneBack,#statsBack{display:grid;place-items:center;line-height:1;padding:0}
+#dHead .icons #drawerBack svg{display:block;margin:auto}
+#welcomeScreen:has(#authFeedback:not([hidden]),#resetFeedback:not([hidden]),#googleFeedback:not([hidden])) #welcomeStatus{display:none}

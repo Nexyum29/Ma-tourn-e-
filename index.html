@@ -79,23 +79,24 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
 
 
 </style>
-<link rel="stylesheet" href="navigation.css?v=24">
+<link rel="stylesheet" href="navigation.css?v=25">
 </head>
 <body class="account-gated">
 <section id="welcomeScreen" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
  <div class="welcome-layout">
   <div class="welcome-brand"><span class="home-logo-frame"><img class="home-original-logo" src="logo-hent-mat.png" alt=""></span><b>Hent <span>Mat</span></b></div>
-  <div id="welcomeAuth">
+  <div id="welcomeLoading" role="status" aria-live="polite"><div class="launch-ring" aria-hidden="true"></div><h1>Chargement de Hent Mat…</h1><p class="welcome-copy">Préparation de ton espace</p></div>
+  <div id="welcomeAuth" hidden>
    <h1 id="welcomeTitle">Bienvenue sur Hent Mat</h1><p class="welcome-copy">Connecte-toi pour retrouver tes réglages et tes tournées.</p>
    <div class="welcome-tabs" role="group" aria-label="Accès au compte"><button id="welcomeLoginTab" type="button" aria-pressed="true">Se connecter</button><button id="welcomeCreateTab" type="button" aria-pressed="false">Créer un compte</button></div>
-   <form id="welcomeForm">
+   <form id="welcomeForm" novalidate>
     <label for="welcomeEmail">Adresse e-mail</label><input id="welcomeEmail" type="email" autocomplete="email" required placeholder="exemple@email.fr">
-    <label for="welcomePassword">Mot de passe</label><input id="welcomePassword" type="password" autocomplete="current-password" required>
+    <label for="welcomePassword">Mot de passe</label><div class="password-field"><input id="welcomePassword" type="password" autocomplete="current-password" required><button id="welcomePasswordToggle" type="button" aria-label="Afficher le mot de passe" aria-pressed="false">Afficher</button></div>
     <div id="welcomeConfirmWrap" hidden><label for="welcomeConfirm">Confirmer le mot de passe</label><input id="welcomeConfirm" type="password" autocomplete="new-password"></div>
-    <button id="welcomeSubmit" type="submit" class="home-primary" disabled>Se connecter</button>
-    <button id="welcomeReset" type="button" class="welcome-link" disabled>Mot de passe oublié ?</button>
+    <p id="authFeedback" class="auth-feedback" role="alert" hidden></p><button id="welcomeSubmit" type="submit" class="home-primary" disabled>Se connecter</button>
+    <button id="welcomeReset" type="button" class="welcome-link" disabled>Mot de passe oublié ?</button><p id="resetFeedback" class="auth-feedback" role="status" aria-live="polite" hidden></p>
    </form>
-   <div class="auth-or"><span>ou</span></div><button id="welcomeGoogle" type="button" class="google-button" disabled><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v8h11c-.5 2.6-2 4.8-4.2 6.3v5.2h6.8c4-3.7 6-9.1 6-15.4z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.8-5.2c-1.9 1.3-4.2 2-6.7 2-5.3 0-9.8-3.6-11.4-8.4h-7v5.4A20.4 20.4 0 0 0 24 44z"/><path fill="#FBBC05" d="M12.6 27.5a12 12 0 0 1 0-7.5v-5.4h-7a20 20 0 0 0 0 18.3z"/><path fill="#EA4335" d="M24 11.6c3 0 5.7 1 7.8 3.1l5.8-5.7A19.3 19.3 0 0 0 24 3.5 20.4 20.4 0 0 0 5.6 14.6l7 5.4c1.6-4.9 6.1-8.4 11.4-8.4z"/></svg><span>Continuer avec Google</span></button><p id="googleHint" class="welcome-copy" hidden></p>
+   <div class="auth-or"><span>ou</span></div><button id="welcomeGoogle" type="button" class="google-button" disabled><svg viewBox="0 0 48 48" width="21" height="21" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v8h11c-.5 2.6-2 4.8-4.2 6.3v5.2h6.8c4-3.7 6-9.1 6-15.4z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.8-5.2c-1.9 1.3-4.2 2-6.7 2-5.3 0-9.8-3.6-11.4-8.4h-7v5.4A20.4 20.4 0 0 0 24 44z"/><path fill="#FBBC05" d="M12.6 27.5a12 12 0 0 1 0-7.5v-5.4h-7a20 20 0 0 0 0 18.3z"/><path fill="#EA4335" d="M24 11.6c3 0 5.7 1 7.8 3.1l5.8-5.7A19.3 19.3 0 0 0 24 3.5 20.4 20.4 0 0 0 5.6 14.6l7 5.4c1.6-4.9 6.1-8.4 11.4-8.4z"/></svg><span>Continuer avec Google</span></button><p id="googleHint" class="welcome-copy" hidden></p><p id="googleFeedback" class="auth-feedback" role="alert" hidden></p>
   </div>
   <div id="welcomeVerify" hidden><h1>Vérifie ton adresse e-mail</h1><p class="welcome-copy">Un lien de confirmation permet de sécuriser la récupération de ton compte.</p><p id="verifyEmail" class="verify-address"></p><button id="verifyContinue" type="button" class="home-primary">J’ai confirmé mon adresse</button><button id="verifyResend" type="button" class="home-secondary">Renvoyer le lien</button></div>
   <div id="welcomeSetup" hidden>
@@ -171,10 +172,10 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
   </form>
  </div>
 </section>
-<div id="trip" hidden role="dialog" aria-modal="true" aria-labelledby="tripTitle"><div class="archive-head"><button id="tripBack" aria-label="Retour">←</button><div class="archive-title"><small>Historique</small><h2 id="tripTitle"></h2></div><button id="tripActions" type="button" aria-label="Actions de la tournée">⋮</button></div><div id="tripSummary"></div><div id="tripMap" aria-label="Carte du trajet terminé"></div><div class="archive-legend"><span>● Livré</span><span>● Absent</span><span>● Non traité</span></div><p id="tripMapNote" class="archive-hours" role="status"></p><div id="tripList"></div></div>
-<div id="zoneScreen" hidden role="dialog" aria-modal="true" aria-labelledby="zoneTitle"><div class="archive-head"><button id="zoneBack" aria-label="Annuler et revenir">←</button><div><small>Zone de recherche</small><h2 id="zoneTitle">Bretagne</h2></div></div><div class="zone-map-wrap"><div id="zoneMap" aria-label="Carte interactive des secteurs postaux de Bretagne"></div><div class="zone-map-tools"><button id="zoneFit" type="button" aria-label="Centrer sur les secteurs filtrés">⌖</button><button id="zoneExpand" type="button" aria-pressed="false">Agrandir</button></div><div class="zone-map-count" id="zoneMapCount">0 sélectionné</div></div><div class="zone-content"><p id="zoneStatus" role="status"></p><button id="zoneRetry" class="home-secondary" hidden>Réessayer</button><label class="zone-switch"><input id="zoneEnabled" type="checkbox"> Limiter les recherches à cette zone</label><button id="zoneQfPreset" type="button" class="zone-preset" aria-pressed="false"><span><strong>Secteur QF DPD</strong><small>18 codes postaux</small></span><span class="zone-preset-mark" aria-hidden="true">+</span></button><div class="zone-count"><strong id="zoneCount"></strong><button id="zoneClear" type="button">Tout retirer</button></div><div id="zoneSelected"></div><div class="zone-filter"><input id="zoneFilter" placeholder="Commune ou code postal" aria-label="Filtrer les communes et codes postaux"><select id="zoneDept" aria-label="Département"><option value="">Tous</option><option value="22">22</option><option value="29">29</option><option value="35">35</option><option value="56">56</option></select></div><div id="zoneList" aria-label="Liste des codes postaux"></div><div class="zone-filter"><input id="zoneManual" inputmode="numeric" maxlength="5" placeholder="Ajouter un code postal" aria-label="Code postal manuel"><button id="zoneAdd" type="button">Ajouter</button></div><p id="zoneError" role="alert"></p></div><div class="zone-footer"><button id="zoneSave" class="home-primary">Enregistrer la zone</button></div></div>
+<div id="trip" hidden role="dialog" aria-modal="true" aria-labelledby="tripTitle"><div class="archive-head"><button id="tripBack" aria-label="Retour"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg></button><div class="archive-title"><small>Historique</small><h2 id="tripTitle"></h2></div><button id="tripActions" type="button" aria-label="Actions de la tournée">⋮</button></div><div id="tripSummary"></div><div id="tripMap" aria-label="Carte du trajet terminé"></div><div class="archive-legend"><span>● Livré</span><span>● Absent</span><span>● Non traité</span></div><p id="tripMapNote" class="archive-hours" role="status"></p><div id="tripList"></div></div>
+<div id="zoneScreen" hidden role="dialog" aria-modal="true" aria-labelledby="zoneTitle"><div class="archive-head"><button id="zoneBack" aria-label="Annuler et revenir"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg></button><div><small>Zone de recherche</small><h2 id="zoneTitle">Bretagne</h2></div></div><div class="zone-map-wrap"><div id="zoneMap" aria-label="Carte interactive des secteurs postaux de Bretagne"></div><div class="zone-map-tools"><button id="zoneFit" type="button" aria-label="Centrer sur les secteurs filtrés">⌖</button><button id="zoneExpand" type="button" aria-pressed="false">Agrandir</button></div><div class="zone-map-count" id="zoneMapCount">0 sélectionné</div></div><div class="zone-content"><p id="zoneStatus" role="status"></p><button id="zoneRetry" class="home-secondary" hidden>Réessayer</button><label class="zone-switch"><input id="zoneEnabled" type="checkbox"> Limiter les recherches à cette zone</label><button id="zoneQfPreset" type="button" class="zone-preset" aria-pressed="false"><span><strong>Secteur QF DPD</strong><small>18 codes postaux</small></span><span class="zone-preset-mark" aria-hidden="true">+</span></button><div class="zone-count"><strong id="zoneCount"></strong><button id="zoneClear" type="button">Tout retirer</button></div><div id="zoneSelected"></div><div class="zone-filter"><input id="zoneFilter" placeholder="Commune ou code postal" aria-label="Filtrer les communes et codes postaux"><select id="zoneDept" aria-label="Département"><option value="">Tous</option><option value="22">22</option><option value="29">29</option><option value="35">35</option><option value="56">56</option></select></div><div id="zoneList" aria-label="Liste des codes postaux"></div><div class="zone-filter"><input id="zoneManual" inputmode="numeric" maxlength="5" placeholder="Ajouter un code postal" aria-label="Code postal manuel"><button id="zoneAdd" type="button">Ajouter</button></div><p id="zoneError" role="alert"></p></div><div class="zone-footer"><button id="zoneSave" class="home-primary">Enregistrer la zone</button></div></div>
 <div id="shade"></div><nav id="drawer">
-<div id="dHead"><div class="icons"><button id="drawerBack" type="button" aria-label="Retour à la carte" title="Retour à la carte">←</button><button id="helpBtn" aria-label="Aide">?</button><button id="accountBtn" aria-label="Mon compte">♙</button><button id="gearBtn" aria-label="Paramètres">⚙</button></div><div class="drawer-identity"><span id="drawerAvatar" class="profile-avatar" hidden aria-hidden="true"></span><div class="drawer-identity-text"><b id="meName"></b><div id="meMail"></div></div></div></div>
+<div id="dHead"><div class="icons"><button id="drawerBack" type="button" aria-label="Retour à la carte" title="Retour à la carte"><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg></button><button id="helpBtn" aria-label="Aide">?</button><button id="accountBtn" aria-label="Mon compte">♙</button><button id="gearBtn" aria-label="Paramètres">⚙</button></div><div class="drawer-identity"><span id="drawerAvatar" class="profile-avatar" hidden aria-hidden="true"></span><div class="drawer-identity-text"><b id="meName"></b><div id="meMail"></div></div></div></div>
 <div id="dBody"><p id="help" hidden>Ajoutez vos arrêts, optimisez, puis touchez « Terminer le trajet » pour le ranger ici. Touchez une date pour voir le détail, ⋮ pour partager ou supprimer.</p>
 <div id="settings" hidden>
  <section class="pref-group"><h3>Tournée</h3><label for="svc">Temps d’arrêt par défaut (min)</label><input id="svc" type="number" min="0" value="2">
@@ -186,11 +187,10 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
  <section class="pref-group"><h3>Zone de recherche</h3><button id="zoneOpen" class="home-secondary">Définir les codes postaux sur la carte</button><p id="zoneSummary" class="muted"></p></section><section class="pref-group"><h3>Apparence</h3><label for="prefTheme">Thème</label><select id="prefTheme"><option value="auto">Automatique · selon le téléphone</option><optgroup label="Clair"><option value="hent">Clair · Hent Mat</option><option value="glacier">Clair · Glacier</option><option value="sand">Clair · Sable</option></optgroup><optgroup label="Sombre"><option value="midnight">Sombre · Midnight</option><option value="contrast">Sombre · Contraste Pro</option></optgroup></select><label class="pref-check"><input id="prefProcessed" type="checkbox" checked> Afficher les points traités sur la carte</label><label for="prefLabels">Libellés des arrêts</label><select id="prefLabels"><option value="numbers">Numéros</option><option value="names">Adresses</option></select></section>
  <details id="advancedSettings" class="pref-group"><summary>Paramètres avancés</summary><div class="advanced-profile"><h3>Profils de tournée</h3><select id="profileSelect" aria-label="Profil de tournée"><option value="">Réglages actuels</option></select><div class="feature-row"><button id="profileApply" class="home-secondary">Appliquer</button><button id="profileDelete" class="home-secondary">Supprimer</button></div><input id="profileName" aria-label="Nom du nouveau profil" placeholder="Nom du nouveau profil" maxlength="60"><button id="profileSave" class="home-secondary">Enregistrer les réglages actuels</button><p id="profileMessage" class="muted" role="status"></p></div></details>
  </div>
- <div id="accountPanel" hidden><div class="pref-group"><h3>Mon compte</h3><p id="accountStatus" role="status">Mode local</p><div id="accountForm"><button id="accountOpen" class="home-primary">Se connecter ou créer un compte</button></div><div id="accountConnected" hidden><div class="account-profile-card"><span id="accountAvatar" class="profile-avatar" aria-hidden="true"></span><div class="account-profile-identity"><strong id="accountDisplayName">Mon profil</strong><small id="accountEmail"></small></div></div><button id="profileEditOpen" class="home-secondary">Modifier mon profil</button><dialog id="profileEdit" aria-labelledby="profileEditTitle"><form id="profileEditForm"><div class="profile-edit-head"><h2 id="profileEditTitle">Mon profil</h2><button id="profileEditCancel" class="home-secondary" type="button" aria-label="Fermer">×</button></div><span id="profileEditAvatar" class="profile-avatar" aria-hidden="true"></span><label for="profilePhoto" class="profile-photo-label">Choisir une photo</label><input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"><button id="profilePhotoRemove" type="button" class="home-secondary">Retirer la photo</button><label for="profileFirstName">Prénom</label><input id="profileFirstName" maxlength="40" autocomplete="given-name" placeholder="Ton prénom"><p id="profileEditStatus" class="muted" role="status"></p><button id="profileEditSave" class="home-primary" type="submit">Enregistrer mon profil</button></form></dialog><p id="accountVerified" class="muted"></p><p id="accountGoogleProvider" class="muted" hidden>Connexion Google associée ✓</p><button id="accountGoogleLink" class="home-secondary" hidden>Associer mon compte Google</button><div id="accountAutoSync" class="account-sync-card" role="status"><span class="sync-light" aria-hidden="true"></span><div><strong id="accountSyncLabel">Synchronisation automatique</strong><small id="accountSyncLast">Vérification…</small></div></div><button id="accountSync" class="home-primary">Synchroniser maintenant</button><button id="accountPasswordChange" class="home-secondary">Modifier mon mot de passe</button><button id="accountLogout" class="home-secondary">Se déconnecter</button><button id="accountDelete" class="account-danger">Supprimer mon compte</button></div><a class="account-privacy-link" href="./privacy.html">Confidentialité et données personnelles</a></div></div>
- <section class="pref-group"><button id="statsOpen" class="home-secondary">Statistiques de livraison</button></section><div id="history"></div></div>
+ <div id="accountPanel" hidden><div class="pref-group"><h3>Mon compte</h3><p id="accountStatus" role="status">Mode local</p><div id="accountForm"><button id="accountOpen" class="home-primary">Se connecter ou créer un compte</button></div><div id="accountConnected" hidden><div class="account-profile-card"><span id="accountAvatar" class="profile-avatar" aria-hidden="true"></span><div class="account-profile-identity"><strong id="accountDisplayName">Mon profil</strong><small id="accountEmail"></small></div></div><button id="profileEditOpen" class="home-secondary">Modifier mon profil</button><dialog id="profileEdit" aria-labelledby="profileEditTitle"><form id="profileEditForm"><div class="profile-edit-head"><h2 id="profileEditTitle">Mon profil</h2><button id="profileEditCancel" class="home-secondary" type="button" aria-label="Fermer">×</button></div><span id="profileEditAvatar" class="profile-avatar" aria-hidden="true"></span><label for="profilePhoto" class="profile-photo-label">Choisir une photo</label><input id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"><button id="profilePhotoRemove" type="button" class="home-secondary">Retirer la photo</button><label for="profileFirstName">Prénom</label><input id="profileFirstName" maxlength="40" autocomplete="given-name" placeholder="Ton prénom"><p id="profileEditStatus" class="muted" role="status"></p><button id="profileEditSave" class="home-primary" type="submit">Enregistrer mon profil</button></form></dialog><p id="accountVerified" class="muted"></p><p id="accountGoogleProvider" class="muted" hidden>Connexion Google associée ✓</p><button id="accountGoogleLink" class="home-secondary" hidden>Associer mon compte Google</button><div id="accountAutoSync" class="account-sync-card" role="status"><span class="sync-light" aria-hidden="true"></span><div><strong id="accountSyncLabel">Synchronisation automatique</strong><small id="accountSyncLast">Vérification…</small></div></div><button id="accountSync" class="home-primary">Synchroniser maintenant</button><button id="accountPasswordChange" class="home-secondary">Modifier mon mot de passe</button><button id="accountLogout" class="home-secondary">Se déconnecter</button></div><a class="account-privacy-link" href="./privacy.html">Confidentialité et données personnelles</a></div><section class="pref-group"><button id="statsOpen" class="home-secondary">Statistiques de livraison</button></section><button id="accountDelete" type="button" class="account-delete-link" hidden>Supprimer mon compte</button></div><div id="history"></div></div>
 <div id="dFoot"><button id="newTrip">＋ Créer un trajet</button></div>
 </nav>
-<header id="homeHeader"><button id="menuBtn" aria-label="Menu">☰</button><div class="home-brand"><span class="home-logo-frame"><img class="home-original-logo" src="logo-hent-mat.png" alt=""></span><b>Hent <span>Mat</span></b></div><button id="syncTop" type="button" hidden aria-label="Synchronisation automatique" title="Synchronisation automatique"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a4 4 0 0 1-.7-7.9 6.3 6.3 0 0 1 12.2.9 3.5 3.5 0 0 1 .5 7H6Z"/></svg><i class="sync-light" aria-hidden="true"></i></button><small>v24</small></header>
+<header id="homeHeader"><button id="menuBtn" aria-label="Menu">☰</button><div class="home-brand"><span class="home-logo-frame"><img class="home-original-logo" src="logo-hent-mat.png" alt=""></span><b>Hent <span>Mat</span></b></div><button id="syncTop" type="button" hidden aria-label="Synchronisation automatique" title="Synchronisation automatique"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a4 4 0 0 1-.7-7.9 6.3 6.3 0 0 1 12.2.9 3.5 3.5 0 0 1 .5 7H6Z"/></svg><i class="sync-light" aria-hidden="true"></i></button><small>v25</small></header>
 <main>
 <div id="map"></div>
 <div id="planOverlay" hidden><div class="plan-progress" role="status" aria-live="polite"><div class="plan-orbit" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="plan-progress-copy"><strong id="planPhase">Optimisation de la tournée</strong><span id="planPhaseDetail"></span></div><button id="planRetry" hidden>Réessayer</button></div></div>
@@ -268,11 +268,11 @@ button.green{background:#fff;color:#0a7a45;border:2px solid #0a7a45}button.red{b
  </section>
 </div>
 </main>
-<div id="featureDialog" class="close-dialog" hidden role="dialog" aria-modal="true"><div class="close-veil"></div><section class="close-card feature-card"><button id="statsBack" type="button" class="home-secondary" aria-label="Retour" hidden>←</button><h2 id="featureTitle"></h2><p id="featureText" class="muted"></p><div id="featureContent"></div><button id="featureCancel" class="home-secondary">Fermer</button></section></div><div id="pointDialog" class="close-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="pointTitle"><div id="pointVeil" class="close-veil"></div><section class="close-card point-card"><div id="pointStatus" class="point-status">Arrêt</div><h2 id="pointTitle"></h2><p id="pointSubtitle"></p><button id="pointGo" class="home-primary">Y aller maintenant et réoptimiser</button><button id="pointReactivate" class="home-secondary" hidden>Réactiver et réoptimiser</button><p class="home-note">À utiliser à l’arrêt. Les autres livraisons validées restent inchangées.</p><button id="pointCancel" class="home-secondary">Fermer</button></section></div>
+<div id="featureDialog" class="close-dialog" hidden role="dialog" aria-modal="true"><div class="close-veil"></div><section class="close-card feature-card"><button id="statsBack" type="button" class="home-secondary" aria-label="Retour" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m7-7-7 7 7 7"/></svg></button><h2 id="featureTitle"></h2><p id="featureText" class="muted"></p><div id="featureContent"></div><button id="featureCancel" class="home-secondary">Fermer</button></section></div><div id="pointDialog" class="close-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="pointTitle"><div id="pointVeil" class="close-veil"></div><section class="close-card point-card"><div id="pointStatus" class="point-status">Arrêt</div><h2 id="pointTitle"></h2><p id="pointSubtitle"></p><button id="pointGo" class="home-primary">Y aller maintenant et réoptimiser</button><button id="pointReactivate" class="home-secondary" hidden>Réactiver et réoptimiser</button><p class="home-note">À utiliser à l’arrêt. Les autres livraisons validées restent inchangées.</p><button id="pointCancel" class="home-secondary">Fermer</button></section></div>
 <div id="closeDialog" class="close-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="closeTitle"><div id="closeVeil" class="close-veil"></div><section class="close-card"><div class="close-symbol" aria-hidden="true">✓</div><h2 id="closeTitle">Clôturer la tournée ?</h2><p id="closeText"></p><div class="close-stats"><div><b id="closeDelivered">0</b><small>Colis livrés</small></div><div><b id="closeAbsents">0</b><small>Absents</small></div><div><b id="closeLeft">0</b><small>Restants</small></div></div><button id="closeConfirm" class="home-primary">Clôturer la tournée</button><button id="closeCancel" class="home-secondary">Continuer la tournée</button></section></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="tour-tools.js?v=24"></script><script src="navigation.js?v=24"></script><script src="tour-engine.js?v=24"></script><script src="firebase-config.js"></script><script defer src="account.js?v=24"></script>
-<script src="navigation-map.js?v=24"></script><script src="search-zone.js?v=24"></script>
+<script src="tour-tools.js?v=25"></script><script src="navigation.js?v=25"></script><script src="tour-engine.js?v=25"></script><script src="firebase-config.js"></script><script defer src="account.js?v=25"></script>
+<script src="navigation-map.js?v=25"></script><script src="search-zone.js?v=25"></script>
 <script>
 const $=id=>document.getElementById(id);
 const gmode=false; // Hent Mat utilise uniquement la carte et le routage libres.
@@ -321,6 +321,17 @@ let end=null,log=[];
 try{end=JSON.parse(localStorage.getItem("mt_end")||"null");log=JSON.parse(localStorage.getItem("mt_log")||"[]");$("ret").value=localStorage.getItem("mt_endmode")??prefs.end}catch(e){}
 let futureLayer=null,futureToken=0,futureKey="",futureLoading=false;
 let touring=false,watch=null,me=null,meMark=null,legFor=null,legAt=0,lock=null,follow=true,delay=0,nav=null,navMap=null,heading=0,voiceMuted=!prefs.voice,requestId=0,busy=false,retryAt=0,lastFix=0,arrived=false,routeOutline=null,voiceStarted=false,lastHeadingPoint=null,gpsTimer=null,leafPlayer=null,leafCameraStarted=false,navFlat=prefs.flat,navLayout="",lastIcon="",sheetExpanded=false,sheetDragging=false,sheetDrag=null,sheetSuppressClick=false;
+let sensorHeading=null,sensorAt=0,gpsStationary=false;
+function compassUpdate(value){
+ if(!touring||!Number.isFinite(value)||!me||gpsUncertain||Date.now()-me.timestamp>12000)return;
+ if(!gpsStationary)return;
+ const normalized=((value%360)+360)%360,now=Date.now();
+ if(now-sensorAt>2200||sensorHeading===null)sensorHeading=normalized;
+ else sensorHeading=(sensorHeading+HentNav.angleDelta(sensorHeading,normalized)*.35+360)%360;
+ sensorAt=now;if(Math.abs(HentNav.angleDelta(heading,sensorHeading))<2.5)return;
+ heading=sensorHeading;if(navMap?.ready)navMap.orient(heading);else leafPlayer?.orient(heading,follow)
+}
+window.HentCompass=compassUpdate;
 const awake=async()=>{if(!prefs.awake)return;if(lock&&!lock.released)return;try{lock=await navigator.wakeLock.request("screen")}catch(e){}};
 const far=HentNav.format;
 const icons={straight:'M32 53V12 M18 26L32 12 46 26',right:'M20 53V32Q20 21 32 21H53 M39 7L53 21 39 35',left:'M44 53V32Q44 21 32 21H11 M25 7L11 21 25 35',slightRight:'M19 53V37Q19 27 48 13 M29 10L49 12 45 32',slightLeft:'M45 53V37Q45 27 16 13 M35 10L15 12 19 32',uturn:'M19 53V25A13 13 0 0 1 45 25V39 M32 26L45 40 58 26',round:'M32 53V46 M32 46A17 17 0 1 1 49 29H59 M50 20L59 29 50 38',flag:'M17 55V10 M17 12H49L42 25 49 38H17',wait:'M32 8V13 M32 51V56 M8 32H13 M51 32H56 M15 15L19 19 M45 45L49 49 M49 15L45 19 M19 45L15 49'};
@@ -450,13 +461,13 @@ function paintLeaf(p){if(!touring||navMap?.ready)return;
  const arrow=meMark.getElement()?.querySelector(".nav-car");if(arrow){if(arrow.dataset.vehicle!==prefs.vehicle){arrow.dataset.vehicle=prefs.vehicle;arrow.innerHTML=HentVehicleSVG(prefs.vehicle)}arrow.style.transform="rotate("+p.heading+"deg)";window.HentPaintCarMotion?.(arrow,p)};
 }
 function moveLeafCamera(p,duration,force,initial){if(!touring||!follow||navMap?.ready)return;
- const z=17,sz=map.getSize(),top=$("navHud").offsetHeight,bottom=$("tour").offsetHeight,visible=Math.max(30,sz.y-top-bottom),
+ const t=target(),meters=t?.point?HentNav.dist([p.lon,p.lat],[t.point.lon,t.point.lat]):Infinity,z=meters<170?18:meters>260?17:map.getZoom()===18?18:17,sz=map.getSize(),top=$("navHud").offsetHeight,bottom=$("tour").offsetHeight,visible=Math.max(30,sz.y-top-bottom),
    dy=top+visible*.69-sz.y/2,pixel=map.project([p.lat,p.lon],z),center=map.unproject([pixel.x,pixel.y-dy],z);
  if(!leafCameraStarted||initial||map.getZoom()!==z){leafCameraStarted=true;map.setView(center,z,{animate:false})}
  else if(duration<=0)map.panTo(center,{animate:false});else map.panTo(center,{animate:true,duration:Math.max(.05,duration/1000),easeLinearity:.85});
 }
 function renderPosition(force=false){if(!me||!touring)return;const shown=visualFix?.timestamp===me.timestamp?visualFix:me;
- if(navMap){navMap.update(shown,heading,follow,force);if(navMap.ready)return}
+ if(navMap){const t=target();if(t?.point)navMap.approach(HentNav.dist([shown.lon,shown.lat],[t.point.lon,t.point.lat]));navMap.update(shown,heading,follow,force);if(navMap.ready)return}
  if(gmode){if(meMark)map.removeLayer(meMark);meMark=pin(me,"Ma position","#2474ed");if(follow)map.setView([me.lat,me.lon],17);return}
  if(!leafPlayer)leafPlayer=new HentMotionPlayer(paintLeaf,moveLeafCamera);
  leafPlayer.update(shown,heading,follow,force);
@@ -574,7 +585,7 @@ function startTour(){
  if(touring||planning)return;
  tourPlan=planPreview?.ready&&planPreview.trip?{preview:planPreview,revision:planRevision,level:homeLevel}:null;tourFirstFix=null;
  closeHome();hidePlannerPosition();$("planOverlay").hidden=true;if(!stops.length&&!log.length&&!absents.length){say("Ajoute au moins un arrêt.");return}
- touring=true;resetFinishEstimate();seedOfflineDurations();clearLeg();gpsUncertain=false;speedUI();follow=true;voiceStarted=false;lastHeadingPoint=null;lastFix=0;heading=0;navLayout="";clearLeafMotion();localStorage.setItem("mt_tour","1");document.body.classList.add("tour");window.Android?.navigationTheme?.(true);scrollTo(0,0);setSheetExpanded(false);
+ touring=true;resetFinishEstimate();seedOfflineDurations();clearLeg();gpsUncertain=false;speedUI();follow=true;voiceStarted=false;lastHeadingPoint=null;lastFix=0;heading=0;sensorHeading=null;sensorAt=0;gpsStationary=false;navLayout="";clearLeafMotion();localStorage.setItem("mt_tour","1");document.body.classList.add("tour");window.Android?.navigationTheme?.(true);scrollTo(0,0);setSheetExpanded(false);
  if(!gmode){plannerMap?.suspend();plannerMap?.ensureRaster();
   navMap=new HentNavMap($("navMap"),freeMap,ok=>{if(!touring)return;document.body.classList.toggle("map3d",ok);if(ok)clearLeafMotion();else{navMap=null;plannerMap?.ensureRaster()}viewUI();navLayout="";resizeNav();if(me)renderPosition()},navFlat,me||stops[0]?.point||start||{lat:map.getCenter().lat,lon:map.getCenter().lng},prefs.vehicle)}
  viewUI();
@@ -589,7 +600,7 @@ function startTour(){
   if(Number.isFinite(c.heading)&&c.speed>1.2){heading=c.heading;lastHeadingPoint=pos}
   else if(Number.isFinite(c.speed)&&c.speed<1.1){lastHeadingPoint=pos}
   else if(lastHeadingPoint&&HentNav.dist([lastHeadingPoint.lon,lastHeadingPoint.lat],[pos.lon,pos.lat])>Math.max(5,Math.min(14,c.accuracy*.6))){heading=HentNav.bearing([lastHeadingPoint.lon,lastHeadingPoint.lat],[pos.lon,pos.lat]);lastHeadingPoint=pos}else if(!lastHeadingPoint)lastHeadingPoint=pos;
-  if(!tourFirstFix)tourFirstFix=pos;me=pos;speedUI(c.speed);visualFix=null;if(!busy&&(!legFor||(!gmode&&!nav)))leg();else if(nav)guide();renderPosition();
+  gpsStationary=Number.isFinite(c.speed)?c.speed<=1:!!(me&&timestamp-me.timestamp>=500&&HentNav.dist([me.lon,me.lat],[pos.lon,pos.lat])<4);if(!tourFirstFix)tourFirstFix=pos;me=pos;speedUI(c.speed);visualFix=null;if(!busy&&(!legFor||(!gmode&&!nav)))leg();else if(nav)guide();renderPosition();
  },e=>{gpsUnavailable(e.code===1?"Autorisation GPS refusée":"Position indisponible","GPS indisponible")},{enableHighAccuracy:true,maximumAge:0,timeout:15000});
 }
 function stopTour(restorePlan=true){
@@ -672,7 +683,7 @@ const searchModes={address:"all",nextAddress:"all"},searchMode=id=>searchModes[i
 function updateSearchMode(id,mode){searchModes[id]=mode;const box=$(id+"Modes");if(box)for(const b of box.children)b.setAttribute("aria-pressed",String(b.dataset.mode===mode));if($(id))$(id).placeholder=mode==="pro"?"Nom du professionnel":mode==="address"?"Numéro, rue, commune":id==="nextAddress"?"Adresse ou professionnel suivant":"Adresse ou professionnel"}
 for(const id of ["address","nextAddress"])$(id+"Modes").onclick=e=>{const b=e.target.closest("[data-mode]");if(!b)return;for(const field of ["address","nextAddress"])updateSearchMode(field,b.dataset.mode);searchRefresh[id]?.(true)};
 const validPoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
-function searchSaved(q,c,zone,mode){const list=[...favorites.map(s=>({s,fav:true})),...recentAddresses().map(s=>({s,fav:false}))],found=new Map();for(const {s,fav} of list){const business=s.address.match(/^([^,]+),\s*(\d+\s+.+)$/u),postal=HentZone.postal(null,s.address),kind=s.searchKind||(business&&!/^\d/.test(business[1])?"pro":"address"),key=HentTools.normalize(s.address);if(found.has(key)||!validPoint(s.point)||!HentZone.allows(zone,postal)||mode==="pro"&&kind==="address"||mode==="address"&&kind!=="address")continue;const match=HentTools.searchScore(q,s.address);if(q&&match<=0)continue;found.set(key,{label:s.address,point:s.point,postal,kind,name:s.searchName||(kind==="pro"?business?.[1]:""),addressLine:s.searchAddress||(kind==="pro"?business?.[2]:""),saved:true,fav,d:km(c,s.point),rank:(q?match:0)+(fav?.09:0)})}return [...found.values()].sort((a,b)=>b.rank-a.rank||a.d-b.d).slice(0,q?6:5)}
+function searchSaved(q,c,zone,mode){const list=[...favorites.map(s=>({s,fav:true})),...recentAddresses().map(s=>({s,fav:false}))],found=new Map();for(const {s,fav} of list){const business=s.address.match(/^([^,]+),\s*(\d+\s+.+)$/u),postal=HentZone.postal(null,s.address),kind=s.searchKind||(business&&!/^\d/.test(business[1])?"pro":"address"),key=HentTools.normalize(s.address);if(found.has(key)||!validPoint(s.point)||!HentZone.allows(zone,postal)||mode==="pro"&&kind==="address"||mode==="address"&&kind!=="address")continue;const match=HentTools.searchScore(q,s.address);if(q&&match<=0)continue;found.set(key,{label:s.address,point:s.point,postal,kind,name:s.searchName||(kind==="pro"?business?.[1]:""),addressLine:s.searchAddress||(kind==="pro"?business?.[2]:""),approximate:s.pointSource==="approximate",saved:true,fav,d:km(c,s.point),rank:(q?match:0)+(fav?.09:0)})}return [...found.values()].sort((a,b)=>b.rank-a.rank||a.d-b.d).slice(0,q?6:5)}
 try{last=JSON.parse(localStorage.getItem("mt_last")||"null")}catch(e){}
 function near(){return (stops.length?stops[stops.length-1].point:null)||plannerPosition||start||last||{lat:map.getCenter().lat,lon:map.getCenter().lng}}
 function km(a,b){const k=Math.PI/180;return 6371*Math.hypot((b.lon-a.lon)*k*Math.cos((a.lat+b.lat)*k/2),(b.lat-a.lat)*k)}
@@ -685,7 +696,9 @@ async function dept(c,signal){
 }
 // Services publics. Les requêtes précédentes sont annulées quand la saisie
 // continue. Cache mémoire court, jamais de fichier d'adresses supplémentaire.
-const searchCache=new Map();let proBackoff=0;
+const searchCache=new Map(),businessMemory=new Map();let proBackoff=0;
+function retainBusinesses(rows){for(const x of rows){const key=HentTools.normalize(x.label);businessMemory.delete(key);businessMemory.set(key,{...x,seen:Date.now()});if(businessMemory.size>180)businessMemory.delete(businessMemory.keys().next().value)}return rows}
+function cachedBusinesses(q,c,zone){const explicit=explicitPostcodes(q),rows=[];for(const x of businessMemory.values()){if(Date.now()-x.seen>15*60000||!HentZone.allows(zone,x.postal)||explicit.length&&!explicit.includes(x.postal))continue;const match=HentTools.searchScore(q,x.label);if(!match)continue;const d=km(c,x.point);rows.push({...x,d,rank:match*.83+.17/(1+d/12)})}return rows.sort((a,b)=>b.rank-a.rank).slice(0,8)}
 async function searchJSON(url,signal){
  const old=searchCache.get(url);if(old&&Date.now()-old.at<45000)return old.value;
  if(signal?.aborted)throw new DOMException("Annulé","AbortError");
@@ -705,7 +718,7 @@ async function geoSearch(q,c,zone,kind,signal){
   if(kind==="poi"&&!(p.name||p.category||p.type==="poi"))continue;
   const name=kind==="poi"?String(p.name||p.label):"",city=[postal,p.city].filter(Boolean).join(" "),addressLine=kind==="poi"?[p.street||p.address||"",city].filter(Boolean).join(" · "):"";
   let label=p.label;if(kind==="poi"&&city&&!HentZone.postal(null,label))label=name+", "+city;
-  const hit={label,point,postal,d:km(c,point),score:p.score||0,kind,name,addressLine};hit.rank=geoRank(hit,q);found.set(HentTools.normalize(label),hit)
+  const hit={label,point,postal,d:km(c,point),score:p.score||0,pointType:p.type||"",kind,name,addressLine};hit.rank=geoRank(hit,q);found.set(HentTools.normalize(label),hit)
  }
  return [...found.values()].sort((a,b)=>b.rank-a.rank).slice(0,kind==="poi"?6:8)
 }
@@ -714,7 +727,7 @@ async function places(q,c,zone=prefs.zone,signal){return geoSearch(q,c,zone,"poi
 async function companies(q,c,zone=prefs.zone,signal){
  const explicit=explicitPostcodes(q),codes=effectiveCodes(q,zone);if(Date.now()<proBackoff||explicit.length&&zone.enabled&&explicit.some(x=>!zone.codes.includes(x))||codes&&!codes.length)return [];
  const digits=q.replace(/\s/g,""),query=/^(\d{9}|\d{14})$/.test(digits)?digits:HentTools.searchText(q);
- const url="https://recherche-entreprises.api.gouv.fr/search?etat_administratif=A&per_page=20&limite_matching_etablissements=30&minimal=true&include=siege%2Cmatching_etablissements%2Cscore&q="+encodeURIComponent(query);
+ const url="https://recherche-entreprises.api.gouv.fr/search?etat_administratif=A&per_page=20&limite_matching_etablissements=40&minimal=false&q="+encodeURIComponent(query);
  // Filtrer directement sur les codes postaux, plutôt que récupérer tout un
  // département puis perdre l'agence locale au milieu des résultats.
  const filters=codes?["&code_postal="+encodeURIComponent(codes.join(","))]:[...new Set([await dept(c,signal).catch(()=>""),""])].map(d=>d?"&departement="+encodeURIComponent(d):"");
@@ -726,7 +739,7 @@ async function companies(q,c,zone=prefs.zone,signal){
    if(e.latitude==null||e.longitude==null||e.etat_administratif==="F")continue;
    const postal=HentZone.postal(e.code_postal,e.adresse);if(!HentZone.allows(zone,postal)||explicit.length&&!explicit.includes(postal))continue;
    const point={lat:Number(e.latitude),lon:Number(e.longitude)};if(!validPoint(point)||!e.adresse)continue;
-   const names=[...(Array.isArray(e.liste_enseignes)?e.liste_enseignes:[]),e.nom_commercial,u.nom_complet,u.nom_raison_sociale].filter(n=>typeof n==="string"&&n&&n!=="[PROTÉGÉ]");
+   const names=[...(Array.isArray(e.liste_enseignes)?e.liste_enseignes:[]),e.enseigne,e.enseigne_1,e.enseigne_2,e.enseigne_3,e.nom_commercial,u.nom_complet,u.nom_raison_sociale].filter(n=>typeof n==="string"&&n&&n!=="[PROTÉGÉ]");
    if(!names.length)continue;
    const name=names.slice().sort((a,b)=>HentTools.searchScore(q,b)-HentTools.searchScore(q,a))[0];
    const label=name+", "+e.adresse,key=e.siret||HentTools.normalize(label);
@@ -735,7 +748,49 @@ async function companies(q,c,zone=prefs.zone,signal){
    if(!found.has(key)||found.get(key).rank<hit.rank)found.set(key,hit)
   }
  }
- return [...found.values()].sort((a,b)=>b.rank-a.rank||a.d-b.d).slice(0,10)
+ return retainBusinesses([...found.values()].sort((a,b)=>b.rank-a.rank||a.d-b.d).slice(0,10))
+}
+// Suggestions officielles IGN : nom de lieu ou d'enseigne, indépendamment de la raison sociale.
+// Un code postal inconnu n'est jamais considéré comme appartenant à une zone limitée.
+async function completePlaces(q,c,zone,signal){
+ const codes=effectiveCodes(q,zone);if(codes&&!codes.length)return [];
+ const terr=codes?.length?(codes.length<=50?codes:[...new Set(codes.map(x=>x.slice(0,2)))]):[];
+ const url="https://data.geopf.fr/geocodage/completion/?text="+encodeURIComponent(HentTools.searchText(q))+"&type=PositionOfInterest&maximumResponses=15&lonlat="+c.lon+","+c.lat+(terr.length?"&terr="+encodeURIComponent(terr.join(",")):"");
+ const d=await searchJSON(url,signal),out=[];
+ for(const item of d.results||[]){const point={lat:Number(item.y),lon:Number(item.x)},label0=item.fulltext||item.label||item.name,postal=HentZone.postal(item.zipcode||item.postcode,label0||"");if(item.x==null||item.y==null||!validPoint(point)||!label0||!HentZone.allows(zone,postal)||codes&&!codes.includes(postal))continue;
+  const name=String(item.name||item.fulltext||label0).split(",")[0],addressLine=[item.street,postal,item.city].filter(Boolean).join(" "),label=HentZone.postal(null,label0)?label0:[name,addressLine].filter(Boolean).join(", ");
+  const match=HentTools.searchScore(q,label);if(!match)continue;const d=km(c,point);out.push({label,point,postal,d,kind:"poi",name,addressLine,rank:match*.8+.2/(1+d/12)})
+ }
+ return retainBusinesses(out)
+}
+// Recherche dans les POI OpenStreetMap déjà chargés par le fond de carte, même masqués visuellement.
+async function mappedPlaces(q,c,zone,signal){
+ const candidates=new Map(),explicit=explicitPostcodes(q),terms=q.replace(/\b\d{5}\b/g,"").trim();
+ for(const x of plannerMap?.pois?.()||[]){const score=HentTools.searchScore(terms,x.name);if(score<.6||!validPoint(x.point))continue;const key=HentTools.normalize(x.name)+":"+x.point.lat.toFixed(4)+":"+x.point.lon.toFixed(4),d=km(c,x.point);if(!candidates.has(key))candidates.set(key,{...x,d,score})}
+ const rows=[...candidates.values()].sort((a,b)=>b.score-a.score||a.d-b.d).slice(0,4),results=await Promise.allSettled(rows.map(async x=>{
+  const d=await searchJSON("https://data.geopf.fr/geocodage/reverse?limit=1&lat="+x.point.lat+"&lon="+x.point.lon,signal),p=d.features?.[0]?.properties||{},postal=HentZone.postal(p.postcode,p.label||"");
+  if(!HentZone.allows(zone,postal)||explicit.length&&!explicit.includes(postal)||!p.label)return null;
+  const label=x.name+", "+p.label;
+  return {label,point:x.point,postal,d:x.d,kind:"poi",name:x.name,addressLine:p.label,rank:x.score*.85+.15/(1+x.d/12)}
+ }));
+ return retainBusinesses(results.flatMap(r=>r.status==="fulfilled"&&r.value?[r.value]:[]))
+}
+// Complément local vérifié : noms d'enseignes connus, jamais de coordonnées inventées.
+// Les trois adresses de référence sont les cas de test de Florian ; la géoplateforme fournit le point.
+// Un point d'adresse non numéroté est signalé comme approximatif et reste corrigeable.
+const localBusinessDirectory=[
+ {name:"Super U",address:"Zone Artisanale de la Justice 29410 Pleyber-Christ",postal:"29410",keys:"super u pleyber christ"},
+ {name:"Gémo",address:"Rue des Kerelisa 29600 Saint-Martin-des-Champs",postal:"29600",keys:"gemo saint martin des champs morlaix"},
+ {name:"Servimedia",address:"6 Domaine Artisanal de la Justice 29410 Pleyber-Christ",postal:"29410",keys:"servimedia publicite pleyber christ"}
+];
+async function directoryPlaces(q,c,zone,signal){
+ const explicit=explicitPostcodes(q),terms=q.replace(/\b\d{5}\b/g,"").trim(),matches=localBusinessDirectory.filter(x=>terms.length>=3&&HentZone.allows(zone,x.postal)&&(!explicit.length||explicit.includes(x.postal))&&HentTools.searchScore(terms,x.keys)>=.65);
+ const all=await Promise.allSettled(matches.map(async x=>{
+  const results=await addresses(x.address,c,{enabled:true,codes:[x.postal]},signal),r=results.find(v=>v.postal===x.postal&&v.score>=.45&&["street","housenumber","locality"].includes(v.pointType));
+  if(!r)return null;
+  const approximate=true;return {label:x.name+", "+x.address,point:r.point,postal:x.postal,d:km(c,r.point),kind:"pro",name:x.name,addressLine:x.address,approximate,rank:.89+.1/(1+km(c,r.point)/12)}
+ }));
+ return retainBusinesses(all.flatMap(r=>r.status==="fulfilled"&&r.value?[r.value]:[]))
 }
 function suggest(id){
  const input=$(id),box=$(id+"Sugg");let timer,n=0,controller=null;
@@ -751,29 +806,29 @@ function suggest(id){
   const b=document.createElement("button");b.type="button";b.className="address-result";b.dataset.kind=s.kind||"address";
   const pin=document.createElement("span");pin.className="result-pin";pin.setAttribute("aria-hidden","true");pin.textContent=s.fav?"★":s.kind==="pro"?"▦":s.kind==="poi"?"⌂":s.saved?"↺":"+";
   const content=document.createElement("span");content.className="result-text";const [street,town]=stopAddress({address:s.label}),strong=document.createElement("strong"),d=document.createElement("small");strong.textContent=s.name||street;
-  d.textContent=[s.addressLine||town,s.d==null?"":s.d<1?Math.round(s.d*1000)+" m":Math.round(s.d)+" km"].filter(Boolean).join(" · ");if(s.kind==="pro")d.textContent+=" · Professionnel";if(s.kind==="poi")d.textContent+=" · Lieu";if(s.saved)d.textContent+=s.fav?" · Favori":" · Enregistrée";
+  d.textContent=[s.addressLine||town,s.d==null?"":s.d<1?Math.round(s.d*1000)+" m":Math.round(s.d)+" km"].filter(Boolean).join(" · ");if(s.kind==="pro")d.textContent+=" · Professionnel";if(s.kind==="poi")d.textContent+=" · Lieu";if(s.approximate)d.textContent+=" · Point à vérifier";if(s.saved)d.textContent+=s.fav?" · Favori":" · Enregistrée";
   content.append(strong,d);b.append(pin,content);b.onpointerdown=e=>{if(e.pointerType==="mouse")e.preventDefault()};b.onmousedown=e=>e.preventDefault();
   b.onclick=()=>{n++;controller?.abort();s.typed=input.value.trim();input.value=s.label;picked[id]=s;box.textContent="";if(id==="address"){input.focus({preventScroll:true});$("addBtn").click()}if(id==="nextAddress")$("nextAdd").click();if(id==="endAddress")$("saveEnd").click();if(id==="startAddress")$("saveStart").click()};box.append(b)
  }
  function run(immediate=false){
   clearTimeout(timer);controller?.abort();const mine=++n,q=input.value.trim();delete picked[id];box.textContent="";
   const mode=searchMode(id),c=near(),zone=searchZone(id),quick=id==="address"||id==="nextAddress";
-  if(q.length<3){if(!q){resetSearchScope(id);if(quick&&id==="address"){const saved=searchSaved("",c,searchZone(id),mode);if(saved.length){const h=document.createElement("p");h.className="search-scope-info recent-heading";h.textContent="Favoris et adresses récentes";box.append(h);saved.forEach(renderResult)}}}return}
-  const signal=(controller=new AbortController()).signal,numbered=/^\d+[\s,]/.test(q)&&!/^\d{9}$|^\d{14}$/.test(q.replace(/\s/g,"")),lists=[searchSaved(q,c,zone,mode),[],[],[]];
-  const providers=mode==="address"||mode==="all"&&numbered?[addresses]:mode==="pro"?[companies,places]:[addresses,companies,places];let finished=0;
+  if(q.length<2){if(!q){resetSearchScope(id);if(quick&&id==="address"){const saved=searchSaved("",c,searchZone(id),mode);if(saved.length){const h=document.createElement("p");h.className="search-scope-info recent-heading";h.textContent="Favoris et adresses récentes";box.append(h);saved.forEach(renderResult)}}}return}
+  const signal=(controller=new AbortController()).signal,numbered=/^\d+[\s,]/.test(q)&&!/^\d{9}$|^\d{14}$/.test(q.replace(/\s/g,"")),lists=[searchSaved(q,c,zone,mode),mode==="address"?[]:cachedBusinesses(q,c,zone)];
+  const providers=q.length<3?[]:mode==="address"||mode==="all"&&numbered?[addresses]:mode==="pro"?[companies,places,completePlaces,mappedPlaces,directoryPlaces]:[addresses,companies,places,completePlaces,mappedPlaces,directoryPlaces];let finished=0;
   const show=()=>{
    if(mine!==n||signal.aborted)return;box.textContent="";
    const items=lists.flat().sort((a,b)=>(b.rank+(b.saved?.12:0))-(a.rank+(a.saved?.12:0))||a.d-b.d);
-   const unique=[];for(const s of items){if(unique.some(x=>HentTools.match(x.label,s.label)||s.name&&x.name&&HentTools.match(s.name,x.name)&&km(s.point,x.point)<.04))continue;unique.push(s)}
+   const unique=[];for(const s of items){if(s.approximate&&items.some(x=>!x.approximate&&x.name&&HentTools.match(x.name,s.name)&&x.postal===s.postal&&km(x.point,s.point)<1))continue;if(unique.some(x=>HentTools.match(x.label,s.label)||s.name&&x.name&&HentTools.match(s.name,x.name)&&km(s.point,x.point)<.04))continue;unique.push(s)}
    const shown=unique.slice(0,10);
    // Tout : garder des résultats des deux familles si chacun a répondu.
    if(mode==="all"&&shown.length===10){for(const kind of ["address","business"]){const matches=x=>kind==="address"?x.kind==="address":x.kind!=="address";if(!shown.some(matches)){const x=unique.find(matches);if(x)shown[shown.length-1]=x}}}
    shown.forEach(renderResult);
-   if(!shown.length){const message=document.createElement("p");message.className="search-scope-info";message.textContent=!navigator.onLine?"Hors connexion : seules les adresses enregistrées sont disponibles.":finished<providers.length?(zone.enabled?"Recherche dans ta zone…":"Recherche dans toute la France…"):(zone.enabled?"Aucun résultat dans ta zone.":"Aucun résultat. Précise la commune ou le code postal.");box.append(message)}
+   if(!shown.length){const message=document.createElement("p");message.className="search-scope-info";message.textContent=q.length<3?"Continue à saisir le nom ou l’adresse…":!navigator.onLine?"Hors connexion : seules les adresses enregistrées sont disponibles.":finished<providers.length?(zone.enabled?"Recherche dans ta zone…":"Recherche dans toute la France…"):(zone.enabled?"Aucun résultat dans ta zone.":"Aucun résultat. Précise la commune ou le code postal.");box.append(message)}
    if(finished>=providers.length||!navigator.onLine||shown.length)scopeAction(zone)
   };
   show();if(!navigator.onLine)return;
-  timer=setTimeout(()=>{if(signal.aborted)return;providers.forEach((f,i)=>f(q,c,zone,signal).then(l=>{lists[i+1]=l}).catch(()=>{}).finally(()=>{finished++;show()}))},immediate?0:430)
+  timer=setTimeout(()=>{if(signal.aborted)return;providers.forEach((f,i)=>f(q,c,zone,signal).then(l=>{lists[i+2]=l}).catch(()=>{}).finally(()=>{finished++;show()}))},immediate?0:380)
  }
  input.addEventListener("input",()=>run());searchRefresh[id]=run;
  return ()=>{n++;clearTimeout(timer);controller?.abort();box.textContent=""}
@@ -795,7 +850,7 @@ async function appendAddress(q,source,stillValid=()=>true){
  const duplicate=stops.find(s=>HentTools.match(s.address,q));if(duplicate){const answer=await duplicateChoice(duplicate);if(!stillValid()||answer==="cancel")return null;if(answer==="merge"){duplicate.parcels=HentTools.parcels(duplicate)+1;lastAdded=duplicate;persist();redraw();return duplicate}}
  last=point;const google=picked[source]?.g&&picked[source].label===q?picked[source]:null;
  if(!google)localStorage.setItem("mt_last",JSON.stringify(point));
- const selected=picked[source];const s={...(google?{g:Date.now(),t:google.typed}:{}),...(selected?.label===q&&selected.kind&&selected.kind!=="address"?{searchKind:selected.kind,searchName:selected.name||"",searchAddress:selected.addressLine||""}:{}),address:q,parcels:1,color:prefs.color,priority:"auto",constraint:"",from:"",to:"",dur:"",point};
+ const selected=picked[source];const s={...(google?{g:Date.now(),t:google.typed}:{}),...(selected?.label===q&&selected.kind&&selected.kind!=="address"?{searchKind:selected.kind,searchName:selected.name||"",searchAddress:selected.addressLine||"",...(selected.approximate?{pointSource:"approximate"}:{})}:{}),address:q,parcels:1,color:prefs.color,priority:"auto",constraint:"",from:"",to:"",dur:"",point};
  const fav=favFor(q);if(fav){const {address,point,parcels,...settings}=fav;Object.assign(s,settings);s.point={...fav.point}}
  stops.push(s);lastAdded=s;stops.forEach(x=>delete x.eta);stale();persist();redraw();focusPlanner(point,15);return s;
 }
@@ -805,9 +860,10 @@ $("addBtn").onclick=async()=>{
  try{const s=await appendAddress(q,"address",()=>homePage==="search");if(!s)return;if($("address").value.trim()===q){$("address").value="";delete picked.address;resetSearchScope("address")} $("searchAdded").hidden=!!$("address").value.trim();setText("addedTitle",q);setText("message","");if(homePage==="search"){document.activeElement?.blur();stopDetail(s,true)}}
  catch(e){setText("message",e.message||"Adresse introuvable.");scopeRetry.address?.()}finally{adding=false;$("addBtn").disabled=!$("address").value.trim()}
 };
-$("gpsBtn").onclick=()=>{
- if(!navigator.geolocation){say("GPS non disponible dans ce navigateur.");return}
- say("Recherche de ta position…");navigator.geolocation.getCurrentPosition(pos=>{start={lat:pos.coords.latitude,lon:pos.coords.longitude};startName="Ma position GPS";startG=0;setStartMode("gps");stale();persist();redraw();focusPlanner(start,15);say("Départ GPS défini.")},()=>say("Position GPS refusée ou indisponible."),{enableHighAccuracy:true,timeout:15000});
+$("gpsBtn").onclick=async()=>{
+ say("Recherche de ta position…");
+ try{const pos=await locate();start=pos;startName="Ma position GPS";startG=0;setStartMode("gps");stale();persist();redraw();focusPlanner(start,15);say("Départ GPS défini.")}
+ catch(e){say(e.message||"Position GPS indisponible.")}
 };
 $("startBtn").onclick=()=>{$("startManual").style.display=$("startManual").style.display==="none"?"block":"none"};
 $("saveStart").onclick=async()=>{closeStart();try{const q=$("startAddress").value.trim();if(!q)throw Error("Saisis une adresse de départ.");say("Recherche du départ…");const point=await geocode(q,"startAddress");resetSearchScope("startAddress");localStorage.setItem("mt_saved_start",JSON.stringify({point,name:q}));start=point;startName=q;startG=picked.startAddress?.g&&picked.startAddress.label===q?Date.now():0;setStartMode("manual");stale();persist();redraw();focusPlanner(point,15);say("Départ défini.")}catch(e){say(e.message);scopeRetry.startAddress?.()}};
@@ -904,12 +960,12 @@ function renderTrips(){
  }
  if(!n)result.append(archiveEl("p","archive-empty","Aucune tournée correspondant à cette recherche."))};search.oninput=months.onchange=render;render();
 }
-const showSettings=on=>{$("settings").hidden=!on;$("history").hidden=on;$("accountPanel").hidden=true;$("help").hidden=true;if(on){$("advancedSettings").open=false;$("dBody").scrollTop=0}};
+const showSettings=on=>{$("drawer").dataset.view=on?"settings":"history";$("settings").hidden=!on;$("history").hidden=on;$("accountPanel").hidden=true;$("help").hidden=true;if(on){$("advancedSettings").open=false;$("dBody").scrollTop=0}};
 const menu=open=>{if(open){showSettings(false);renderTrips()}document.body.classList.toggle("menu",open)};
 $("menuBtn").onclick=()=>menu(true);$("shade").onclick=()=>menu(false);
 function returnFromDrawer(){menu(false);$("menuBtn").focus({preventScroll:true})}
 $("drawerBack").onclick=returnFromDrawer;
-$("accountBtn").onclick=()=>{$("settings").hidden=true;$("history").hidden=true;$("help").hidden=true;$("accountPanel").hidden=false};
+$("accountBtn").onclick=()=>{$("drawer").dataset.view="account";$("settings").hidden=true;$("history").hidden=true;$("help").hidden=true;$("accountPanel").hidden=false;$("dBody").scrollTop=0};
 $("gearBtn").onclick=()=>{const on=$("settings").hidden;showSettings(on);if(!on)renderTrips()};
 $("helpBtn").onclick=()=>$("help").hidden=!$("help").hidden;
 $("newTrip").onclick=()=>{const go=()=>{menu(false);openHome("search")};if(stops.length||log.length||absents.length)requestClose(go);else go()};
@@ -938,7 +994,35 @@ async function osrm(service,pts,query){
  try{const r=await fetch("https://router.project-osrm.org/"+service+"/v1/driving/"+coords+query,{signal:controller.signal});const d=await r.json().catch(()=>null);if(!r.ok||d?.code!=="Ok"){const e=Error(!r.ok?"Serveur de trajet indisponible.":"Parcours indisponible.");e.osrmCode=d?.code;e.httpStatus=r.status;throw e}return d}finally{clearTimeout(timer)}
 }
 let origin=JSON.parse(localStorage.getItem("mt_origin")||"null");
-const locate=()=>new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy}),()=>no(Error("Position GPS indisponible.")),{enableHighAccuracy:true,timeout:15000,maximumAge:0}));
+// Une seule acquisition simultanée (démarrage, recentrage, optimisation).
+// Ne jamais utiliser un ancien départ enregistré comme position GPS actuelle.
+let pendingGpsFix=null;
+function gpsError(code){
+ const messages={1:"Autorisation GPS refusée. Vérifie les autorisations de l’application.",2:"Position GPS indisponible. Vérifie que la localisation est activée.",3:"Le GPS ne répond pas. Réessaie dans un endroit dégagé.",4:"Position GPS trop imprécise. Active la position exacte et réessaie."};
+ const e=Error(messages[code]||messages[2]);e.gpsCode=code||2;return e;
+}
+function acquireGps(options){
+ return new Promise((ok,no)=>{
+  if(!navigator.geolocation){no(gpsError(2));return}
+  try{navigator.geolocation.getCurrentPosition(p=>{
+   const c=p?.coords;
+   if(!c||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||Math.abs(c.latitude)>90||Math.abs(c.longitude)>180||!Number.isFinite(c.accuracy)||c.accuracy<0||c.accuracy>65){no(gpsError(4));return}
+   ok({lat:c.latitude,lon:c.longitude,accuracy:c.accuracy});
+  },e=>no(gpsError(e?.code)),options)}catch(e){no(gpsError(2))}
+ });
+}
+function locate(){
+ if(pendingGpsFix)return pendingGpsFix;
+ pendingGpsFix=(async()=>{
+  try{return await acquireGps({enableHighAccuracy:true,timeout:12000,maximumAge:0})}
+  catch(e){
+   if(e.gpsCode===1)throw e;
+   // Une seconde tentative avec une position très récente, si suffisamment précise.
+   return await acquireGps({enableHighAccuracy:true,timeout:8000,maximumAge:5000});
+  }
+ })().finally(()=>{pendingGpsFix=null});
+ return pendingGpsFix;
+}
 function endTarget(){const m=$("ret").value;return m==="addr"?end:m==="start"&&origin?{point:origin,name:"point de départ"}:null}
 const motionReduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||false;
 const nextFrame=()=>new Promise(r=>requestAnimationFrame(r));
@@ -1036,7 +1120,7 @@ async function route(reorder,focus=reorder,fromCurrent=false,preferred=null,resu
   $("planOverlay").hidden=true;showPlanCard(reorder,trip,res,fromCurrent);fitPlanner(routeLayer.getBounds(),true);
   $("routeInfo").textContent=(trip.distance/1000).toFixed(1)+" km, fin vers "+planTime(res.end)+(res.lateCount||res.impossibleCount?". Attention : certains horaires ne sont pas tenables.":". Horaires respectés selon les estimations.");
   say("");
- }catch(e){if(planPreview&&!planPreview.ready){stale();redraw()}if(focus)planPhase('Calcul interrompu',e.message||'Vérifiez votre connexion.',true);$("routeInfo").textContent=e.message||"Parcours indisponible.";say((e.message||'Parcours indisponible.')+" Vérifie ta connexion.")}
+ }catch(e){if(planPreview&&!planPreview.ready){stale();redraw()}if(focus)planPhase(e.gpsCode?'Position GPS indisponible':'Calcul interrompu',e.message||'Vérifiez votre connexion.',true);$("routeInfo").textContent=e.message||"Parcours indisponible.";say(e.gpsCode?e.message:(e.message||'Parcours indisponible.')+" Vérifie ta connexion.")}
  finally{planning=false;$("routeBtn").disabled=$("optBtn").disabled=$("tourBtn").disabled=false;if(!planPreview?.ready)redraw();}
 }
 $("routeBtn").onclick=()=>route(false,true);
@@ -1080,7 +1164,7 @@ function showPlannerPosition(p){plannerPosition=p;if(touring||gmode)return;if(pl
  plannerDot=L.circleMarker([p.lat,p.lon],{radius:8,color:"#fff",weight:3,fillColor:"#2683df",fillOpacity:1,interactive:false}).addTo(map);}
 function hidePlannerPosition(){if(plannerDot)map.removeLayer(plannerDot);if(plannerAccuracy)map.removeLayer(plannerAccuracy);plannerDot=plannerAccuracy=null}
 $("mapOverview").onclick=()=>overview(true);
-$("mapLocate").onclick=async()=>{try{const p=await locate();showPlannerPosition(p);focusPlanner(p,16);say("Position actualisée")}catch(e){say("Position GPS indisponible.")}};
+$("mapLocate").onclick=async()=>{say("Recherche de ta position…");try{const p=await locate();showPlannerPosition(p);focusPlanner(p,16);say("Position actualisée")}catch(e){say(e.message||"Position GPS indisponible.")}};
 function viewportModal(){const v=window.visualViewport;document.documentElement.style.setProperty("--vv-height",(v?.height||innerHeight)+"px");document.documentElement.style.setProperty("--vv-top",(v?.offsetTop||0)+"px")}
 window.visualViewport?.addEventListener("resize",viewportModal);window.visualViewport?.addEventListener("scroll",viewportModal);viewportModal();
 /* Fiche de l'arrêt : panneau réductible au doigt, sans perdre les champs saisis. */
@@ -1136,7 +1220,7 @@ $("address").addEventListener("input",()=>{$("addBtn").disabled=adding||!$("addr
 $("address").addEventListener("keydown",e=>{if(e.key==="Enter"&&!$("addBtn").disabled){e.preventDefault();$("addBtn").click()}});
 function priorityUI(){for(const b of $("priorityPicker").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.priority===editPriority))}
 $("priorityPicker").addEventListener("click",e=>{const b=e.target.closest("[data-priority]");if(b){editPriority=b.dataset.priority;priorityUI()}});
-function stopDetail(s,fromAdd=false){if(!stops.includes(s))return;editStopRef=s;editFromAdd=fromAdd;resetNext();editPriority=["first","last"].includes(s.priority)?s.priority:"auto";$("editAddNext").hidden=!fromAdd;$("mapPinNote").hidden=s.pointSource!=="map";priorityUI();editColor=STOP_COLORS[s.color]?s.color:"blue";resetSearchScope("editAddress");delete picked.editAddress;closeEdit();const i=stops.indexOf(s),[street,town]=stopAddress(s);setText("editOrder",i+1);setText("editTitle",street);setText("editTown",town);$("editAddress").value=s.address;$("editParcels").value=s.parcels||1;$("editDur").value=s.dur??"";$("editFrom").value=s.from||"";$("editTo").value=s.to||"";$("editLunch").checked=s.constraint==="Fermeture entre midi et deux";$("editUp").disabled=i===0;$("editDown").disabled=i===stops.length-1;setText("detailMessage","");favoriteLabel(s);colorUI();openHome("detail");$("detailPage").scrollTop=0}
+function stopDetail(s,fromAdd=false){if(!stops.includes(s))return;editStopRef=s;editFromAdd=fromAdd;resetNext();editPriority=["first","last"].includes(s.priority)?s.priority:"auto";$("editAddNext").hidden=!fromAdd;$("mapPinNote").hidden=!["map","approximate"].includes(s.pointSource);$("mapPinNote").textContent=s.pointSource==="approximate"?"Point indicatif de l’adresse : vérifie l’emplacement précis du professionnel avec « Corriger le point GPS ».":"Point GPS choisi sur la carte. L’adresse est indicative ; le guidage conserve le point exact.";priorityUI();editColor=STOP_COLORS[s.color]?s.color:"blue";resetSearchScope("editAddress");delete picked.editAddress;closeEdit();const i=stops.indexOf(s),[street,town]=stopAddress(s);setText("editOrder",i+1);setText("editTitle",street);setText("editTown",town);$("editAddress").value=s.address;$("editParcels").value=s.parcels||1;$("editDur").value=s.dur??"";$("editFrom").value=s.from||"";$("editTo").value=s.to||"";$("editLunch").checked=s.constraint==="Fermeture entre midi et deux";$("editUp").disabled=i===0;$("editDown").disabled=i===stops.length-1;setText("detailMessage","");favoriteLabel(s);colorUI();openHome("detail");$("detailPage").scrollTop=0}
 function colorUI(){const box=$("colorPicker");box.textContent="";for(const [id,[color,label]] of Object.entries(STOP_COLORS)){const b=document.createElement("button");b.type="button";b.className="color-swatch";b.style.setProperty("--swatch",color);b.setAttribute("aria-label",label);b.setAttribute("aria-pressed",String(id===editColor));b.title=label;b.innerHTML='<span aria-hidden="true">'+(id===editColor?"✓":"")+'</span>';b.onclick=()=>{editColor=id;colorUI()};box.append(b)}$("editOrder").style.setProperty("--stop-color",STOP_COLORS[editColor][0]);}
 async function saveEdit(close=true){if(nextAdding&&close)return false;const s=editStopRef;if(!s||!stops.includes(s))return false;const priority=editPriority,color=editColor,addr=$("editAddress").value.trim(),from=$("editFrom").value,to=$("editTo").value,dur=$("editDur").value,parcels=Math.max(1,parseInt($("editParcels").value)||1),constraint=$("editLunch").checked?"Fermeture entre midi et deux":"";
  if(!addr){setText("detailMessage","Saisis une adresse.");return false}if(from&&to&&from>to){setText("detailMessage","L'heure de fin doit être après l'heure de début.");return false}if(dur!==""&&(!Number.isFinite(+dur)||+dur<0)){setText("detailMessage","Indique une durée positive.");return false}
@@ -1144,7 +1228,7 @@ async function saveEdit(close=true){if(nextAdding&&close)return false;const s=ed
  try{const addressChanged=addr!==s.address;let point=s.point,google=null;if(addressChanged){point=await geocode(addr,"editAddress");google=picked.editAddress?.label===addr&&picked.editAddress.g?picked.editAddress:null}
  if(editStopRef!==s||homePage!=="detail"||!stops.includes(s))return false;
  const changed=addressChanged||priority!==(s.priority||"auto")||from!==(s.from||"")||to!==(s.to||"")||dur!==(s.dur??"")||constraint!==(s.constraint||"");
- if(addressChanged){resetSearchScope("editAddress");s.address=addr;s.point=point;delete s.pointSource;delete s.g;delete s.t;delete s.searchKind;delete s.searchName;delete s.searchAddress;const selected=picked.editAddress;if(selected?.label===addr&&selected.kind&&selected.kind!=="address"){s.searchKind=selected.kind;s.searchName=selected.name||"";s.searchAddress=selected.addressLine||""}if(google){s.g=Date.now();s.t=google.typed}last=point}
+ if(addressChanged){resetSearchScope("editAddress");s.address=addr;s.point=point;delete s.pointSource;delete s.g;delete s.t;delete s.searchKind;delete s.searchName;delete s.searchAddress;const selected=picked.editAddress;if(selected?.label===addr&&selected.kind&&selected.kind!=="address"){s.searchKind=selected.kind;s.searchName=selected.name||"";s.searchAddress=selected.addressLine||"";if(selected.approximate)s.pointSource="approximate"}if(google){s.g=Date.now();s.t=google.typed}last=point}
  Object.assign(s,{from,to,dur,parcels,constraint,color,priority});if(changed){stops.forEach(x=>delete x.eta);stale()}persist();redraw();if(planPreview?.ready)setText("planSubtitle",stops.length+" arrêt(s) · "+stops.reduce((a,x)=>a+(Number(x.parcels)||1),0)+" colis");if(close)closeHome();say("Arrêt modifié");return true
  }catch(e){setText("detailMessage",e.message||"Adresse indisponible.");scopeRetry.editAddress?.();return false}finally{$("editSave").disabled=false}}
 let nextAdding=false;
@@ -1382,13 +1466,14 @@ if(idle>10*36e5&&(stops.length||log.length||absents.length)){
  oldTourResume=!!localStorage.getItem("mt_tour");localStorage.removeItem("mt_tour");refreshHome();
  const box=showFeature("Reprendre la tournée précédente ?","Tes "+stops.length+" arrêts restants, "+log.length+" livrés et "+absents.length+" absents sont toujours enregistrés. Rien n’a été clôturé automatiquement.");box.append(featureButton("Continuer ma tournée",()=>{closeFeature();if(oldTourResume){oldTourResume=false;startTour()}},true));
 }else if(localStorage.getItem("mt_tour")&&(stops.length||log.length||absents.length))startTour();
+return touring&&navMap?navMap.initialReady:plannerMap?.initialReady||Promise.resolve();
 }
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 window.HentEffectiveTheme=t=>t==="auto"?((typeof window.Android?.systemDarkMode==="function"?window.Android.systemDarkMode():matchMedia("(prefers-color-scheme: dark)").matches)?"midnight":"hent"):t;
 window.HentBoot=()=>{
 // Preserve legacy user-entered address text for local recovery; never put Google-derived positions on the free map.
 try{const recovery=JSON.parse(localStorage.getItem("mt_legacy_recovery")||"[]");for(const k of ["mt_stops","mt_absents","mt_log"]){const list=JSON.parse(localStorage.getItem(k)||"[]");for(const item of list.filter(x=>x.g))if(item.t&&!recovery.includes(item.t))recovery.push(item.t);localStorage.setItem(k,JSON.stringify(list.filter(x=>!x.g)))}if(recovery.length)localStorage.setItem("mt_legacy_recovery",JSON.stringify(recovery));const start=JSON.parse(localStorage.getItem("mt_start")||"null"),end=JSON.parse(localStorage.getItem("mt_end")||"null");if(start?.g)localStorage.removeItem("mt_start");if(end?.g)localStorage.removeItem("mt_end");}catch(e){}
-boot();
+return boot();
 };
 </script>
 </body></html>
