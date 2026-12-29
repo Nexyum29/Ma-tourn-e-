@@ -275,8 +275,8 @@ body:not(.tour) #planOverlay{top:64px;left:12px;right:12px;z-index:1250}
 .config-block{border-bottom:1px solid #e5ece5;padding:12px 0;display:grid;gap:7px}
 .config-block h3{margin:0 0 2px;font-size:14px;color:#385d45}
 .config-block label{margin:4px 0 0;color:#597361;font-size:12px}
-.config-selection,.detail-reorder,.detail-delivery{display:flex;gap:7px}
-.config-selection button,.detail-reorder button,.detail-delivery button{flex:1;min-width:0;font-size:12px;padding:9px 6px}
+.config-selection,.detail-delivery{display:flex;gap:7px}
+.config-selection button,.detail-delivery button{flex:1;min-width:0;font-size:12px;padding:9px 6px}
 .config-selection .selected{background:#dcefe1;color:#216c3f;border:1px solid #89b89a}
 .config-actions{display:grid;gap:7px}
 .config-actions pre:empty{display:none}
@@ -293,7 +293,7 @@ body:not(.tour) #planOverlay{top:64px;left:12px;right:12px;z-index:1250}
 .detail-row input{width:122px;min-width:0;text-align:right}
 .detail-times{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .constraint-check{display:flex;align-items:center;gap:8px;line-height:1.35}
-.detail-reorder{margin-top:10px}.detail-delivery{margin-top:8px}
+.detail-delivery{margin-top:8px}
 .reuse-row{display:block;width:100%;text-align:left;background:#f4f8f4;border:1px solid #e2ebe2;border-radius:11px;margin:8px 0;padding:13px;color:#315b3c}
 .close-dialog{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;z-index:3100}
 .close-veil{position:absolute;inset:0;background:#102b20a0;backdrop-filter:blur(2px)}
@@ -782,7 +782,7 @@ body[data-theme] .feature-card #featureContent p.plan-compare-note{color:var(--t
 .stats-trip-link strong{font-size:13px;font-weight:750}.stats-trip-link small{font-size:11px;color:var(--theme-muted);margin-top:4px}
 .stats-share-status:empty{display:none}
 #history .history-title{margin:16px 5px 12px;font-size:19px;color:var(--theme-ink)}
-#history .history-search,#history .history-month{margin:0 0 7px;width:100%;min-height:42px;padding:9px 10px;font-size:13px;border-radius:11px}
+#history .history-month{margin:0 0 7px;width:100%;min-height:42px;padding:9px 10px;font-size:13px;border-radius:11px}
 #history h3{margin:15px 4px 7px;font-size:13px;color:var(--theme-muted);text-transform:capitalize}
 .history-card{display:flex;gap:2px;align-items:stretch;margin:0 0 8px;padding:0 4px 0 8px;background:var(--theme-panel);border:1px solid var(--theme-line);border-radius:13px;overflow:hidden}
 .history-main{flex:1;min-width:0;display:grid;gap:7px;padding:11px 3px;text-align:left;background:transparent;color:var(--theme-ink);border:0}
@@ -859,7 +859,7 @@ body.pref-dark #drawer .account-delete-link{color:#ffb5b5}
 .nav-boot-card{width:min(310px,100%);text-align:center;color:var(--theme-ink,#173c30);display:flex;flex-direction:column;align-items:center;gap:12px}
 .nav-boot-ring{position:relative;width:106px;height:106px;display:grid;place-items:center;margin-bottom:12px}
 .nav-boot-ring:before{content:"";position:absolute;inset:0;border:4px solid var(--theme-line,#d4e4dc);border-top-color:#22865a;border-right-color:#6db691;border-radius:50%;animation:hentBootSpin 1s linear infinite}
-.nav-boot-ring img{width:72px;height:72px;object-fit:contain;background:white;border-radius:20px}
+.nav-boot-ring img{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:80px;height:80px;object-fit:contain;background:white;border-radius:20px;box-sizing:border-box;margin:0}
 .nav-boot-card h2{font-size:22px;margin:0}.nav-boot-card p{color:var(--theme-muted,#5e786e);margin:0;min-height:42px}
 .nav-boot-card button{width:100%;margin-top:12px}
 @keyframes hentBootSpin{to{transform:rotate(360deg)}}
@@ -881,8 +881,8 @@ body:not(.tour) #planOverlay:not(.plan-error){top:50%;left:50%;right:auto;width:
 #planOverlay:not(.plan-error) .plan-progress-copy{flex:0 1 auto;width:100%}
 #planOverlay:not(.plan-error) .plan-progress strong{font-size:20px;line-height:1.2}
 #planOverlay:not(.plan-error) .plan-progress span{font-size:14px;line-height:1.35;min-height:36px;margin-top:8px;color:inherit;opacity:.8}
-#planOverlay:not(.plan-error) .plan-orbit{width:90px;height:90px;display:grid;place-items:center;transform:none;border:2px solid #ffffff30;border-radius:50%;box-sizing:border-box}
-.plan-orbit img{width:60px;height:60px;padding:3px;box-sizing:border-box;object-fit:contain;background:white;border-radius:17px}
+#planOverlay:not(.plan-error) .plan-orbit{width:90px;height:90px;display:grid;grid-template-columns:1fr;grid-template-rows:1fr;gap:0;place-items:center;transform:none;border:2px solid #ffffff30;border-radius:50%;box-sizing:border-box}
+.plan-orbit img{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:68px;height:68px;margin:0;padding:0;box-sizing:border-box;object-fit:contain;background:white;border-radius:17px}
 #planOverlay:not(.plan-error) .plan-orbit i{position:absolute;width:13px;height:13px;top:-7px;left:calc(50% - 6.5px);transform-origin:6.5px 50px;animation:plan-route-spin 2.8s linear infinite;background:#9be9c1;box-shadow:0 0 8px #80e3ad50}
 #planOverlay:not(.plan-error) .plan-orbit i:nth-of-type(2){animation-delay:-.7s;opacity:.72}#planOverlay:not(.plan-error) .plan-orbit i:nth-of-type(3){animation-delay:-1.4s;opacity:.5}#planOverlay:not(.plan-error) .plan-orbit i:nth-of-type(4){animation-delay:-2.1s;opacity:.3}
 @keyframes plan-route-spin{to{transform:rotate(360deg)}}
@@ -890,7 +890,7 @@ body:not(.tour) #planOverlay:not(.plan-error){top:50%;left:50%;right:auto;width:
 .plan-loading-track i{height:100%;width:40%;display:block;background:#9be9c1;border-radius:8px;animation:plan-loading-slide 1.6s ease-in-out infinite alternate}
 @keyframes plan-loading-slide{from{transform:translateX(-20%)}to{transform:translateX(170%)}}
 .plan-error .plan-loading-track{display:none}
-@media(max-height:460px){#planOverlay:not(.plan-error) .plan-progress{min-height:140px;padding:12px;gap:8px}#planOverlay:not(.plan-error) .plan-orbit{width:64px;height:64px}#planOverlay:not(.plan-error) .plan-orbit img{width:44px;height:44px}#planOverlay:not(.plan-error) .plan-orbit i{transform-origin:6.5px 37px}}
+@media(max-height:460px){#planOverlay:not(.plan-error) .plan-progress{min-height:140px;padding:12px;gap:8px}#planOverlay:not(.plan-error) .plan-orbit{width:64px;height:64px}#planOverlay:not(.plan-error) .plan-orbit img{width:48px;height:48px}#planOverlay:not(.plan-error) .plan-orbit i{transform-origin:6.5px 37px}}
 @media(prefers-reduced-motion:reduce){#planOverlay:not(.plan-error) .plan-orbit i,.plan-loading-track i{animation:none}#planOverlay:not(.plan-error) .plan-orbit i:not(:first-of-type){display:none}}
 
 /* Reprise GPS : indicateur discret, carte et tournée toujours utilisables. */
@@ -900,3 +900,6 @@ body:not(.tour) #planOverlay:not(.plan-error){top:50%;left:50%;right:auto;width:
    La marge est portée par le bouton, donc elle ne disparaît pas au défilement. */
 #homeSearch{margin-bottom:10px}
 #homeScroll{padding-top:0}
+
+/* V28 — notifications : état local de l’autorisation Android. */
+.delivery-notify-prefs[hidden]{display:none!important}.delivery-notify-prefs{border-top:1px solid var(--theme-line);margin-top:12px;padding-top:12px}.delivery-notify-prefs label{font-weight:700;color:var(--theme-ink)}.delivery-notify-prefs p{margin:4px 0 9px;line-height:1.35}.delivery-notify-prefs button{width:100%}.delivery-notify-prefs button[hidden]{display:none!important}
