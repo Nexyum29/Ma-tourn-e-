@@ -103,7 +103,12 @@
     // within its uncertainty. A moving fix must also agree with the road direction.
     const canSnap=!!(chosen&&!off&&!initialReverse&&accuracy<=28&&
       (stationary?offset<=Math.min(23,Math.max(8,accuracy+6)):alignedMotion&&offset<=Math.min(19,accuracy+6)));
-    const visualHeading=canSnap&&alignedMotion?routeHeading:null;
+    // At low speed a bearing can be good enough to orient the drawing but
+    // not to constrain routing or project the vehicle onto a different road.
+    const displayCourse=visualCourse(pos,null).heading;
+    const slowAligned=!!(chosen&&!off&&!initialReverse&&accuracy<=22&&offset<=Math.min(14,accuracy+5)&&
+      displayCourse!==null&&Number.isFinite(routeHeading)&&Math.abs(angleDelta(routeHeading,displayCourse))<40);
+    const visualHeading=(canSnap&&alignedMotion||slowAligned)?routeHeading:null;
     return {info:initialReverse?{title:"Rejoignez le tracé en sécurité",road:"",icon:"wait"}:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute,wrongDirection,missedTurn,point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,visualHeading,heading:routeHeading,matched:!!(chosen&&!off&&!initialReverse),offset};
   }
   // Display only: interpolate between confirmed fixes, never predict future GPS coordinates.
@@ -113,6 +118,22 @@
   // GPS bearing is useful only at speed, never a stationary compass bearing.
   function reliableHeading(pos){
     return pos&&Number.isFinite(pos.heading)&&pos.heading>=0&&pos.heading<360&&Number.isFinite(pos.speed)&&pos.speed>=3&&Number.isFinite(pos.accuracy)&&pos.accuracy<=22&&(!Number.isFinite(pos.headingAccuracy)||pos.headingAccuracy<=25)&&(!Number.isFinite(pos.speedAccuracy)||pos.speedAccuracy<=2.5)?pos.heading:null;
+  }
+  // The display course is slightly more tolerant at van manoeuvring speed
+  // than the route-engine bearing filter. No compass/phone orientation.
+  function visualCourse(pos,anchor){
+    const moving=Number.isFinite(pos.speed)&&pos.speed>=1.5;
+    const stopped=Number.isFinite(pos.speed)&&pos.speed<1.5;
+    const goodAccuracy=Number.isFinite(pos.accuracy)&&pos.accuracy<=25&&pos.accuracy>=0;
+    const goodBearing=Number.isFinite(pos.heading)&&pos.heading>=0&&pos.heading<360&&(!Number.isFinite(pos.headingAccuracy)||pos.headingAccuracy<=25)&&(!Number.isFinite(pos.speedAccuracy)||pos.speedAccuracy<=2.5);
+    if(moving&&goodAccuracy&&goodBearing)return {heading:pos.heading,derived:false,anchor:pos};
+    if(stopped||!anchor||!goodAccuracy||!Number.isFinite(anchor.accuracy)||anchor.accuracy>25||pos.timestamp-anchor.timestamp>12000)
+      return {heading:null,derived:false,anchor:pos};
+    const distance=dist([anchor.lon,anchor.lat],[pos.lon,pos.lat]);
+    const threshold=Math.max(Number.isFinite(pos.speed)?8:11,Math.min(18,(pos.accuracy+anchor.accuracy)*.55));
+    if(distance>=threshold&&(!Number.isFinite(pos.speed)||pos.speed>=1.5))
+      return {heading:bearing([anchor.lon,anchor.lat],[pos.lon,pos.lat]),derived:true,anchor:pos};
+    return {heading:null,derived:false,anchor};
   }
   function routeQuery(pos,directed=true,alternatives=true){
     const h=directed?reliableHeading(pos):null;
@@ -331,6 +352,24 @@
     let result=arr;while(result.length&&JSON.stringify(result).length>maxChars)result=result.slice(0,-1);
     return result
   }
+  // Camera-only arrival mode. Two distinct precise stopped fixes are required.
+  // Never infer delivery, never use a snapped/animated position for detection.
+  class ArrivalGate{
+    constructor(){this.reset()}
+    reset(){this.key="";this.since=0;this.last=0;this.hits=0;this.active=false}
+    update(key,pos,target,route,stationary,now=Date.now()){
+      if(!key||key!==this.key){this.reset();this.key=key||""}
+      if(!key||!pointOK(pos)||!pointOK(target)||!Number.isFinite(pos.timestamp)||now-pos.timestamp>4000||pos.timestamp>now+1000||!Number.isFinite(pos.accuracy)||pos.accuracy<0||pos.accuracy>22||!route||route.off||route.weak){this.reset();return false}
+      const d=dist([pos.lon,pos.lat],[target.lon,target.lat]),speed=pos.speed,stable=stationary&&(!Number.isFinite(speed)||speed<=1.2)&&(!Number.isFinite(pos.speedAccuracy)||pos.speedAccuracy<=1.5);
+      if(this.active){if(d>50||Number.isFinite(speed)&&speed>2.3||!stationary&&(!Number.isFinite(speed)||speed>1.5)||!route.arrived&&(!Number.isFinite(route.remaining)||route.remaining>55)){this.reset();return false}return true}
+      const near=d<=Math.max(20,Math.min(35,pos.accuracy+12)),end=route.arrived||Number.isFinite(route.remaining)&&route.remaining<=35;
+      if(!stable||!near||!end){this.since=0;this.hits=0;this.last=0;return false}
+      if(pos.timestamp<=this.last)return false;
+      if(!this.since||pos.timestamp-this.last>3500){this.since=pos.timestamp;this.hits=1}else this.hits++;
+      this.last=pos.timestamp;if(this.hits>=2&&pos.timestamp-this.since>=1000)this.active=true;
+      return this.active
+    }
+  }
   // Rendering helpers. Never mutate the route, stop order or GPS decisions.
   function vehicleScale(zoom){return clamp(.38+(zoom-9)*.07,.38,1)}
   function cameraZoom(speed,maneuver,remaining,previous=17){
@@ -371,6 +410,55 @@
       const active=a.items.find(p=>p.active);a.x=active?.x??a.items.reduce((v,p)=>v+p.x,0)/a.items.length;a.y=active?.y??a.items.reduce((v,p)=>v+p.y,0)/a.items.length;j=i+1;
     }
     return groups;
+  }
+  // The planner keeps one badge per stop. Small, deterministic screen-space
+  // offsets separate neighbours without changing their actual route coordinates.
+  function plannerPins(items,zoom,bounds={},withLabels=true){
+    const size=zoom<14?18:zoom<16?20:zoom<17?24:28,height=Math.round(size*.82),half=height/2,gap=2,stem=5,baseY=-(half+stem);
+    const maxShift=zoom<14?36:zoom<17?42:50;
+    const intersect=(a,b,pad=0)=>a.left<b.right+pad&&a.right>b.left-pad&&a.top<b.bottom+pad&&a.bottom>b.top-pad;
+    const rect=(x,y,w,h=w)=>({left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2});
+    const left=bounds.left??0,right=bounds.right??Infinity,top=bounds.top??0,bottom=bounds.bottom??Infinity;
+    const visible=(b,pad=0)=>b.left>=left+pad&&b.right<=right-pad&&b.top>=top+pad&&b.bottom<=bottom-pad;
+    const near=(i)=>i.x>=left-maxShift&&i.x<=right+maxShift&&i.y>=top-maxShift&&i.y<=bottom+maxShift;
+    // Spatial index keeps exact overlap decisions, but checks only nearby rectangles.
+    const grid=()=>{const bins=new Map(),cell=32,keys=(b,p=0)=>{const a=[];for(let x=Math.floor((b.left-p)/cell);x<=Math.floor((b.right+p)/cell);x++)for(let y=Math.floor((b.top-p)/cell);y<=Math.floor((b.bottom+p)/cell);y++)a.push(x+','+y);return a};
+      return {add(b){for(const k of keys(b)){let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(b)}},hits(b,p){const seen=new Set();for(const k of keys(b,p))for(const o of bins.get(k)||[])seen.add(o);return [...seen].filter(o=>intersect(b,o,p))}}};
+    const placed=[],occupied=[],index=grid(),offsets=[[0,baseY]];
+    // Try fine radial steps, closest first: a badge should only move as much
+    // as needed to separate it from a neighbour, not be pulled toward a screen edge.
+    for(let r=5;r<=maxShift;r+=5)for(let k=0;k<12;k++){
+      const angle=k*Math.PI/6;offsets.push([Math.round(Math.cos(angle)*r),baseY+Math.round(Math.sin(angle)*r)]);
+    }
+    const usable=items.filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.y));
+    for(const i of usable){
+      let dx=0,dy=baseY,box=rect(i.x,i.y+baseY,size,height),best=Infinity;
+      if(near(i)){
+        for(const [ox,oy] of offsets){
+          const candidate=rect(i.x+ox,i.y+oy,size,height);
+          const collisions=index.hits(candidate,gap);
+          const score=collisions.length*1000+Math.hypot(ox,oy-baseY);
+          if(score<best){best=score;dx=ox;dy=oy;box=candidate}
+          if(!collisions.length)break;
+        }
+        occupied.push(box);index.add(box);
+      }
+      placed.push({...i,dx,dy,size,height,baseY,box,label:null,visible:near(i)});
+    }
+    if(withLabels){
+      // Never let labels cover a neighbouring badge, another label or a control.
+      const blocked=grid();for(const b of [...occupied,...(bounds.blocked||[])])blocked.add(b);
+      for(const pin of placed){
+        if(!pin.visible||!pin.labelWidth||pin.status)continue;
+        const w=Math.min(188,pin.labelWidth),h=22,cx=pin.x+pin.dx,cy=pin.y+pin.dy;
+        for(const change of [0,-Math.min(38,w/4),Math.min(38,w/4)]){
+          const lx=cx+change,ly=cy-half-4-h/2,b=rect(lx,ly,w,h);
+          if(!visible(b,3)||blocked.hits(b,2).length)continue;
+          blocked.add(b);pin.label={dx:change,width:w};break;
+        }
+      }
+    }
+    return placed;
   }
   // Public OSM road tags: only explicit numeric, unconditional road limits.
   // Never substitute OSRM travel speed, a road-class default, or guess from a town.
@@ -418,5 +506,5 @@
       return null;
     }
   }
-  const api={FixGate,routeAnchor,remainingRouteSeconds,alternativeViews,routeOptions,timeDelta,reliableHeading,routeQuery,chooseRoute,routeFitsPosition,liveRoute,vehicleScale,cameraZoom,splitRoute,clusterStops,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
+  const api={FixGate,ArrivalGate,routeAnchor,remainingRouteSeconds,alternativeViews,routeOptions,timeDelta,reliableHeading,visualCourse,routeQuery,chooseRoute,routeFitsPosition,liveRoute,vehicleScale,cameraZoom,splitRoute,clusterStops,plannerPins,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

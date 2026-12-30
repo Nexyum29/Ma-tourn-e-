@@ -1,0 +1,19 @@
+HENT MAT V29 – Optimisations générales
+Base : V28.7 build 150, intégrant tous les ajouts du brouillon V28.8.
+
+- Carte : repères G, verts par défaut et gris numérotés après traitement, adresses au zoom, séparation des voisins, carte verrouillée pendant le dessin des bulles. Réutilisation des repères existants, réconciliation des lignes de liste et des arrêts traités, numérotation calculée une fois par actualisation, placement par grille spatiale, redessins coalescés.
+- Fiche d’arrêt compacte, fermeture par glissement, horaires, retrait Guider/Absent, couleurs et ramasses, conservation des données.
+- Recherche professionnelle : fusion prudente des doublons, recherche nom/rue, SB Décoration en secours ; clients habituels après deux validations, accès GPS mémorisé ou ponctuel, suppression et synchronisation.
+- GPS : MapLibre natif, cap dérivé uniquement du GPS/déplacement fiable, réduction des tremblements à l'arrêt, filtrage des callbacks GPS natifs stationnaires quasi identiques (précision et suivi en mouvement préservés), réacquisition/recalcul plus réactif.
+- Mode arrivée optionnel : deux mesures fiables à l'arrêt, zoom 2D et halo, bâtiment si disponible, vue précédente restaurée après validation.
+- Préparation d’un seul trajet vers le client suivant à l’arrivée : validation de la position réelle et récente sur le trajet avant réutilisation, sinon recalcul normal. Pas de validation automatique d’arrêt.
+- Réutilisation des géométries exactes de routage de préparation pendant 5 min, cache borné ; matrice incrémentale précédente conservée. Cache recherche mémoire et normalisation bornés ; cache du hash de sauvegarde sans modifier les règles de conflit.
+- Démarrage : carte initialisée près des arrêts et chargement parallèle du style et du moteur vectoriel. Mise à jour du service worker ; pas d'APK spécifique à une architecture, compatibilité universelle conservée.
+- Tests locaux : navigateur mobile et GPS/routage simulés, mémoire des clients, correction temporaire, oubli, arrivée 2D/zoom, guidage anticipé et rejet d'une mesure déplacée, cache exact, dessin des bulles, alternative cliquable, fiche compacte, pont natif, cap GPS, reprise. Aucun temps de route ni gain de batterie réel mesuré.
+
+Test synthétique de 5 modifications d'un arrêt sur la carte/liste, comparaison V28.8/V29 (Chromium, pas sur téléphone, hors rendu différé; mesures indicatives) :
+50 arrêts : médiane appel redraw 12.9 ms avant, 1.0 ms après (hors rendu différé)
+100 arrêts : médiane appel redraw 34.9 ms avant, 1.2 ms après (hors rendu différé)
+150 arrêts : médiane appel redraw 45.9 ms avant, 1.3 ms après (hors rendu différé)
+200 arrêts : médiane appel redraw 54.2 ms avant, 1.3 ms après (hors rendu différé)
+Les 50, 100, 150 et 200 lignes et repères sont tous conservés, ordre et suppression vérifiés. Compilation Android et signature contrôlées par CI avant mise à disposition ; validation en circulation réelle à faire avec le téléphone.

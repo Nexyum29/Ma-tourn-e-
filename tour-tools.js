@@ -5,7 +5,15 @@
  const sum=list=>list.reduce((n,s)=>n+parcels(s),0);
  const progress=(log,absents,stops)=>{const delivered=sum(log),absent=sum(absents),left=sum(stops),total=delivered+absent+left;return{delivered,absent,left,total,pct:total?Math.round((delivered+absent)/total*100):0}};
  const copy=s=>JSON.parse(JSON.stringify(s));
- const favorite=s=>({address:s.address,point:copy(s.point),from:s.from||'',to:s.to||'',dur:s.dur??'',constraint:s.constraint||'',priority:s.priority||'auto',color:s.color||'blue',kind:s.kind==='pickup'?'pickup':'delivery',pointSource:s.pointSource||'',accessNote:String(s.accessNote||'').slice(0,160),...(s.searchKind?{searchKind:s.searchKind,searchName:s.searchName||'',searchAddress:s.searchAddress||''}:{})});
+ // Finished clients keep their original displayed number. Remaining clients
+ // fill free numbers in the present route order, even after reoptimization.
+ function routeNumbers(active,finished){
+  const used=new Set(),out=new Map(),legacy=[];
+  for(const s of finished){const n=Number(s.tourNumber);if(Number.isInteger(n)&&n>0&&!used.has(n)){used.add(n);out.set(s,n)}else legacy.push(s)}
+  let next=1;for(const s of [...legacy,...active]){while(used.has(next))next++;out.set(s,next);used.add(next++);}
+  return out;
+ }
+ const favorite=s=>({address:s.address,point:copy(reusableStop(s)?.point||s.point),from:s.from||'',to:s.to||'',dur:s.dur??'',constraint:s.constraint||'',priority:s.priority||'auto',color:s.color||'green',colorCustom:!!s.colorCustom,kind:s.kind==='pickup'?'pickup':'delivery',pointSource:['mapOnce','remembered'].includes(s.pointSource)?(reusableStop(s)?.pointSource||'remembered'):(s.pointSource||''),accessNote:String(s.accessNote||'').slice(0,160),...(s.searchKind?{searchKind:s.searchKind,searchName:s.searchName||'',searchAddress:s.searchAddress||'',searchSiret:s.searchSiret||'',searchAliases:s.searchAliases||[]}:{})});
  const match=(a,b)=>normalize(a)===normalize(b);
  function csv(text){
   text=text.replace(/^\uFEFF/,'');const line=text.split(/\r?\n/,1)[0],sep=line.includes(';')?';':line.includes('\t')?'\t':',';let rows=[],row=[],cell='',quoted=false;
@@ -72,8 +80,107 @@
  // Expansion prudente des abréviations courantes et classement tolérant
  // aux préfixes/typos. Les numéros et codes postaux restent stricts.
  const abbrev={av:'avenue',bd:'boulevard',bld:'boulevard',rte:'route',imp:'impasse',pl:'place',all:'allee',st:'saint',ste:'sainte'};
- const searchText=v=>normalize(v).split(' ').map(t=>abbrev[t]||t).join(' ');
+ const searchTextCache=new Map();const searchText=v=>{const key=String(v??'');if(searchTextCache.has(key))return searchTextCache.get(key);const result=normalize(key).split(' ').map(t=>abbrev[t]||t).join(' ');if(searchTextCache.size>=1800)searchTextCache.delete(searchTextCache.keys().next().value);searchTextCache.set(key,result);return result};
  function editDistance(a,b){let row=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+Number(a[i-1]!==b[j-1]));row=next}return row[b.length]}
  function searchScore(query,value){const q=searchText(query),v=searchText(value);if(!q)return 0;if(q===v)return 1;if((' '+v+' ').includes(' '+q+' ')&&!/^\d+$/.test(q))return .96;const words=v.split(' '),terms=q.split(' ');let total=0;for(const term of terms){let best=0;for(const w of words){if(term===w)best=1;else if(/^\d+$/.test(term))continue;else if(term.length>=2&&w.startsWith(term))best=Math.max(best,.85);else if(term.length>=4&&Math.abs(term.length-w.length)<=(term.length>=7?2:1)&&editDistance(term,w)<=(term.length>=7?2:1))best=Math.max(best,.67)}if(!best)return 0;total+=best}return total/terms.length*.9}
- root.HentTools={normalize,match,copy,parcels,sum,progress,favorite,csv,readImport,periodStats,periodItems,tripStats,historyItems,dayKey,monthKey,activity,importRows,searchText,searchScore};
+ // Fusionner les résultats d'une même implantation, pas les établissements voisins.
+ function businessIdentity(hit){
+  const legal=/^(?:(?:sarl|sas|sasu|eurl|sa|sci|snc) )+|(?: (?:sarl|sas|sasu|eurl|sa|sci|snc))+$/g;
+  const raw=String(hit.addressLine||String(hit.label||'').split(',').slice(1).join(','));
+  const postal=String(hit.postal||raw.match(/\b\d{5}\b/)?.[0]||'');
+  const town=postal?searchText(raw.split(postal).slice(1).join(' ')):'';
+  const compact=n=>normalize(n).replace(legal,'').replace(/ /g,'');
+  const names=new Set();
+  for(const name of [hit.name,...(hit.aliases||[])].filter(Boolean)){
+   const n=normalize(name);names.add(compact(n));if(town&&n.endsWith(' '+town))names.add(compact(n.slice(0,-town.length).trim()));
+  }
+  names.delete('');
+  let street=searchText((postal?raw.split(postal)[0]:raw).replace(/^\s*[^,]+,\s*(?=\d+\b)/,'')).replace(/(^|^\d+\s+)r (?=\w)/,'$1rue ');
+  const number=street.match(/^(\d+)(?:\s*(bis|ter|quater|[a-z])\b)?\s*/);
+  if(number)street=street.slice(number[0].length);
+  street=street.replace(/\b(?:de|du|des|la|le|les|d|l)\b/g,'').replace(/\s+/g,' ').trim();
+  return {names,postal,street,number:number?number[1]+(number[2]||''):'',siret:/^\d{14}$/.test(hit.siret||'')?String(hit.siret):''};
+ }
+ // Accès confirmés et clients réguliers : identité stricte, sans deviner le client.
+ function searchIdentity(s){
+  const label=String(s?.label||s?.address||''),split=label.match(/^([^,]+),\s*(\d+\s+.+)$/u);
+  const name=s?.name||s?.searchName||(split&&!/^\d/.test(split[1])?split[1]:'');
+  const kind=s?.searchKind||s?.kind&&['pro','poi','address'].includes(s.kind)&&s.kind||(name?'pro':'address');
+  return {label,name,kind,postal:s?.postal||label.match(/\b\d{5}\b/)?.[0]||'',addressLine:s?.addressLine||s?.searchAddress||(name?split?.[2]||'':label),siret:s?.siret||s?.searchSiret,aliases:(Array.isArray(s?.aliases)?s.aliases:Array.isArray(s?.searchAliases)?s.searchAliases:[]).slice(0,8).map(x=>String(x).slice(0,150))};
+ }
+ function sameClient(a,b){
+  const x=searchIdentity(a),y=searchIdentity(b);
+  if(!x.label||!y.label)return false;
+  const xb=x.kind!=='address'&&!!x.name,yb=y.kind!=='address'&&!!y.name;
+  if(xb!==yb)return false;
+  const i=businessIdentity(x),j=businessIdentity(y);
+  if(i.siret&&j.siret)return i.siret===j.siret;
+  if(i.postal&&j.postal&&i.postal!==j.postal)return false;
+  if(i.street&&j.street&&i.street!==j.street||i.number&&j.number&&i.number!==j.number)return false;
+  // Exact label is safe only when a postcode or full address identifies the site.
+  if(i.postal&&i.postal===j.postal&&match(x.label,y.label))return true;
+  if(!i.postal||i.postal!==j.postal||!i.street||i.street!==j.street||!i.number||i.number!==j.number)return false;
+  return !xb||[...i.names].some(n=>j.names.has(n));
+ }
+ const gpsPoint=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
+ function reusableStop(s){
+  if(!s||!s.address)return null;
+  if(['mapOnce','remembered'].includes(s.pointSource))return gpsPoint(s.basePoint)&&s.basePointSource!=='remembered'?{...s,point:{...s.basePoint},pointSource:s.basePointSource||'geocoded'}:null;
+  return gpsPoint(s.point)?s:null;
+ }
+ function cleanAccessMemory(rows){
+  if(!Array.isArray(rows))return [];
+  return rows.filter(s=>s&&typeof s.address==='string'&&s.address.length<=350&&gpsPoint(s.point)&&Number.isFinite(s.updatedAt)).slice(0,350).map(s=>{
+   const x=searchIdentity(s);return {address:s.address,point:{lat:s.point.lat,lon:s.point.lon},updatedAt:s.updatedAt,pointSource:'remembered',...(gpsPoint(s.basePoint)&&s.basePointSource!=='remembered'?{basePoint:{lat:s.basePoint.lat,lon:s.basePoint.lon},basePointSource:s.basePointSource||'geocoded'}:{}),searchKind:x.kind,searchName:x.name,searchAddress:x.addressLine,...(x.siret?{searchSiret:x.siret}:{}),...(x.aliases.length?{searchAliases:x.aliases.slice(0,8).map(String)}:{})}
+  });
+ }
+ function rememberAccess(rows,s,point,now=Date.now()){
+  const x=searchIdentity(s);
+  if(!gpsPoint(point)||!x.label||!x.postal)return cleanAccessMemory(rows);
+  const old=cleanAccessMemory(rows).find(r=>sameClient(r,s)),base=old?.basePoint||reusableStop(s)?.point,baseSource=old?.basePointSource||reusableStop(s)?.pointSource||'geocoded';
+  const entry={address:x.label,point:{lat:point.lat,lon:point.lon},updatedAt:now,pointSource:'remembered',...(gpsPoint(base)?{basePoint:base,basePointSource:baseSource}:{}),searchKind:x.kind,searchName:x.name,searchAddress:x.addressLine,searchSiret:x.siret,searchAliases:x.aliases};
+  return cleanAccessMemory([entry,...cleanAccessMemory(rows).filter(r=>!sameClient(entry,r))]);
+ }
+ // Group actual successful validations only. Same client at different stores remains separate.
+ function habitualClients(history,log){
+  const sites=new Map(),bySiret=new Map(),groups=[];
+  for(const s of [...(Array.isArray(log)?log:[]),...historyItems(history).flatMap(t=>stopList(t.stops))]){
+   const x=searchIdentity(s),i=businessIdentity(x);if(x.kind==='address'||!x.name||!i.postal||!gpsPoint(s.point))continue;
+   const key=i.postal+'|'+i.number+'|'+i.street,site=sites.get(key)||[];
+   let g=i.siret?bySiret.get(i.siret):null;if(!g)g=site.find(r=>sameClient(r.identity,s));
+   const stamp=Number(s.at)||0;
+   if(!g){g={sample:null,identity:s,count:0,last:0,seen:new Set()};site.push(g);sites.set(key,site);groups.push(g)}
+   if(i.siret)bySiret.set(i.siret,g);if(stamp&&g.seen.has(stamp))continue;if(stamp)g.seen.add(stamp);
+   const usable=reusableStop(s)||s;g.count++;if(!g.sample||stamp>=g.last)g.sample=usable;g.last=Math.max(g.last,stamp)
+  }
+  return groups.filter(x=>x.sample&&x.count>=2).map(({seen,...g})=>g).sort((a,b)=>b.count-a.count||b.last-a.last);
+ }
+
+ function dedupeSearchResults(items,distance){
+  const isBusiness=x=>!!x.name&&x.kind!=='address';
+  const quality=x=>(x.remembered?250:0)+(x.approximate?0:100)+(x.fav?20:x.saved?10:0)+(businessIdentity(x).number?4:0)+(x.siret?2:0)+(x.addressLine?1:0);
+  const same=(a,b)=>{
+   if(isBusiness(a)!==isBusiness(b))return false;
+   if(!isBusiness(a))return match(a.label,b.label);
+   const x=businessIdentity(a),y=businessIdentity(b);
+   if(x.siret&&x.siret===y.siret)return true;
+   if(x.postal&&y.postal&&x.postal!==y.postal)return false;
+   if(x.street&&y.street&&x.street!==y.street)return false;
+   if(x.number&&y.number&&x.number!==y.number)return false;
+   if(![...x.names].some(n=>y.names.has(n)))return false;
+   if(x.postal&&x.postal===y.postal&&x.street&&x.street===y.street&&x.number&&x.number===y.number)return true;
+   const d=a.point&&b.point?distance(a.point,b.point):Infinity;
+   return Number.isFinite(d)&&d<((!x.street||!y.street||a.approximate||b.approximate)?0.1:0.045);
+  };
+  const groups=[];
+  for(const hit of items){
+   const group=groups.find(g=>g.members.every(x=>same(x,hit)));
+   if(!group){groups.push({best:hit,members:[hit]});continue}
+   group.members.push(hit);
+   const previous=group.best,preferred=quality(hit)>quality(previous)?hit:previous,other=preferred===hit?previous:hit;
+   group.best={...preferred,rank:Math.max(previous.rank||0,hit.rank||0),visits:Math.max(previous.visits||0,hit.visits||0),...(preferred.siret||other.siret?{siret:preferred.siret||other.siret}:{}),...(isBusiness(hit)?{aliases:[...new Set([preferred.name,other.name,...(preferred.aliases||[]),...(other.aliases||[])].filter(Boolean))]}:{})};
+  }
+  return groups.map(g=>g.best).sort((a,b)=>(b.rank+(b.saved?.12:0))-(a.rank+(a.saved?.12:0))||a.d-b.d);
+ }
+ root.HentTools={normalize,match,copy,routeNumbers,dedupeSearchResults,searchIdentity,sameClient,reusableStop,cleanAccessMemory,rememberAccess,habitualClients,parcels,sum,progress,favorite,csv,readImport,periodStats,periodItems,tripStats,historyItems,dayKey,monthKey,activity,importRows,searchText,searchScore};
 })(typeof window!=='undefined'?window:globalThis);

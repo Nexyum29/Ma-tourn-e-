@@ -2,10 +2,11 @@
 (async()=>{
  'use strict';
  const $=id=>document.getElementById(id),cfg=window.HENT_FIREBASE_CONFIG;
- const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile","mt_stats_share","mt_opt_zones"];
- const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles","mt_profile","mt_opt_zones"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:parse(localStorage.getItem("mt_history"),[])});
+ const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile","mt_stats_share","mt_opt_zones","mt_access_memory"];
+ const optionalKeys=new Set(["mt_favorites","mt_profiles","mt_profile","mt_opt_zones","mt_access_memory"]);
+ let historyRaw=null,historyParsed=[];const read=()=>{const raw=localStorage.getItem("mt_history");if(raw!==historyRaw){historyRaw=raw;historyParsed=parse(raw,[])}return {data:Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]).filter(([k,v])=>!optionalKeys.has(k)||v!==null)),history:historyParsed}};
  const parse=(s,f)=>{try{return JSON.parse(s)||f}catch{return f}};
- const hash=async o=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(o))))).map(b=>b.toString(16).padStart(2,"0")).join("");
+ let hashLastText=null,hashLastPromise=null;const hash=async o=>{const serialized=JSON.stringify(o);if(serialized===hashLastText&&hashLastPromise)return hashLastPromise;hashLastText=serialized;const promise=crypto.subtle.digest("SHA-256",new TextEncoder().encode(serialized)).then(buf=>Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join(""));hashLastPromise=promise;try{return await promise}catch(e){if(hashLastPromise===promise){hashLastText=null;hashLastPromise=null}throw e}};
  const get=k=>localStorage.getItem(k),set=(k,v)=>localStorage.setItem(k,v);
  const status=t=>{$("welcomeStatus").textContent=t;$("accountStatus").textContent=t};
  const owner=()=>get("mt_cloud_owner");

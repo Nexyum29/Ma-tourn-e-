@@ -164,7 +164,7 @@
     ensureRaster(){const active=this.satellite?this.ortho:this.raster,other=this.satellite?this.raster:this.ortho;if(this.map.hasLayer(other))this.map.removeLayer(other);if(!this.map.hasLayer(active))active.addTo(this.map)}
     setSatellite(on){this.satellite=!!on;if(this.layer&&!this.pending){toggleOrtho(this.layer.getMaplibreMap(),this.satellite);this.map._hentCredits?.show();}else if(!this.paused)this.ensureRaster()}
     async resume(){this.paused=false;if(this.layer&&!this.pending)return;this.ensureRaster();if(this.layer||this.pending)return;const gen=++this.generation;this.pending=true;this.startupTimer=setTimeout(()=>this.fallback(gen),10000);
-      try{await load();if(this.paused||gen!==this.generation)return;const style=await getStyle('plan');await loadAdapter();if(this.paused||gen!==this.generation)return;
+      try{const [,style]=await Promise.all([load(),getStyle('plan')]);if(this.paused||gen!==this.generation)return;await loadAdapter();if(this.paused||gen!==this.generation)return;
         let pane=this.map.getPane('hentVectorPane');if(!pane){pane=this.map.createPane('hentVectorPane');pane.style.zIndex='201';pane.style.pointerEvents='none'}pane.style.opacity='0';
         const layer=this.L.maplibreGL({style,pane:'hentVectorPane',interactive:false,attribution:ATTR,padding:.08,maxPitch:0,maxZoom:18});this.layer=layer;layer.addTo(this.map);const gl=layer.getMaplibreMap();
         const fail=()=>{if(gen!==this.generation)return;this.fallback(gen)};
@@ -203,6 +203,9 @@
       this.map.once('load',()=>{if(this.dead)return;clearTimeout(this.timer);clearTimeout(this.initialTimer);this.map.addSource('hent-route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-future',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-past',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-alt-lines',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
         const before=this.map.getStyle().layers.find(l=>l.id==='highway-name-minor')?.id;
         const line=(id,color,width,opacity)=>this.map.addLayer({id,type:'line',source:'hent-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':color,'line-width':width,'line-opacity':opacity}},before);
+        this.map.addSource('hent-arrival',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+        this.map.addLayer({id:'hent-arrival-building',type:'fill',source:'hent-arrival',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#159463','fill-opacity':.23,'fill-outline-color':'#008653'}});
+        this.map.addLayer({id:'hent-arrival-access',type:'circle',source:'hent-arrival',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':16,'circle-color':'#5fd49b','circle-opacity':.22,'circle-stroke-width':2,'circle-stroke-color':'#218556'}});
         this.map.addLayer({id:'hent-future-line',type:'line',source:'hent-future',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#92c4fa','line-width':6,'line-opacity':.88}},before);
         this.map.addLayer({id:'hent-past-line',type:'line',source:'hent-past',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#858e96','line-width':6,'line-opacity':.85}},before);
         this.map.addLayer({id:'hent-alt-halo',type:'line',source:'hent-alt-lines',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#f1f8ff','line-width':9,'line-opacity':.95}},before);
@@ -212,10 +215,22 @@
         this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial));
         this.ready=true;toggleOrtho(this.map,this.satellite);this.map.resize();
         const credits=this.container.querySelector('.maplibregl-ctrl-attrib');if(credits){credits.classList.add('maplibregl-compact-show');const button=credits.querySelector('summary');button?.setAttribute('aria-label','Sources de la carte');if(button)button.title='Sources de la carte';let touched=false;button?.addEventListener('click',()=>{touched=true},{once:true});this.creditsTimer=setTimeout(()=>{if(!touched){credits.classList.remove('maplibregl-compact-show');credits.setAttribute('open','')}},5000)}
-        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);this.map.on("moveend",()=>this.renderStops());this.map.on("zoom",()=>this.scaleVehicle());this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
+        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);this.map.on("moveend",()=>{this.renderStops();this.drawArrivalFocus()});this.map.on("idle",()=>{if(this.arrivalPoint&&!this.arrivalBuilding)this.drawArrivalFocus()});this.drawArrivalFocus();this.map.on("zoom",()=>this.scaleVehicle());this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
     }catch(e){this.fail()}}
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
     setSatellite(on){this.satellite=!!on;if(this.ready)toggleOrtho(this.map,this.satellite)}
+    setArrivalFocus(point){this.arrivalPoint=point;this.arrivalBuilding=false;this.arrivalData="";this.drawArrivalFocus()}
+    drawArrivalFocus(){
+      if(!this.ready||this.dead||!this.map?.getSource('hent-arrival'))return;
+      const p=this.arrivalPoint,features=[];
+      if(p){features.push({type:'Feature',properties:{},geometry:{type:'Point',coordinates:[p.lon,p.lat]}});
+        try{const layers=this.map.getStyle().layers.filter(l=>l['source-layer']==='building'&&(l.type==='fill'||l.type==='fill-extrusion')).map(l=>l.id);
+          const f=this.map.getPitch()<5&&layers.length&&this.map.queryRenderedFeatures(this.map.project([p.lon,p.lat]),{layers}).find(x=>['Polygon','MultiPolygon'].includes(x.geometry?.type));
+          if(f){features.push({type:'Feature',properties:{},geometry:f.geometry});this.arrivalBuilding=true}
+        }catch{}
+      }
+      const data={type:'FeatureCollection',features},key=JSON.stringify(data);if(key!==this.arrivalData){this.arrivalData=key;this.map.getSource('hent-arrival').setData(data)}
+    }
     setRoute(geo){this.route=geo;if(this.ready)this.map.getSource('hent-route').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setFuture(geo){this.future=geo;if(this.ready)this.map.getSource('hent-future').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setPast(geo){this.past=geo;if(this.ready)this.map.getSource('hent-past').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
@@ -226,15 +241,15 @@
       for(const f of data?.labels?.features||[]){const el=document.createElement('button');el.type='button';el.className='nav-alt-label';el.textContent=f.properties.label;el.setAttribute('aria-label','Choisir cet itinéraire : '+f.properties.label);el.addEventListener('click',e=>{e.stopPropagation();root.HentChooseAlternative?.(f.properties.idx,f.properties.rev)});this.altMarkers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat(f.geometry.coordinates).addTo(this.map))}
     }
     scaleVehicle(){if(this.car)this.car.getElement().style.setProperty('--vehicle-scale',root.HentNav.vehicleScale(this.map.getZoom()))}
-    setStops(stops){this.positions=stops;this.renderStops()}
+    setStops(stops){this.positions=stops;this.stopRenderKey=null;this.renderStops()}
     renderStops(){
-      if(!this.ready||this.dead)return;this.markers.forEach(m=>m.remove());this.markers=[];
+      if(!this.ready||this.dead)return;const c=this.map.getCenter(),key=[c.lng,c.lat,this.map.getZoom(),this.map.getBearing(),this.map.getPitch(),this.container.clientWidth,this.container.clientHeight].map(x=>Number(x).toFixed(6)).join('|');if(this.stopRenderKey===key)return;this.stopRenderKey=key;this.markers.forEach(m=>m.remove());this.markers=[];
       const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]);return {x:p.x,y:p.y,s,i,active:i===0&&!s._processed}}).filter(Boolean);
       for(const g of root.HentNav.clusterStops(items,44)){
         const first=g.items[0],active=g.items.some(x=>x.active),pending=g.items.filter(x=>!x.s._processed),multi=g.items.length>1,allDone=!pending.length;
         const el=document.createElement('button');el.type='button';el.className='nav-stop-marker'+(allDone?' processed':'')+(active?' active':'')+(multi?' hent-cluster':'');
-        el.textContent=multi?(active?'1+'+(g.items.length-1):String(g.items.length)):(first.s._processed?(first.s._processed==='delivered'?'✓':'×'):String(first.i+1));
-        el.style.setProperty('--stop-color',allDone?'#8d969b':multi?'#286bd6':root.HentStopColor?.(first.s)||'#286bd6');
+        el.textContent=multi?(active?String(g.items.find(x=>x.active).s._number??1)+'+'+(g.items.length-1):String(g.items.length)):String(first.s._number??first.i+1);
+        el.style.setProperty('--stop-color',allDone?'#8d969b':multi?'#218556':root.HentStopColor?.(first.s)||'#218556');
         if(multi&&pending.length<g.items.length&&pending.length)el.classList.add('mixed');
         el.title=multi?g.items.length+' arrêts · '+pending.length+' restants':first.s.address||first.s.name||'';el.setAttribute('aria-label',el.title);
         if(!multi&&root.HentStopLabels==='names'&&first.s.address){const label=document.createElement('span');label.className='nav-marker-label';label.textContent=first.s.address.split(',')[0].slice(0,32);el.append(label)}
@@ -243,7 +258,7 @@
           const same=g.items.every(x=>Math.hypot(x.x-first.x,x.y-first.y)<2);
           if(this.map.getZoom()<17.8&&!same)this.map.easeTo({center,zoom:Math.min(18.5,this.map.getZoom()+2),duration:300});
           else root.HentOpenStopGroup?.(g.items.map(x=>x.s));
-        });this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat(center).addTo(this.map));
+        });this.markers.push(new this.lib.Marker({element:el,anchor:multi?'center':'bottom',offset:multi?[0,0]:[0,-7]}).setLngLat(center).addTo(this.map));
       }
     }
     paintCar(p){if(!this.ready)return;
@@ -253,16 +268,16 @@
     moveCamera(p,duration,force,initial){if(!this.ready||!this.follow)return;
       const sheet=document.getElementById('tour').offsetHeight,top=document.getElementById('navHud').offsetHeight,
         visible=Math.max(30,this.container.clientHeight-top-sheet),
-        padding={top:Math.max(0,top+visible*.32),bottom:Math.max(0,sheet),left:0,right:0};
+        padding={top:Math.max(0,top+(this.arrivalPoint?0:visible*.32)),bottom:Math.max(0,sheet),left:0,right:0};
       // Stable zoom and shortest rotation across north. Native camera easing, one call per useful fix.
-      const options={center:[p.lon,p.lat],bearing:this.flat?0:p.heading,zoom:this.zoom,pitch:this.flat?0:this.zoom>=17.8?24:30,padding};
+      const flat=this.flat||!!this.arrivalPoint,center=this.arrivalPoint?[(p.lon+this.arrivalPoint.lon)/2,(p.lat+this.arrivalPoint.lat)/2]:[p.lon,p.lat];const options={center,bearing:flat?0:p.heading,zoom:this.arrivalPoint?18.5:this.zoom,pitch:flat?0:this.zoom>=17.8?24:30,padding};
       if(!this.cameraStarted||initial){this.cameraStarted=true;this.map.jumpTo(options)}
       else if(duration<=0)this.map.jumpTo(options);else this.map.easeTo({...options,duration:Math.round(duration),easing:root.HentNav.motionEase,essential:true});
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;if(this.ready)this.player.update(p,this.bearing,follow,force)}
     clearPosition(){this.pos=null;this.bearing=0;this.cameraStarted=false;this.map?.stop();this.car?.remove();this.car=null;if(this.ready){this.player?.destroy();this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial))}}
     orient(heading){this.bearing=heading;if(this.ready)this.player.orient(heading,this.follow)}
-    approach(meters,speed,maneuver){this.zoom=root.HentNav.cameraZoom(speed,maneuver,meters,this.zoom)}
+    approach(meters,speed,maneuver){if(!this.arrivalPoint)this.zoom=root.HentNav.cameraZoom(speed,maneuver,meters,this.zoom)}
     release(){this.follow=false;this.map?.stop()}
     setVehicle(id){this.vehicle=id==="dot"?"dot":vehicleId(id);if(this.car){const el=this.car.getElement();el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle)}}
     async refreshTheme(){if(!this.ready||this.dead)return;const seq=(this.themeSeq||0)+1;this.themeSeq=seq;try{const style=await getStyle('nav');if(this.dead||!this.ready||seq!==this.themeSeq)return;for(const layer of style.layers){if(!this.map.getLayer(layer.id))continue;for(const [k,v] of Object.entries(layer.paint||{}))this.map.setPaintProperty(layer.id,k,v);for(const [k,v] of Object.entries(layer.layout||{}))if(k==='visibility')this.map.setLayoutProperty(layer.id,k,v)}}catch(e){/* Retain current map and route on style error. */}}
@@ -317,7 +332,7 @@
         root.Android.nativeMapOpen(this.id,JSON.stringify({...this.initial,heading:0,flat:this.flat,vehicle:this.vehicle,style:JSON.stringify(style)}));
         this.opened=true;
         if(this.satellite)this.setSatellite(true);
-        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);
+        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);if(this.arrivalPoint)this.setArrivalFocus(this.arrivalPoint);
         if(this.pos)this.update(this.pos,this.bearing,this.follow,true);
       }catch{this.fallback()}
     }
@@ -352,7 +367,7 @@
         if(this.dead)return;this.ready=ok;
         this.onReady(ok);this.resolveInitial?.();if(!ok){engineLabel('raster');this.dead=true;if(nativeInstance===this)nativeInstance=null;}
       },this.flat,this.initial,this.vehicle);
-      this.delegate.setSatellite?.(this.satellite);this.delegate.setRoute(this.route);this.delegate.setFuture(this.future);this.delegate.setPast?.(this.past);this.delegate.setAlternatives?.(this.alternatives);this.delegate.zoom=this.zoom;this.delegate.setStops(this.positions);
+      this.delegate.setSatellite?.(this.satellite);this.delegate.setRoute(this.route);this.delegate.setFuture(this.future);this.delegate.setPast?.(this.past);this.delegate.setAlternatives?.(this.alternatives);this.delegate.zoom=this.zoom;this.delegate.setStops(this.positions);this.delegate.setArrivalFocus?.(this.arrivalPoint||null);
       if(this.pos)this.delegate.update(this.pos,this.bearing,this.follow,true);
       if(!this.follow)this.delegate.release();
     }
@@ -364,6 +379,7 @@
       if(root.Android?.nativeSatelliteAvailable?.())this.send('satellite',{on:this.satellite,layers:this.orthoLayers});
       const ign=document.getElementById('navIgnCredits');if(ign)ign.hidden=!this.satellite;
     }
+    setArrivalFocus(point){this.arrivalPoint=point;if(this.delegate)this.delegate.setArrivalFocus?.(point);else if(this.opened)this.send('arrival',point||null)}
     setRoute(geo){this.route=geo;if(this.delegate)this.delegate.setRoute(geo);else if(this.opened)this.send('route',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setFuture(geo){this.future=geo;if(this.delegate)this.delegate.setFuture(geo);else if(this.opened)this.send('future',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setPast(geo){this.past=geo;if(this.delegate)this.delegate.setPast?.(geo);else if(this.opened)this.send('past',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
@@ -372,19 +388,19 @@
       this.positions=stops;this.rev++;
       if(this.delegate)this.delegate.setStops(stops);else if(this.opened){
         // Native rendering only sees coordinates, an ephemeral index and color, never addresses or notes.
-        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,active:idx===0&&!s._processed,processed:!!s._processed,label:s._processed?(s._processed==='delivered'?'✓':'×'):String(idx+1),color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#286bd6',name:root.HentStopLabels==='names'?String(s.address||'').split(',')[0].slice(0,32):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
+        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,active:idx===0&&!s._processed,processed:!!s._processed,label:String(s._number??idx+1),color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556',name:root.HentStopLabels==='names'?String(s.address||'').split(',')[0].slice(0,32):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
         this.send('stops',{rev:this.rev,items});
       }
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;
       if(this.delegate)this.delegate.update(p,this.bearing,follow,force);
-      else if(this.opened)this.send('position',{lat:p.lat,lon:p.lon,heading:this.bearing,follow,force,zoom:this.zoom,timestamp:Number.isFinite(p.timestamp)?p.timestamp:0});
+      else if(this.opened)this.send('position',{lat:p.lat,lon:p.lon,heading:this.bearing,follow,force,zoom:this.arrivalPoint?18.5:this.zoom,speed:Number.isFinite(p.speed)?p.speed:null,accuracy:Number.isFinite(p.accuracy)?p.accuracy:null,timestamp:Number.isFinite(p.timestamp)?p.timestamp:0});
     }
     clearPosition(){this.pos=null;this.bearing=0;if(this.delegate)this.delegate.clearPosition();else if(this.opened)this.send("clearPosition")}
     orient(heading){this.bearing=heading;if(this.delegate)this.delegate.orient(heading);else if(this.pos)this.update(this.pos,heading,this.follow,false)}
     approach(meters,speed,maneuver){
       if(this.delegate){this.delegate.approach(meters,speed,maneuver);return}
-      if(!root.HentNav)return;
+      if(!root.HentNav||this.arrivalPoint)return;
       const desired=root.HentNav.cameraZoom(speed,maneuver,meters,this.zoom);
       if(desired===this.zoom){this.zoomCandidate=null;this.zoomHits=0;return}
       if(this.zoomCandidate!==desired){this.zoomCandidate=desired;this.zoomHits=0}
@@ -409,7 +425,7 @@
       const blocked=[...document.querySelectorAll('#navSpeed,#navLimit,#navView,#navSatellite,#recenter,#navNativeCredits,#navCreditsText,#navIgnCredits')].filter(visible).map(e=>{const r=rect(e);return [r.left/w,r.top/h,r.right/w,r.bottom/h]});
       // Every dialog keeps WebView control, including a stop detail opened from a native marker.
       const modal=[...document.querySelectorAll('[role="dialog"],#pointDialog,#homeModal')].some(visible)||document.body.classList.contains('menu');
-      const o={enabled:!modal&&!document.hidden&&space>20,area:[0,top/h,1,bottom/h],blocked,top:(top+space*.32)/h,bottom:(h-bottom)/h};
+      const o={enabled:!modal&&!document.hidden&&space>20,area:[0,top/h,1,bottom/h],blocked,top:(top+(this.arrivalPoint?0:space*.32))/h,bottom:(h-bottom)/h};
       const key=JSON.stringify(o);if(key!==this.lastLayout){this.lastLayout=key;this.send('layout',o)}
     }
     destroy(){if(this.dead)return;this.clearNative();this.dead=true;this.ready=false;this.delegate?.destroy();this.delegate=null;
