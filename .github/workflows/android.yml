@@ -73,8 +73,8 @@ jobs:
       - name: Nommer le fichier Hent Mat
         run: |
           N=$((100 + GITHUB_RUN_NUMBER))
-          APP_V=$(sed -nE 's#.*<small>v([0-9]+)</small></header>.*#\1#p' index.html | head -n 1)
-          if [[ "$APP_V" =~ ^[0-9]+$ ]]; then
+          APP_V=$(sed -nE 's#.*<small>v([0-9]+(\.[0-9]+)?)</small></header>.*#\1#p' index.html | head -n 1)
+          if [[ "$APP_V" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
             APK_NAME="HentMat-V${APP_V}-build${N}.apk"
             RELEASE_TITLE="Hent Mat V${APP_V} (build ${N})"
           else
