@@ -903,3 +903,13 @@ body:not(.tour) #planOverlay:not(.plan-error){top:50%;left:50%;right:auto;width:
 
 /* V28 — notifications : état local de l’autorisation Android. */
 .delivery-notify-prefs[hidden]{display:none!important}.delivery-notify-prefs{border-top:1px solid var(--theme-line);margin-top:12px;padding-top:12px}.delivery-notify-prefs label{font-weight:700;color:var(--theme-ink)}.delivery-notify-prefs p{margin:4px 0 9px;line-height:1.35}.delivery-notify-prefs button{width:100%}.delivery-notify-prefs button[hidden]{display:none!important}
+
+/* Pilot V28.4: real Android map underneath the existing accessible WebView HUD. */
+html.hent-native-map,body.tour.hent-native-map,body.tour.hent-native-map main,body.tour.hent-native-map #navMap{background:transparent!important}
+body.tour.hent-native-map #map{visibility:hidden!important}
+#navEngine{color:var(--theme-command-ink,#fff);background:var(--theme-command,#14232e);border-radius:11px;padding:7px 9px;font-size:10px;font-weight:700;white-space:nowrap;margin-left:auto}
+#navNativeCredits{align-self:flex-end;margin-bottom:-14px;background:var(--theme-panel,#fff);color:var(--theme-muted,#334a40);border-radius:4px;padding:2px 3px;text-decoration:none;font-size:8px;line-height:1.15;pointer-events:auto;text-align:center;max-width:60%;white-space:normal}
+#nativeGpsPrefs label{display:block;margin:10px 0 5px}
+#nativeGpsPrefs p{font-size:11px;color:var(--theme-muted,#668075);margin:5px 0 10px}
+
+#navNativeCredits a{color:inherit;text-decoration:none}

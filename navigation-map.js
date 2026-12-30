@@ -196,5 +196,117 @@
       else this.map.easeTo({pitch:flat?0:45,bearing:flat?0:this.map.getBearing(),duration:350})}
     destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);clearTimeout(this.initialTimer);clearTimeout(this.creditsTimer);this.resolveInitial?.();if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
   }
+  // V28.4 pilot: MapLibre Native is a renderer, never a second route/validation engine.
+  // The existing WebView renderer stays available instantly if Android cannot open the native map.
+  const nativeCapable=()=>{try{return root.Android?.nativeMapAvailable?.()===true}catch{return false}};
+  function prefersNative(){try{return nativeCapable()&&localStorage.getItem('mt_native_gps')!=='web'}catch{return false}}
+  root.HentNativeGpsAvailable=nativeCapable;root.HentPrefersNativeGps=prefersNative;
+  let nativeInstance=null;
+  root.HentNativeMapEvent=(id,type,data)=>{if(nativeInstance?.id===id)nativeInstance.event(type,data)};
+  function engineLabel(mode){
+    const e=document.getElementById('navEngine');if(e){e.hidden=!mode;e.textContent=mode==='native'?'Carte native':mode==='fallback'?'Carte classique · secours':mode==='loading'?'Carte native…':''}
+    const c=document.getElementById('navNativeCredits');if(c)c.hidden=mode!=='native';
+  }
+  class NativeNavMap{
+    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){
+      this.container=container;this.onFree=onFree;this.onReady=onReady;this.flat=flat;this.initial=initial;this.vehicle=vehicleId(vehicle);
+      this.id=globalThis.crypto?.randomUUID?.()||'map-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+      this.ready=false;this.dead=false;this.mode='loading';this.follow=true;this.bearing=0;this.zoom=17;this.positions=[];this.route=null;this.future=null;this.pos=null;
+      this.rev=0;this.map={resize:()=>{if(this.delegate?.ready)this.delegate.map?.resize();else this.layout()}};
+      this.initialReady=new Promise(r=>this.resolveInitial=r);nativeInstance=this;
+      engineLabel('loading');this.timer=setTimeout(()=>this.fallback(),15000);
+      // Start in a microtask so the caller has assigned navMap before any event.
+      Promise.resolve().then(()=>this.open());
+    }
+    send(name,value=''){
+      if(this.dead&&name!=='close')return;
+      try{root.Android.nativeMapCommand(this.id,name,typeof value==='string'?value:JSON.stringify(value))}
+      catch{if(name!=='close')this.fallback()}
+    }
+    async open(){
+      try{
+        const style=await getStyle('nav');if(this.dead||this.mode!=='loading')return;
+        root.Android.nativeMapOpen(this.id,JSON.stringify({...this.initial,heading:0,flat:this.flat,vehicle:this.vehicle,style:JSON.stringify(style)}));
+        this.opened=true;
+        this.setRoute(this.route);this.setFuture(this.future);this.setStops(this.positions);
+        if(this.pos)this.update(this.pos,this.bearing,this.follow,true);
+      }catch{this.fallback()}
+    }
+    event(type,data){
+      if(this.dead||this.mode==='web')return;
+      if(type==='failed'){this.fallback();return}
+      if(type==='ready'&&this.mode==='loading'){
+        clearTimeout(this.timer);this.mode='native';this.ready=true;this.container.style.display='block';
+        document.documentElement.classList.add('hent-native-map');document.body.classList.add('hent-native-map');
+        this.send('show');engineLabel('native');
+        this.onReady(true);this.layout();
+        this.layoutTimer=setInterval(()=>this.layout(),250);
+        this.layoutObserver=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!this.layoutPending){this.layoutPending=true;requestAnimationFrame(()=>{this.layoutPending=false;this.layout()})}}):null;
+        this.layoutObserver?.observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','class']});
+        this.resolveInitial?.();
+      }else if(type==='free'&&this.mode==='native'){this.follow=false;this.onFree()}
+      else if(type==='stop'&&this.mode==='native'){
+        try{const p=JSON.parse(data),s=this.positions[p.i];if(p.rev===this.rev&&s)root.HentOpenPoint?.(s._ref||s,s._processed||null)}catch{}
+      }
+    }
+    clearNative(){
+      clearTimeout(this.timer);clearInterval(this.layoutTimer);this.layoutObserver?.disconnect();this.opened=false;
+      this.send('close');document.documentElement.classList.remove('hent-native-map');document.body.classList.remove('hent-native-map');
+      if(!this.delegate)this.container.style.display='none';
+    }
+    fallback(){
+      if(this.dead||this.mode==='web')return;
+      this.mode='web';this.ready=false;this.clearNative();engineLabel('fallback');document.body.classList.remove('map3d');
+      this.delegate=new NavMap(this.container,()=>{this.follow=false;this.onFree()},ok=>{
+        if(this.dead)return;this.ready=ok;
+        this.onReady(ok);this.resolveInitial?.();if(!ok){engineLabel('fallback');this.dead=true;if(nativeInstance===this)nativeInstance=null;}
+      },this.flat,this.initial,this.vehicle);
+      this.delegate.setRoute(this.route);this.delegate.setFuture(this.future);this.delegate.setStops(this.positions);
+      if(this.pos)this.delegate.update(this.pos,this.bearing,this.follow,true);
+      if(!this.follow)this.delegate.release();
+    }
+    setRoute(geo){this.route=geo;if(this.delegate)this.delegate.setRoute(geo);else if(this.opened)this.send('route',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
+    setFuture(geo){this.future=geo;if(this.delegate)this.delegate.setFuture(geo);else if(this.opened)this.send('future',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
+    setStops(stops){
+      this.positions=stops;this.rev++;
+      if(this.delegate)this.delegate.setStops(stops);else if(this.opened){
+        // Native rendering only sees coordinates, an ephemeral index and color, never addresses or notes.
+        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,label:s._processed?(s._processed==='delivered'?'✓':'×'):String(idx+1),color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#286bd6',name:root.HentStopLabels==='names'?String(s.address||'').split(',')[0].slice(0,32):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
+        this.send('stops',{rev:this.rev,items});
+      }
+    }
+    update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;
+      if(this.delegate)this.delegate.update(p,this.bearing,follow,force);
+      else if(this.opened)this.send('position',{lat:p.lat,lon:p.lon,heading:this.bearing,follow,force,zoom:this.zoom});
+    }
+    orient(heading){this.bearing=heading;if(this.delegate)this.delegate.orient(heading);else if(this.pos)this.update(this.pos,heading,this.follow,false)}
+    approach(meters){if(Number.isFinite(meters))this.zoom=meters<120?18.2:meters>280?16.9:this.zoom;this.delegate?.approach(meters)}
+    release(){this.follow=false;if(this.delegate)this.delegate.release();else if(this.opened)this.send('release')}
+    setVehicle(id){this.vehicle=vehicleId(id);if(this.delegate)this.delegate.setVehicle(id);else if(this.opened)this.send('vehicle',this.vehicle)}
+    setFlat(flat){this.flat=flat;if(this.delegate)this.delegate.setFlat(flat);else if(this.opened)this.send('flat',flat)}
+    async refreshTheme(){if(this.delegate){this.delegate.refreshTheme();return}const seq=(this.themeSeq||0)+1;this.themeSeq=seq;
+      try{const style=await getStyle('nav');if(!this.dead&&this.opened&&this.mode!=='web'&&seq===this.themeSeq)this.send('theme',JSON.stringify(style))}catch{}}
+    layout(){
+      if(this.dead||this.mode!=='native')return;
+      const w=root.innerWidth,h=root.innerHeight;if(!w||!h)return;
+      const rect=e=>{const r=e?.getBoundingClientRect();return r&&r.width>0&&r.height>0?r:null};
+      const visible=e=>!!e&&!!rect(e)&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).display!=='none';
+      const hud=rect(document.getElementById('navHud')),sheet=rect(document.getElementById('tour'));
+      if(!hud||!sheet)return;
+      const top=Math.max(0,hud.bottom),bottom=Math.min(h,sheet.top),space=Math.max(0,bottom-top);
+      const blocked=[...document.querySelectorAll('#navSpeed,#recenter,#navNativeCredits')].filter(visible).map(e=>{const r=rect(e);return [r.left/w,r.top/h,r.right/w,r.bottom/h]});
+      // Every dialog keeps WebView control, including a stop detail opened from a native marker.
+      const modal=[...document.querySelectorAll('[role="dialog"],#pointDialog,#homeModal')].some(visible)||document.body.classList.contains('menu');
+      const o={enabled:!modal&&!document.hidden&&space>20,area:[0,top/h,1,bottom/h],blocked,top:(top+space*.38)/h,bottom:(h-bottom)/h};
+      const key=JSON.stringify(o);if(key!==this.lastLayout){this.lastLayout=key;this.send('layout',o)}
+    }
+    destroy(){if(this.dead)return;this.clearNative();this.dead=true;this.ready=false;this.delegate?.destroy();this.delegate=null;
+      if(nativeInstance===this)nativeInstance=null;engineLabel('');this.resolveInitial?.();}
+  }
+  root.HentCreateNavMap=function(...args){
+    if(prefersNative())return new NativeNavMap(...args);
+    engineLabel('');return new NavMap(...args);
+  };
+
   root.HentPlanMap=PlanMap;root.HentNavMap=NavMap;
 })(window);
