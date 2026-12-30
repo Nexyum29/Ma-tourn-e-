@@ -44,7 +44,7 @@ body.tour .maplibregl-ctrl-attrib{font-size:10px}
 .nav-stop-marker{background:#fff;border:2px solid #2461d4;color:#21416e;font-weight:800;border-radius:100%;width:30px;height:30px;display:grid;place-items:center;box-shadow:0 2px 6px #0003;font-size:13px}.nav-stop-marker.active{width:40px;height:40px;background:#16885a;color:white;border-color:white;font-size:18px}
 @media(max-height:600px){body.tour main>#navHud{top:5px;left:7px;right:7px}.nav-top{padding:9px 12px;min-height:70px;grid-template-columns:44px 1fr;gap:8px}#navIcon,#navIcon svg{width:42px;height:42px}#navDistance{font-size:25px}#navInstruction{font-size:16px}#navRoad{font-size:12px}.nav-tools .nav-tool,#navMapTools .nav-tool{min-height:34px;padding:6px 10px}#navSpeed{font-size:16px;padding:5px 10px}body.tour main>#tour{padding:10px 12px;max-height:58%}.nav-sheet-handle{display:none}.nav-summary{margin-bottom:5px}.nav-summary b{font-size:18px}.nav-next{padding:6px 0 0}.nav-pin{width:31px;height:31px}#tour h2#tourName{font-size:15px}#tour .nav-actions{margin:5px 0}#tour button#tourDone,#tour button#tourAbsent{min-height:42px}#tour .nav-secondary{margin-top:5px}#tour .nav-secondary button{min-height:33px;padding:6px 3px}}
 #tour{display:none}
-body.tour header,body.tour main>*:not(#map):not(#navMap):not(#navHud):not(#navMapTools):not(#tour):not(#navBoot){display:none!important}
+body.tour header,body.tour main>*:not(#map):not(#navMap):not(#navHud):not(#navMapTools):not(#tour):not(#navBoot):not(#homeModal){display:none!important}
 body.tour main>#navMap{opacity:0;pointer-events:none}
 body.tour.map3d main>#navMap{opacity:1;pointer-events:auto}
 body.tour #tourClose{margin:8px 0 0}
@@ -81,9 +81,8 @@ body:not(.tour) #planOverlay{left:58px}
 .nav-stop-marker.active{background:#206b52;color:white;border:#fff 2px solid}
 
 /* Navigation fluide : quatre actions lorsque la carte vectorielle est active. */
-#tour .nav-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}
-#tour .nav-secondary:has(#navView[hidden]){grid-template-columns:1fr}
-#tour #navView[aria-pressed=true]{background:#365064;color:#fff}
+#tour .nav-secondary{grid-template-columns:1fr 1.15fr .8fr}
+#navMapTools #navView[aria-pressed=true]{background:#365064;color:#fff}
 .nav-car{filter:none}
 
 /* Arrival is a status, never an automatic proof of delivery. */
@@ -907,12 +906,17 @@ body:not(.tour) #planOverlay:not(.plan-error){top:50%;left:50%;right:auto;width:
 /* Pilot V28.4: real Android map underneath the existing accessible WebView HUD. */
 html.hent-native-map,body.tour.hent-native-map,body.tour.hent-native-map main,body.tour.hent-native-map #navMap{background:transparent!important}
 body.tour.hent-native-map #map{visibility:hidden!important}
-#navEngine{color:var(--theme-command-ink,#fff);background:var(--theme-command,#14232e);border-radius:11px;padding:7px 9px;font-size:10px;font-weight:700;white-space:nowrap;margin-left:auto}
-#navNativeCredits{align-self:flex-end;margin-bottom:-14px;background:var(--theme-panel,#fff);color:var(--theme-muted,#334a40);border-radius:4px;padding:2px 3px;text-decoration:none;font-size:8px;line-height:1.15;pointer-events:auto;text-align:center;max-width:60%;white-space:normal}
+#navEngine{color:var(--theme-command-ink,#fff);background:var(--theme-command,#14232e);border-radius:11px;padding:8px 9px;font-size:11px;font-weight:800;white-space:nowrap;margin-left:auto;flex:none;box-shadow:0 3px 12px #20344025}
+.nav-tools .nav-status{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;max-width:calc(100% - 168px)}
+.nav-tools #navMute{flex:none}
+@media(max-width:350px){#navEngine{font-size:10px;padding:7px 6px}.nav-tools{gap:4px}.nav-tools .nav-status{max-width:calc(100% - 145px)}}
+#navNativeCredits{position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);pointer-events:auto}
+#navCreditsText{position:absolute;bottom:42px;left:50%;transform:translateX(-50%);width:min(230px,62vw);box-sizing:border-box;background:var(--theme-surface,#fff);color:var(--theme-ink,#334a40);border:1px solid var(--theme-line,#d4e4d9);border-radius:8px;padding:6px 7px;font-size:11px;line-height:1.35;text-align:center;pointer-events:auto;box-shadow:0 2px 8px #18354824}
+#navCreditsToggle{flex:none;width:36px;height:36px;min-height:36px;padding:0;display:grid;place-items:center;border:1px solid var(--theme-line,#d4e4d9);border-radius:50%;background:var(--theme-surface,#fff);color:var(--theme-ink,#334a40);font-size:19px;font-weight:700;pointer-events:auto;box-shadow:0 2px 8px #18354824}
 #nativeGpsPrefs label{display:block;margin:10px 0 5px}
 #nativeGpsPrefs p{font-size:11px;color:var(--theme-muted,#668075);margin:5px 0 10px}
 
-#navNativeCredits a{color:inherit;text-decoration:none}
+#navNativeCredits a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 
 /* V28.5 – cartographie lisible à toutes les échelles. */
 #navSpeedGroup{display:flex;gap:7px;align-items:flex-end}
@@ -939,3 +943,47 @@ body.tour.hent-native-map #map{visibility:hidden!important}
 #homeModal.detail-map-open #homeDialog{pointer-events:auto}
 body.detail-map-open #homeSheet{visibility:hidden;pointer-events:none}
 body.detail-map-open #homeHeader,body.detail-map-open #mapTools{pointer-events:none}
+
+/* V28.7 – commandes de guidage accessibles sans quitter la navigation. */
+#navMapRight{display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+#navMapTools #navView{width:48px;min-height:44px;padding:4px 2px;font-size:12px;line-height:1.15;font-weight:800;border-radius:12px;pointer-events:auto}
+#navMapTools #navView[hidden],body.tour #homeModal[hidden]{display:none!important}
+#tour .nav-secondary button{min-width:0;white-space:nowrap;font-size:12px}
+body.tour:not(.nav-adding) #homeModal{display:none!important}
+body.nav-adding #homeModal #importOpen,body.nav-adding #homeModal #editPin,body.nav-adding #homeModal .detail-delivery,body.nav-adding #homeModal #editRemove{display:none!important}
+body.nav-adding #homeModal .feature-row:has(#importOpen),body.nav-adding #homeModal .feature-row:has(#editPin){grid-template-columns:1fr}
+body.nav-adding #homeModal .home-veil{pointer-events:auto}
+@media(max-height:600px){#navMapTools #navView{width:44px;min-height:38px}#navMapRight{gap:5px}}
+
+/* Alternate route: lighter than the selected blue track; label is a tap target. */
+.nav-alt-marker{background:none!important;border:0!important;display:grid;place-items:center}
+.nav-alt-label{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:5px 9px;border:2px solid #70aef4;border-radius:12px;background:#fff;color:#164e8e;box-shadow:0 2px 6px #19345238;font-size:12px;font-weight:850;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;pointer-events:auto}
+
+/* V28.7 – livraison / ramasse et bulles d'optimisation manuelles. */
+#stopTypePicker button{min-height:44px}
+#stopTypePicker button[data-kind=pickup][aria-pressed=true]{background:#b28b08;color:#fff;border-color:#956d00}
+.stop-tag.pickup{background:#f8eaca;color:#7a5900;font-weight:800}
+body.pref-dark .stop-tag.pickup{background:#51431b;color:#ffe399}
+#colorPicker{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+#colorPicker[hidden]{display:none}
+#colorPicker .color-swatch{justify-self:center;max-width:100%}
+#homeMapTools #mapBubbles{display:grid;place-items:center}
+#homeMapTools #mapBubbles[aria-pressed=true]{background:var(--theme-accent,#008653);color:#fff}
+#bubblePanel{position:absolute;z-index:1101;left:12px;right:12px;top:82px;background:var(--theme-panel,#fff);color:var(--theme-ink,#183a2e);border:1px solid var(--theme-line,#d4e5db);box-shadow:0 6px 24px #123b272b;border-radius:15px;padding:12px;display:grid;gap:8px;max-width:500px;margin:auto}
+#bubblePanel[hidden],body.tour #bubblePanel{display:none!important}
+#bubblePanel strong,#bubblePanel small{display:block}
+#bubblePanel small{margin-top:3px;color:var(--theme-muted,#5e786e);line-height:1.35}
+.bubble-actions{display:grid;grid-template-columns:minmax(0,1.3fr) 40px minmax(0,1fr) minmax(0,1fr);gap:5px}
+.bubble-actions button{background:var(--theme-soft,#e9f1eb);color:var(--theme-ink,#183a2e);padding:10px 4px;min-height:40px;border:1px solid var(--theme-line,#d4e5db);border-radius:10px;font-size:12px;font-weight:750}
+.bubble-actions #bubbleDone{background:var(--theme-accent,#008653);color:var(--theme-accent-ink,#fff)}
+#bubbleCanvas{position:absolute;inset:0;z-index:700;touch-action:none;cursor:crosshair;background:transparent}
+#bubbleCanvas[hidden]{display:none}
+.bubble-number{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2px solid #fff;color:#fff;font-size:15px;font-weight:800;box-shadow:0 2px 6px #0003}
+
+/* Carte standard / photographie aérienne, sans remplacer le guidage. */
+#homeMapTools .map-satellite,#navMapRight .map-satellite{display:grid;place-items:center;padding:0}
+#navMapRight .map-satellite{width:48px;min-height:44px}
+#homeMapTools #mapSatellite[aria-pressed=true],#navMapRight #navSatellite[aria-pressed=true]{background:var(--theme-accent,#008653);color:#fff}
+#navIgnCredits[hidden]{display:none!important}
+#navNativeCredits:has(#navCreditsToggle[aria-expanded=false]) #navIgnCredits{display:none!important}
+@media(max-height:600px){#navMapRight .map-satellite{width:44px;min-height:36px}}

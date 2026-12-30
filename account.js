@@ -2,8 +2,8 @@
 (async()=>{
  'use strict';
  const $=id=>document.getElementById(id),cfg=window.HENT_FIREBASE_CONFIG;
- const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile","mt_stats_share"];
- const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles","mt_profile"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:parse(localStorage.getItem("mt_history"),[])});
+ const keys=["mt_stops","mt_absents","mt_log","mt_done","mt_start","mt_saved_start","mt_end","mt_endmode","mt_start_mode","mt_origin","mt_planend","mt_svc","mt_prefs","mt_nav_mute","mt_nav_flat","mt_last","mt_legacy_recovery","mt_favorites","mt_profiles","mt_profile","mt_stats_share","mt_opt_zones"];
+ const read=()=>({data:Object.fromEntries(keys.filter(k=>!["mt_favorites","mt_profiles","mt_profile","mt_opt_zones"].includes(k)||localStorage.getItem(k)!==null).map(k=>[k,localStorage.getItem(k)])),history:parse(localStorage.getItem("mt_history"),[])});
  const parse=(s,f)=>{try{return JSON.parse(s)||f}catch{return f}};
  const hash=async o=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(o))))).map(b=>b.toString(16).padStart(2,"0")).join("");
  const get=k=>localStorage.getItem(k),set=(k,v)=>localStorage.setItem(k,v);

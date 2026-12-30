@@ -13,7 +13,7 @@
   const vehicles={arrow:{name:'Flèche',svg:arrowSVG},car:{name:'Voiture',svg:carSVG},van:{name:'Fourgon',svg:vanSVG},truck:{name:'Camion',svg:truckSVG}};
   const vehicleId=id=>Object.prototype.hasOwnProperty.call(vehicles,id)?id:'arrow';
   root.HentVehicleId=vehicleId;
-  root.HentVehicleSVG=id=>vehicles[vehicleId(id)].svg;
+  root.HentVehicleSVG=id=>id==='dot'?'<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><circle cx="32" cy="32" r="24" fill="#d9e8ff" opacity=".8"/><circle cx="32" cy="32" r="12" fill="#286bd6" stroke="#fff" stroke-width="4"/></svg>':vehicles[vehicleId(id)].svg;
   root.HentCarSVG=carSVG;
   root.HentVehiclePicker=function(container,selected,change){
     if(!container)return;
@@ -128,7 +128,24 @@
     if(theme==='contrast'){for(const l of st.layers){if(l.type==='symbol'&&l.layout?.['text-field'])Object.assign(l.paint??={}, {'text-color':'#f1f3f5','text-halo-color':'#171e24','text-halo-width':1.4});if(l.id==='background')Object.assign(l.paint??={}, {'background-color':'#23292e'})}}
     return st;
   }
-  async function getStyle(mode){if(!stylePromise){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);stylePromise=fetch(STYLE,{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Style indisponible');return r.json()}).then(st=>{if(!Array.isArray(st.layers)||!st.sources)throw Error('Style invalide');return st;}).finally(()=>clearTimeout(timer)).catch(e=>{stylePromise=null;throw e})}return makeStyle(await stylePromise,mode);}
+  // IGN orthophotography (France) using the public Géoplateforme WMTS, tile matrix PM.
+  const ORTHO_URL='https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg';
+  const ORTHO_ATTR='© <a href="https://www.ign.fr/">IGN – BD ORTHO®</a>';
+  function orthoStyle(st){
+    const backgrounds=st.layers.filter(l=>['background','fill','fill-extrusion','hillshade','raster'].includes(l.type)).map(l=>({id:l.id,visibility:l.layout?.visibility==='none'?'none':'visible'}));
+    st.sources['hent-ortho']={type:'raster',tiles:[ORTHO_URL],tileSize:256,maxzoom:19,attribution:ORTHO_ATTR};
+    st.layers.unshift({id:'hent-ortho',type:'raster',source:'hent-ortho',layout:{visibility:'none'},paint:{'raster-fade-duration':0}});
+    st.metadata={...(st.metadata||{}),hentOrthoLayers:backgrounds};return st;
+  }
+  function toggleOrtho(gl,on){
+    if(!gl?.getLayer('hent-ortho'))return;
+    const layers=gl.getStyle()?.metadata?.hentOrthoLayers||[];
+    for(const l of layers){if(gl.getLayer(l.id))gl.setLayoutProperty(l.id,'visibility',on?'none':l.visibility)}
+    gl.setLayoutProperty('hent-ortho','visibility',on?'visible':'none');
+  }
+  root.HentOrthoStyle=orthoStyle;root.HentOrthoToggle=toggleOrtho;
+  root.HentOrthoRaster=(L)=>L.tileLayer(ORTHO_URL,{maxNativeZoom:19,maxZoom:19,attribution:ORTHO_ATTR});
+  async function getStyle(mode){if(!stylePromise){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);stylePromise=fetch(STYLE,{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Style indisponible');return r.json()}).then(st=>{if(!Array.isArray(st.layers)||!st.sources)throw Error('Style invalide');return st;}).finally(()=>clearTimeout(timer)).catch(e=>{stylePromise=null;throw e})}return orthoStyle(makeStyle(await stylePromise,mode));}
   root.HentMapStyle=makeStyle;
   // Keep credits visible on display, then make them collapsible. The native
   // Leaflet attribution control continues updating when the provider changes.
@@ -142,15 +159,16 @@
   };
   // Keep the existing Leaflet planner and its numbered/animated markers; replace only its background.
   class PlanMap{
-    constructor(L,map,raster){this.L=L;this.map=map;this.raster=raster;this.layer=null;this.pending=false;this.paused=false;this.generation=0;this.initialReady=new Promise(r=>this.resolveInitial=r);this.resume()}
+    constructor(L,map,raster){this.L=L;this.map=map;this.raster=raster;this.satellite=false;this.ortho=root.HentOrthoRaster(L);this.layer=null;this.pending=false;this.paused=false;this.generation=0;this.initialReady=new Promise(r=>this.resolveInitial=r);this.resume()}
     pois(){const gl=this.layer?.getMaplibreMap?.();if(!gl||this.pending)return [];const result=[];for(const [id,src] of Object.entries(gl.getStyle()?.sources||{})){if(src.type!=='vector')continue;try{for(const f of gl.querySourceFeatures(id,{sourceLayer:'poi'})){const c=f.geometry?.coordinates,p=f.properties||{};if(f.geometry?.type==='Point'&&p.name&&Array.isArray(c)&&c.every(Number.isFinite))result.push({name:p.name,point:{lat:c[1],lon:c[0]},category:p.class||p.subclass||''})}}catch{}}return result}
-    ensureRaster(){if(!this.map.hasLayer(this.raster))this.raster.addTo(this.map)}
+    ensureRaster(){const active=this.satellite?this.ortho:this.raster,other=this.satellite?this.raster:this.ortho;if(this.map.hasLayer(other))this.map.removeLayer(other);if(!this.map.hasLayer(active))active.addTo(this.map)}
+    setSatellite(on){this.satellite=!!on;if(this.layer&&!this.pending){toggleOrtho(this.layer.getMaplibreMap(),this.satellite);this.map._hentCredits?.show();}else if(!this.paused)this.ensureRaster()}
     async resume(){this.paused=false;if(this.layer&&!this.pending)return;this.ensureRaster();if(this.layer||this.pending)return;const gen=++this.generation;this.pending=true;this.startupTimer=setTimeout(()=>this.fallback(gen),10000);
       try{await load();if(this.paused||gen!==this.generation)return;const style=await getStyle('plan');await loadAdapter();if(this.paused||gen!==this.generation)return;
         let pane=this.map.getPane('hentVectorPane');if(!pane){pane=this.map.createPane('hentVectorPane');pane.style.zIndex='201';pane.style.pointerEvents='none'}pane.style.opacity='0';
         const layer=this.L.maplibreGL({style,pane:'hentVectorPane',interactive:false,attribution:ATTR,padding:.08,maxPitch:0,maxZoom:18});this.layer=layer;layer.addTo(this.map);const gl=layer.getMaplibreMap();
         const fail=()=>{if(gen!==this.generation)return;this.fallback(gen)};
-        this.timer=setTimeout(fail,15000);gl.once('load',()=>{if(gen!==this.generation||this.paused)return;clearTimeout(this.timer);clearTimeout(this.startupTimer);pane.style.opacity='1';this.pending=false;this.map.getContainer().classList.add('hent-vector-ready');if(this.map.hasLayer(this.raster))this.map.removeLayer(this.raster);this.map._hentCredits?.show();this.resolveInitial?.();});
+        this.timer=setTimeout(fail,15000);gl.once('load',()=>{if(gen!==this.generation||this.paused)return;clearTimeout(this.timer);clearTimeout(this.startupTimer);pane.style.opacity='1';this.pending=false;toggleOrtho(gl,this.satellite);this.map.getContainer().classList.add('hent-vector-ready');for(const tile of [this.raster,this.ortho])if(this.map.hasLayer(tile))this.map.removeLayer(tile);this.map._hentCredits?.show();this.resolveInitial?.();});
         gl.on('error',()=>{if(this.pending)fail()});gl.on('webglcontextlost',fail);
       }catch(e){if(gen===this.generation)this.fallback(gen)}}
     fallback(gen){if(gen!==this.generation)return;this.suspend();this.paused=false;this.ensureRaster();this.resolveInitial?.()}
@@ -176,27 +194,37 @@
   }
   root.HentMotionPlayer=MotionPlayer;
   class NavMap{
-    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){this.vehicle=vehicleId(vehicle);this.initial=initial;this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.future=null;this.past=null;this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.initialReady=new Promise(r=>this.resolveInitial=r);this.initialTimer=setTimeout(()=>{if(!this.ready)this.fail()},10000);this.start()}
+    constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){this.satellite=false;this.vehicle=vehicle==="dot"?"dot":vehicleId(vehicle);this.initial=initial;this.container=container;this.onFree=onFree;this.onReady=onReady;this.map=null;this.ready=false;this.dead=false;this.positions=[];this.route=null;this.future=null;this.past=null;this.alternatives=null;this.altMarkers=[];this.pos=null;this.markers=[];this.follow=true;this.bearing=0;this.zoom=17;this.flat=flat;this.cameraStarted=false;this.initialReady=new Promise(r=>this.resolveInitial=r);this.initialTimer=setTimeout(()=>{if(!this.ready)this.fail()},10000);this.start()}
     async start(){try{const [lib,style]=await Promise.all([load(),getStyle('nav')]);if(this.dead)return;
       if(typeof lib.supported==='function'&&!lib.supported())throw Error('WebGL indisponible');this.lib=lib;this.container.style.display='block';
       this.map=new lib.Map({container:this.container,style,center:this.pos?[this.pos.lon,this.pos.lat]:[this.initial.lon,this.initial.lat],zoom:this.pos?this.zoom:12,pitch:this.flat?0:30,bearing:0,maxPitch:55,maxZoom:18.5,attributionControl:{compact:true},fadeDuration:0});
       this.map.on('dragstart',e=>{if(e.originalEvent)this.onFree()});this.map.on('zoomstart',e=>{if(e.originalEvent)this.onFree()});this.map.on('rotatestart',e=>{if(e.originalEvent)this.onFree()});
       this.map.on('error',()=>{if(!this.ready)this.fail()});this.map.on('webglcontextlost',()=>this.fail());this.timer=setTimeout(()=>{if(!this.ready)this.fail()},15000);
-      this.map.once('load',()=>{if(this.dead)return;clearTimeout(this.timer);clearTimeout(this.initialTimer);this.map.addSource('hent-route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-future',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-past',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      this.map.once('load',()=>{if(this.dead)return;clearTimeout(this.timer);clearTimeout(this.initialTimer);this.map.addSource('hent-route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-future',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-past',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.map.addSource('hent-alt-lines',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
         const before=this.map.getStyle().layers.find(l=>l.id==='highway-name-minor')?.id;
         const line=(id,color,width,opacity)=>this.map.addLayer({id,type:'line',source:'hent-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':color,'line-width':width,'line-opacity':opacity}},before);
         this.map.addLayer({id:'hent-future-line',type:'line',source:'hent-future',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#92c4fa','line-width':6,'line-opacity':.88}},before);
         this.map.addLayer({id:'hent-past-line',type:'line',source:'hent-past',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#858e96','line-width':6,'line-opacity':.85}},before);
+        this.map.addLayer({id:'hent-alt-halo',type:'line',source:'hent-alt-lines',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#f1f8ff','line-width':9,'line-opacity':.95}},before);
+        this.map.addLayer({id:'hent-alt-line',type:'line',source:'hent-alt-lines',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#70aef4','line-width':6,'line-opacity':.96}},before);
         line('hent-route-halo','#f8fbff',11.5,.98);line('hent-route-outline','#133a82',9,1);line('hent-route-line','#245cc0',6.5,1);
+        this.map.on('click','hent-alt-line',e=>{if(this.map.queryRenderedFeatures(e.point,{layers:['hent-route-line']}).length)return;const f=e.features?.[0];if(f)root.HentChooseAlternative?.(Number(f.properties.idx),Number(f.properties.rev))});
         this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial));
-        this.ready=true;this.map.resize();
+        this.ready=true;toggleOrtho(this.map,this.satellite);this.map.resize();
         const credits=this.container.querySelector('.maplibregl-ctrl-attrib');if(credits){credits.classList.add('maplibregl-compact-show');const button=credits.querySelector('summary');button?.setAttribute('aria-label','Sources de la carte');if(button)button.title='Sources de la carte';let touched=false;button?.addEventListener('click',()=>{touched=true},{once:true});this.creditsTimer=setTimeout(()=>{if(!touched){credits.classList.remove('maplibregl-compact-show');credits.setAttribute('open','')}},5000)}
-        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setStops(this.positions);this.map.on("moveend",()=>this.renderStops());this.map.on("zoom",()=>this.scaleVehicle());this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
+        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);this.map.on("moveend",()=>this.renderStops());this.map.on("zoom",()=>this.scaleVehicle());this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
     }catch(e){this.fail()}}
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
+    setSatellite(on){this.satellite=!!on;if(this.ready)toggleOrtho(this.map,this.satellite)}
     setRoute(geo){this.route=geo;if(this.ready)this.map.getSource('hent-route').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setFuture(geo){this.future=geo;if(this.ready)this.map.getSource('hent-future').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setPast(geo){this.past=geo;if(this.ready)this.map.getSource('hent-past').setData(geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
+    setAlternatives(data){
+      this.alternatives=data;if(!this.ready||this.dead)return;
+      this.map.getSource('hent-alt-lines').setData(data?.lines||{type:'FeatureCollection',features:[]});
+      this.altMarkers.forEach(m=>m.remove());this.altMarkers=[];
+      for(const f of data?.labels?.features||[]){const el=document.createElement('button');el.type='button';el.className='nav-alt-label';el.textContent=f.properties.label;el.setAttribute('aria-label','Choisir cet itinéraire : '+f.properties.label);el.addEventListener('click',e=>{e.stopPropagation();root.HentChooseAlternative?.(f.properties.idx,f.properties.rev)});this.altMarkers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat(f.geometry.coordinates).addTo(this.map))}
+    }
     scaleVehicle(){if(this.car)this.car.getElement().style.setProperty('--vehicle-scale',root.HentNav.vehicleScale(this.map.getZoom()))}
     setStops(stops){this.positions=stops;this.renderStops()}
     renderStops(){
@@ -232,10 +260,11 @@
       else if(duration<=0)this.map.jumpTo(options);else this.map.easeTo({...options,duration:Math.round(duration),easing:root.HentNav.motionEase,essential:true});
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;if(this.ready)this.player.update(p,this.bearing,follow,force)}
+    clearPosition(){this.pos=null;this.bearing=0;this.cameraStarted=false;this.map?.stop();this.car?.remove();this.car=null;if(this.ready){this.player?.destroy();this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial))}}
     orient(heading){this.bearing=heading;if(this.ready)this.player.orient(heading,this.follow)}
     approach(meters,speed,maneuver){this.zoom=root.HentNav.cameraZoom(speed,maneuver,meters,this.zoom)}
     release(){this.follow=false;this.map?.stop()}
-    setVehicle(id){this.vehicle=vehicleId(id);if(this.car){const el=this.car.getElement();el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle)}}
+    setVehicle(id){this.vehicle=id==="dot"?"dot":vehicleId(id);if(this.car){const el=this.car.getElement();el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle)}}
     async refreshTheme(){if(!this.ready||this.dead)return;const seq=(this.themeSeq||0)+1;this.themeSeq=seq;try{const style=await getStyle('nav');if(this.dead||!this.ready||seq!==this.themeSeq)return;for(const layer of style.layers){if(!this.map.getLayer(layer.id))continue;for(const [k,v] of Object.entries(layer.paint||{}))this.map.setPaintProperty(layer.id,k,v);for(const [k,v] of Object.entries(layer.layout||{}))if(k==='visibility')this.map.setLayoutProperty(layer.id,k,v)}}catch(e){/* Retain current map and route on style error. */}}
     setFlat(flat){this.flat=flat;if(!this.ready)return;if(this.follow&&this.pos)this.update(this.pos,this.bearing,true,true);
       else this.map.easeTo({pitch:flat?0:30,bearing:flat?0:this.map.getBearing(),duration:350})}
@@ -248,15 +277,29 @@
   root.HentNativeGpsAvailable=nativeCapable;root.HentPrefersNativeGps=prefersNative;
   let nativeInstance=null;
   root.HentNativeMapEvent=(id,type,data)=>{if(nativeInstance?.id===id)nativeInstance.event(type,data)};
+  let nativeCreditsTimer=null;
+  function setNativeCredits(open){
+    clearTimeout(nativeCreditsTimer);nativeCreditsTimer=null;
+    const t=document.getElementById('navCreditsText'),b=document.getElementById('navCreditsToggle');
+    if(t)t.hidden=!open;
+    if(b)b.setAttribute('aria-expanded',String(open));
+  }
   function engineLabel(mode){
-    const e=document.getElementById('navEngine');if(e){e.hidden=!mode;e.textContent=mode==='native'?'Carte native':mode==='fallback'?'Carte classique · secours':mode==='loading'?'Carte native…':''}
-    const c=document.getElementById('navNativeCredits');if(c)c.hidden=mode!=='native';
+    const labels={native:'Carte native',loading:'Carte native…',web:'Carte web',fallback:'Carte web · secours',raster:'Carte 2D · secours'};
+    const e=document.getElementById('navEngine');if(e){e.hidden=!mode;e.textContent=labels[mode]||'';e.dataset.engine=mode;e.title=mode==='native'?'MapLibre Native (Android)':'Moteur de cartographie : '+(labels[mode]||'')}
+    const c=document.getElementById('navNativeCredits'),b=document.getElementById('navCreditsToggle'),t=document.getElementById('navCreditsText');
+    if(c)c.hidden=mode!=='native';
+    setNativeCredits(mode==='native');
+    if(mode==='native'&&b&&t){
+      b.onclick=()=>setNativeCredits(t.hidden);
+      nativeCreditsTimer=setTimeout(()=>setNativeCredits(false),5000);
+    }
   }
   class NativeNavMap{
     constructor(container,onFree,onReady,flat=false,initial={lat:46.6,lon:2.4},vehicle='arrow'){
-      this.container=container;this.onFree=onFree;this.onReady=onReady;this.flat=flat;this.initial=initial;this.vehicle=vehicleId(vehicle);
+      this.container=container;this.onFree=onFree;this.onReady=onReady;this.satellite=false;this.orthoLayers=[];this.flat=flat;this.initial=initial;this.vehicle=vehicle==="dot"?"dot":vehicleId(vehicle);
       this.id=globalThis.crypto?.randomUUID?.()||'map-'+Date.now()+'-'+Math.random().toString(36).slice(2);
-      this.ready=false;this.dead=false;this.mode='loading';this.follow=true;this.bearing=0;this.zoom=17;this.positions=[];this.route=null;this.future=null;this.past=null;this.pos=null;
+      this.ready=false;this.dead=false;this.mode='loading';this.follow=true;this.bearing=0;this.zoom=17;this.positions=[];this.route=null;this.future=null;this.past=null;this.alternatives=null;this.pos=null;
       this.rev=0;this.map={resize:()=>{if(this.delegate?.ready)this.delegate.map?.resize();else this.layout()}};
       this.initialReady=new Promise(r=>this.resolveInitial=r);nativeInstance=this;
       engineLabel('loading');this.timer=setTimeout(()=>this.fallback(),15000);
@@ -270,10 +313,11 @@
     }
     async open(){
       try{
-        const style=await getStyle('nav');if(this.dead||this.mode!=='loading')return;
+        const style=await getStyle('nav');if(this.dead||this.mode!=='loading')return;this.orthoLayers=style.metadata?.hentOrthoLayers||[];
         root.Android.nativeMapOpen(this.id,JSON.stringify({...this.initial,heading:0,flat:this.flat,vehicle:this.vehicle,style:JSON.stringify(style)}));
         this.opened=true;
-        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setStops(this.positions);
+        if(this.satellite)this.setSatellite(true);
+        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);
         if(this.pos)this.update(this.pos,this.bearing,this.follow,true);
       }catch{this.fallback()}
     }
@@ -283,12 +327,13 @@
       if(type==='ready'&&this.mode==='loading'){
         clearTimeout(this.timer);this.mode='native';this.ready=true;this.container.style.display='block';
         document.documentElement.classList.add('hent-native-map');document.body.classList.add('hent-native-map');
-        this.send('show');engineLabel('native');
+        this.send('show');engineLabel('native');if(this.satellite)this.setSatellite(true);
         this.onReady(true);this.layout();
         this.layoutTimer=setInterval(()=>this.layout(),250);
         this.layoutObserver=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!this.layoutPending){this.layoutPending=true;requestAnimationFrame(()=>{this.layoutPending=false;this.layout()})}}):null;
         this.layoutObserver?.observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','class']});
         this.resolveInitial?.();
+      }else if(type==='alternative'&&this.mode==='native'){try{const p=JSON.parse(data);if(Number.isInteger(p.idx)&&Number.isInteger(p.rev))root.HentChooseAlternative?.(p.idx,p.rev)}catch{}
       }else if(type==='group'&&this.mode==='native'){try{const p=JSON.parse(data);if(p.rev===this.rev&&Array.isArray(p.items))root.HentOpenStopGroup?.(p.items.map(i=>this.positions[i]).filter(Boolean))}catch{}
       }else if(type==='free'&&this.mode==='native'){this.follow=false;this.onFree()}
       else if(type==='stop'&&this.mode==='native'){
@@ -305,15 +350,24 @@
       this.mode='web';this.ready=false;this.clearNative();engineLabel('fallback');document.body.classList.remove('map3d');
       this.delegate=new NavMap(this.container,()=>{this.follow=false;this.onFree()},ok=>{
         if(this.dead)return;this.ready=ok;
-        this.onReady(ok);this.resolveInitial?.();if(!ok){engineLabel('fallback');this.dead=true;if(nativeInstance===this)nativeInstance=null;}
+        this.onReady(ok);this.resolveInitial?.();if(!ok){engineLabel('raster');this.dead=true;if(nativeInstance===this)nativeInstance=null;}
       },this.flat,this.initial,this.vehicle);
-      this.delegate.setRoute(this.route);this.delegate.setFuture(this.future);this.delegate.setPast?.(this.past);this.delegate.zoom=this.zoom;this.delegate.setStops(this.positions);
+      this.delegate.setSatellite?.(this.satellite);this.delegate.setRoute(this.route);this.delegate.setFuture(this.future);this.delegate.setPast?.(this.past);this.delegate.setAlternatives?.(this.alternatives);this.delegate.zoom=this.zoom;this.delegate.setStops(this.positions);
       if(this.pos)this.delegate.update(this.pos,this.bearing,this.follow,true);
       if(!this.follow)this.delegate.release();
+    }
+    setSatellite(on){
+      this.satellite=!!on;
+      if(this.delegate){this.delegate.setSatellite?.(this.satellite);return}
+      if(!this.opened)return;
+      if(this.satellite&&!root.Android?.nativeSatelliteAvailable?.()){this.fallback();return}
+      if(root.Android?.nativeSatelliteAvailable?.())this.send('satellite',{on:this.satellite,layers:this.orthoLayers});
+      const ign=document.getElementById('navIgnCredits');if(ign)ign.hidden=!this.satellite;
     }
     setRoute(geo){this.route=geo;if(this.delegate)this.delegate.setRoute(geo);else if(this.opened)this.send('route',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setFuture(geo){this.future=geo;if(this.delegate)this.delegate.setFuture(geo);else if(this.opened)this.send('future',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
     setPast(geo){this.past=geo;if(this.delegate)this.delegate.setPast?.(geo);else if(this.opened)this.send('past',geo?{type:'Feature',properties:{},geometry:geo}:{type:'FeatureCollection',features:[]})}
+    setAlternatives(data){this.alternatives=data;if(this.delegate)this.delegate.setAlternatives(data);else if(this.opened)this.send('alternatives',data||{lines:{type:'FeatureCollection',features:[]},labels:{type:'FeatureCollection',features:[]}})}
     setStops(stops){
       this.positions=stops;this.rev++;
       if(this.delegate)this.delegate.setStops(stops);else if(this.opened){
@@ -326,6 +380,7 @@
       if(this.delegate)this.delegate.update(p,this.bearing,follow,force);
       else if(this.opened)this.send('position',{lat:p.lat,lon:p.lon,heading:this.bearing,follow,force,zoom:this.zoom,timestamp:Number.isFinite(p.timestamp)?p.timestamp:0});
     }
+    clearPosition(){this.pos=null;this.bearing=0;if(this.delegate)this.delegate.clearPosition();else if(this.opened)this.send("clearPosition")}
     orient(heading){this.bearing=heading;if(this.delegate)this.delegate.orient(heading);else if(this.pos)this.update(this.pos,heading,this.follow,false)}
     approach(meters,speed,maneuver){
       if(this.delegate){this.delegate.approach(meters,speed,maneuver);return}
@@ -339,7 +394,7 @@
       }
     }
     release(){const was=this.follow;this.follow=false;if(this.delegate)this.delegate.release();else if(this.opened&&was)this.send('release')}
-    setVehicle(id){this.vehicle=vehicleId(id);if(this.delegate)this.delegate.setVehicle(id);else if(this.opened)this.send('vehicle',this.vehicle)}
+    setVehicle(id){this.vehicle=id==="dot"?"dot":vehicleId(id);if(this.delegate)this.delegate.setVehicle(id);else if(this.opened)this.send('vehicle',this.vehicle)}
     setFlat(flat){this.flat=flat;if(this.delegate)this.delegate.setFlat(flat);else if(this.opened)this.send('flat',flat)}
     async refreshTheme(){if(this.delegate){this.delegate.refreshTheme();return}const seq=(this.themeSeq||0)+1;this.themeSeq=seq;
       try{const style=await getStyle('nav');if(!this.dead&&this.opened&&this.mode!=='web'&&seq===this.themeSeq)this.send('theme',JSON.stringify(style))}catch{}}
@@ -351,7 +406,7 @@
       const hud=rect(document.getElementById('navHud')),sheet=rect(document.getElementById('tour'));
       if(!hud||!sheet)return;
       const top=Math.max(0,hud.bottom),bottom=Math.min(h,sheet.top),space=Math.max(0,bottom-top);
-      const blocked=[...document.querySelectorAll('#navSpeed,#navLimit,#recenter,#navNativeCredits')].filter(visible).map(e=>{const r=rect(e);return [r.left/w,r.top/h,r.right/w,r.bottom/h]});
+      const blocked=[...document.querySelectorAll('#navSpeed,#navLimit,#navView,#navSatellite,#recenter,#navNativeCredits,#navCreditsText,#navIgnCredits')].filter(visible).map(e=>{const r=rect(e);return [r.left/w,r.top/h,r.right/w,r.bottom/h]});
       // Every dialog keeps WebView control, including a stop detail opened from a native marker.
       const modal=[...document.querySelectorAll('[role="dialog"],#pointDialog,#homeModal')].some(visible)||document.body.classList.contains('menu');
       const o={enabled:!modal&&!document.hidden&&space>20,area:[0,top/h,1,bottom/h],blocked,top:(top+space*.32)/h,bottom:(h-bottom)/h};
@@ -362,7 +417,9 @@
   }
   root.HentCreateNavMap=function(...args){
     if(prefersNative())return new NativeNavMap(...args);
-    engineLabel('');return new NavMap(...args);
+    engineLabel('web');
+    const [container,onFree,onReady,...options]=args;
+    return new NavMap(container,onFree,ok=>{engineLabel(ok?'web':'raster');onReady(ok)},...options);
   };
 
   root.HentPlanMap=PlanMap;root.HentNavMap=NavMap;

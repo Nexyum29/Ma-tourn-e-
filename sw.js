@@ -1,5 +1,5 @@
-const CACHE='hentmat-gps-v28.6-shell';
-const FILES=['./','./index.html','./privacy.html','./navigation.css?v=28.6','./navigation.js?v=28.6','./navigation-map.js?v=28.6','./search-zone.js?v=28.6','./poi-index.js?v=28.6','./bretagne-postal.json','./bretagne-postal-zones.geojson','./tour-engine.js?v=28.6','./tour-tools.js?v=28.6','./firebase-config.js','./stats-collector.js?v=28.6','./account.js?v=28.6','./leaflet-maplibre-gl.js','./manifest.webmanifest','./logo-hent-mat.png','./icon-192.png','./icon-512.png','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+const CACHE='hentmat-gps-v28.7-shell';
+const FILES=['./','./index.html','./privacy.html','./navigation.css?v=28.7','./navigation.js?v=28.7','./navigation-map.js?v=28.7','./search-zone.js?v=28.7','./poi-index.js?v=28.7','./bretagne-postal.json','./bretagne-postal-zones.geojson','./tour-engine.js?v=28.7','./tour-tools.js?v=28.7','./firebase-config.js','./stats-collector.js?v=28.7','./account.js?v=28.7','./leaflet-maplibre-gl.js','./manifest.webmanifest','./logo-hent-mat.png','./icon-192.png','./icon-512.png','https://unpkg.com/leaflet@1.9.4/dist/leaflet.css','https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 const SDK='https://www.gstatic.com/firebasejs/10.14.1/';
 const OPTIONAL=[SDK+'firebase-app.js',SDK+'firebase-auth.js',SDK+'firebase-firestore.js','https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css','https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js'];
 const absolute=p=>new URL(p,self.registration.scope).href;

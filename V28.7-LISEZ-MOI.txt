@@ -1,0 +1,43 @@
+HENT MAT V28.7 – AJOUT D'ARRÊTS ET REPRISE GPS
+
+- Bouton Vue 2D / Vue 3D au-dessus du recentrage, intégré aux zones de toucher réservées dans le moteur natif.
+- Ajouter une adresse sans quitter le guidage. Recherche habituelle et favoris, réglages de l'arrêt, possibilité d'en ajouter plusieurs. À l'enregistrement / fermeture de la recherche après ajout, réoptimisation automatique des arrêts restants si le GPS confirme l'immobilité.
+- Bouton Réoptimiser visible directement en bas du GPS. Les livrés et absents restent inchangés. L'ordre actuel reste valable si le calcul échoue ou si le véhicule repart ; les nouveaux arrêts sont gardés. Les actions d'ajout et de réoptimisation sont réservées à l'arrêt.
+- Reprise GPS : arrêt de l'ancienne surveillance, rejet des callbacks et fixes antérieurs, nouvelle position récente (précision initiale de 30 m ou meilleure), abandon de l'ancien trajet en cours de guidage et recalcul depuis la nouvelle position. Pas d'interpolation à partir d'une ancienne position. Pas de cap inventé : un point bleu remplace temporairement le véhicule lorsque son orientation n'est pas établie.
+- Native Android : la première localisation n'est plus lue dans getLastKnownLocation ; rejet des mesures antérieures à la nouvelle demande, prise en compte de la qualité du cap. Le rendu peut effacer sa position et ses transitions en attendant une nouvelle mesure.
+- Sources cartographiques natives visibles pendant 5 secondes puis accessibles via une icône d’information ; badge du moteur réellement utilisé (Carte native / Carte web / secours) visible en permanence dans le guidage.
+- Le guidage continue à préférer le trajet rapide ; les données et le moteur d'optimisation existants sont conservés.
+- Tests locaux JavaScript et navigateur mobile avec GNSS/routage simulés. La compilation Android signée et le test réel sur le téléphone restent à effectuer avant validation de la version.
+
+COMPLÉMENTS V28.7 – 30 décembre 2026
+
+Navigation
+- Les itinéraires bis réellement proposés par le moteur de routage sont affichés en bleu clair, avec l’écart estimé en minutes. Une pression sur le tracé ou son étiquette sélectionne le trajet sans changer le prochain client ni réordonner les arrêts. Le trajet bis disparaît s'il ne correspond plus à la position actuelle.
+- GPS Android : sources fused et GPS demandées simultanément, rejet des positions anciennes, très imprécises ou incohérentes, contrôle du cap. Le guidage attend une mesure fiable et reprend depuis la position réelle. La précision dépend du signal et du téléphone. Pas de trafic en temps réel ajouté.
+
+Tournée
+- Livraison cochée par défaut ; Ramasse en doré réservé (indisponible pour les livraisons). 12 couleurs pour les livraisons, dont rose. Type conservé dans la fiche et l'historique.
+- Nouveau bouton sur la carte : entourer les arrêts au doigt. Les bulles sont numérotées dans l’ordre du dessin (12 max.). Optimisation à l’intérieur de chaque bulle, puis passage à la suivante ; les arrêts non entourés viennent à la fin. En cas de chevauchement, la première bulle prime. Les priorités d’arrêt sont respectées à l’intérieur de la bulle ; l’action explicite « aller maintenant » reste prioritaire.
+- Suppression du raccourci Livré sur la fiche. Retour Android ferme d'abord les panneaux ouverts ; à la racine, le comportement Android habituel est conservé.
+- Statistiques personnelles, historique, compteurs de progression et récapitulatifs : 1 arrêt = 1, même si plusieurs colis. Les anciennes quantités et le champ facultatif sont conservés pour compatibilité. Le partage administratif facultatif (stats-collector.js) n’a pas été modifié.
+
+Recherche
+- Recherche professionnelle : retrait des mots de catégorie dans une seconde requête et contrôle des correspondances par nom, enseigne et commune. Entrées de secours vérifiées :
+  Marionnaud : 23 Grand Rue, 29600 Morlaix ;
+  Exatourne : 13 rue de Paris, 29600 Morlaix ;
+  Pâtisserie Traon : 24 place Cornic, 29600 Morlaix.
+  Les coordonnées sont résolues par géocodage, pas codées en dur.
+- La recherche reste dépendante des annuaires et du géocodage ; la disponibilité réelle des trois résultats doit être testée sur téléphone.
+
+Validation
+- Tests unitaires JS, bridge natif simulé et Chromium mobile passés : sélection d’un trajet bis, reprise GPS, sauvegarde ramasse, 12 couleurs, retour fiche, dessin de deux bulles, optimisation dans leur ordre, statistiques par arrêt, historique.
+- Android : pas de SDK/Gradle local, compilation signée et test roulant à réaliser.
+- Oracle : pas de serveur disponible ; alerte existante maintenue. Aucun changement de serveur.
+- Publication autorisée par Florian via GitHub après les tests locaux et vérification de la signature par CI.
+
+
+DERNIERS AJOUTS – V28.7
+- Recalage visuel sur la chaussée possible au démarrage à l’arrêt à proximité de l’itinéraire, selon la précision réelle ; cap affiché aligné en mouvement seulement lorsque cohérent. Le GPS brut reste utilisé par les calculs, sans déplacer artificiellement un véhicule hors itinéraire.
+- Vue aérienne/hybride optionnelle : BD ORTHO® IGN, tuiles Géoplateforme WMTS (France) et noms de rues issus de la carte libre. Bouton de couches sur la carte de préparation et en navigation ; changement sans recréer la route. Le choix reste mémorisé sur cet appareil. Si rendu vectoriel indisponible, la vue photo raster fonctionne sans les étiquettes vectorielles.
+- Android : service de premier plan de type localisation pendant le GPS uniquement. Une mesure récente est reçue par le bridge au retour sur l'écran, sans interrompre une surveillance native active. Le service utilise la notification existante, s'arrête à la sortie du guidage/fermeture de l'application et ne redémarre pas seul. Aucune permission de localisation permanente. Une mesure de plus de cinq secondes est rejetée. Si le service est indisponible : acquisition GPS habituelle.
+- Tests simulés supplémentaires : bascule aérienne planner/navigation, conservation du tracé, rappel de mesure récente après changement d’application, rejet d’une mesure périmée, mode de secours. Les photos réelles IGN, la durée de reprise native et le comportement de la notification doivent être validés sur un appareil Android ; les données et le GPS/routage sont simulés localement.

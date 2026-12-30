@@ -97,8 +97,14 @@
     const routeHeading=matchedSegment?bearing(matchedSegment.a,matchedSegment.b):null;
     // A very small visual snap is permitted only with a precise, consistent
     // measurement. The raw fix remains the source of all guidance decisions.
-    const canSnap=!!(chosen&&!off&&speed>=1.5&&accuracy<=22&&offset<=Math.min(12,accuracy+4)&&Number.isFinite(pos.heading)&&Number.isFinite(routeHeading)&&Math.abs(((routeHeading-pos.heading+540)%360)-180)<55);
-    return {info:initialReverse?{title:"Rejoignez le tracé en sécurité",road:"",icon:"wait"}:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute,wrongDirection,missedTurn,point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,visualHeading:canSnap?routeHeading:null,heading:routeHeading,matched:!!(chosen&&!off&&!initialReverse),offset};
+    const stationary=Number.isFinite(pos.speed)&&pos.speed<1.5;
+    const alignedMotion=speed>=1.5&&movingHeading!==null&&Number.isFinite(routeHeading)&&Math.abs(angleDelta(routeHeading,movingHeading))<55;
+    // Near the intended departure, a stationary fix may be placed on the road
+    // within its uncertainty. A moving fix must also agree with the road direction.
+    const canSnap=!!(chosen&&!off&&!initialReverse&&accuracy<=28&&
+      (stationary?offset<=Math.min(23,Math.max(8,accuracy+6)):alignedMotion&&offset<=Math.min(19,accuracy+6)));
+    const visualHeading=canSnap&&alignedMotion?routeHeading:null;
+    return {info:initialReverse?{title:"Rejoignez le tracé en sécurité",road:"",icon:"wait"}:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute,wrongDirection,missedTurn,point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,visualHeading,heading:routeHeading,matched:!!(chosen&&!off&&!initialReverse),offset};
   }
   // Display only: interpolate between confirmed fixes, never predict future GPS coordinates.
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -106,7 +112,7 @@
   const norm=a=>((a%360)+360)%360;
   // GPS bearing is useful only at speed, never a stationary compass bearing.
   function reliableHeading(pos){
-    return pos&&Number.isFinite(pos.heading)&&pos.heading>=0&&pos.heading<360&&Number.isFinite(pos.speed)&&pos.speed>=3&&Number.isFinite(pos.accuracy)&&pos.accuracy<=22?pos.heading:null;
+    return pos&&Number.isFinite(pos.heading)&&pos.heading>=0&&pos.heading<360&&Number.isFinite(pos.speed)&&pos.speed>=3&&Number.isFinite(pos.accuracy)&&pos.accuracy<=22&&(!Number.isFinite(pos.headingAccuracy)||pos.headingAccuracy<=25)&&(!Number.isFinite(pos.speedAccuracy)||pos.speedAccuracy<=2.5)?pos.heading:null;
   }
   function routeQuery(pos,directed=true,alternatives=true){
     const h=directed?reliableHeading(pos):null;
@@ -132,6 +138,67 @@
     if(mode==='shortest')return pool.slice().sort((a,b)=>a.route.distance-b.route.distance||a.route.duration-b.route.duration)[0];
     if(mode==='balanced'){const max=fastest.route.duration+Math.min(60,Math.max(15,fastest.route.duration*.08));return pool.filter(a=>a.route.duration<=max).sort((a,b)=>a.route.distance-b.route.distance||a.route.duration-b.route.duration)[0]}
     return fastest;
+  }
+  // Match a candidate without moving a cursor onto an unrelated or ambiguous road.
+  function routeAnchor(n,pos){
+    if(!n?.segments?.length||!pos||!Number.isFinite(pos.accuracy)||pos.accuracy>30)return null;
+    const h=reliableHeading(pos),p=[pos.lon,pos.lat],limit=Math.min(32,Math.max(14,pos.accuracy+7)),candidates=[];
+    for(const seg of n.segments){const c=projection(seg,p);if(c.d<=limit&&(h===null||Math.abs(angleDelta(h,bearing(seg.a,seg.b)))<=75))candidates.push(c)}
+    candidates.sort((a,b)=>a.d-b.d);const c=candidates[0];if(!c||candidates.some(x=>x.d<=c.d+5&&Math.abs(x.along-c.along)>90))return null;return c;
+  }
+  function remainingRouteSeconds(n,progress){
+    const seg=n.segments.find(s=>s.at+s.len>progress);if(!seg)return 0;
+    const i=seg.step,start=n.maneuvers[i].at,end=n.maneuvers[i+1]?.at??n.total;
+    return (n.maneuvers[i].step.duration||0)*clamp((end-progress)/Math.max(1,end-start),0,1)+n.maneuvers.slice(i+1).reduce((a,m)=>a+(m.step.duration||0),0);
+  }
+  // Sample the upcoming alternative at bounded intervals; put the time badge
+  // on a genuinely different road, never on a section shared by the blue path.
+  function alternativeLabel(primary,other,progress,primaryProgress){
+    const remaining=other.total-progress,main=primary.segments.filter(s=>s.at+s.len>=primaryProgress-20);
+    if(remaining<35||!main.length)return null;
+    const stride=Math.max(24,remaining/45);let idx=0,best=null;
+    for(let d=progress+Math.min(18,remaining/3);d<other.total-8;d+=stride){
+      while(idx<other.segments.length-1&&other.segments[idx].at+other.segments[idx].len<d)idx++;
+      const seg=other.segments[idx],t=clamp((d-seg.at)/seg.len,0,1),point=[seg.a[0]+(seg.b[0]-seg.a[0])*t,seg.a[1]+(seg.b[1]-seg.a[1])*t];
+      let separation=Infinity;for(const m of main){separation=Math.min(separation,projection(m,point).d);if(separation<25)break}
+      if(separation<35)continue;
+      const score=Math.min(180,separation)-(d-progress)*.004;
+      if(!best||score>best.score)best={point,score};
+    }
+    return best?.point||null;
+  }
+  function timeDelta(seconds){const n=Math.round(Math.abs(seconds)/60);return n===0?'≈ 0 min':(seconds<0?'−':'+')+n+' min'}
+  function routeOptions(routes,selected,pos){
+    const result=[selected];for(const r of routes||[]){if(r===selected.route||result.length>=3)continue;
+      const c=chooseRoute([r],pos);if(c&&(!selected.forward||c.forward)&&!result.some(x=>x.route.geometry.coordinates.length===r.geometry.coordinates.length&&JSON.stringify(x.route.geometry.coordinates)===JSON.stringify(r.geometry.coordinates)))result.push(c);
+    }return result;
+  }
+  function alternativeViews(main,options,pos){
+    if(!main||!pos||pos.accuracy>30)return [];
+    const primaryProgress=main.progress||0,base=remainingRouteSeconds(main,primaryProgress),out=[];
+    for(let i=0;i<options.length;i++){const c=options[i];if(c.route===main.route)continue;const a=routeAnchor(c.nav,pos);if(!a)continue;
+      const point=alternativeLabel(main,c.nav,a.along,primaryProgress);if(!point)continue;
+      // Do not place two time labels on top of each other.
+      if(out.some(v=>dist(v.point,point)<65))continue;
+      const geometry=splitRoute({...c.nav,progress:a.along}).ahead;if(!geometry)continue;
+      const delta=remainingRouteSeconds(c.nav,a.along)-base;out.push({idx:i,geometry,point,label:timeDelta(delta),delta,progress:a.along});
+      if(out.length>=2)break;
+    }return out;
+  }
+  // Reject isolated location teleports rather than hiding them with map animation.
+  // A new area may be established after repeated, mutually consistent precise fixes.
+  class FixGate{
+    constructor(){this.last=null;this.pending=null}
+    accept(pos){
+      if(!this.last){this.last=pos;return true}
+      const prev=this.last,dt=(pos.timestamp-prev.timestamp)/1000;if(dt<=0)return false;
+      const d=dist([prev.lon,prev.lat],[pos.lon,pos.lat]),speed=Math.max(Number.isFinite(prev.speed)?prev.speed:0,Number.isFinite(pos.speed)?pos.speed:0);
+      const plausible=Math.max(45,(Math.max(28,speed*1.6)+8)*dt+prev.accuracy+pos.accuracy);
+      if(dt<=8&&d>plausible){const p=this.pending;this.pending=pos;
+        if(!p||pos.accuracy>20||p.accuracy>20||pos.timestamp-p.timestamp<300||pos.timestamp-p.timestamp>2500||dist([p.lon,p.lat],[pos.lon,pos.lat])>Math.max(22,(pos.timestamp-p.timestamp)/1000*35+pos.accuracy+p.accuracy))return false;
+      }
+      this.pending=null;this.last=pos;return true;
+    }
   }
   // A response computed from an old location may point behind a moving van.
   // If the latest fix has advanced, require a plausible match to its early
@@ -170,7 +237,7 @@
       const selected=chooseRoute(data?.routes,start,mode);
       if(!selected)throw Error('Trajet indisponible');
       const current=latest();
-      if(routeFitsPosition(selected.nav,start,current)){selected.nav.reverseDeparture=!selected.forward;return {...selected,from:start}};
+      if(routeFitsPosition(selected.nav,start,current)){selected.nav.reverseDeparture=!selected.forward;return {...selected,from:start,options:routeOptions(data.routes,selected,start)}};
       if(refreshed||!current)throw Error('Position modifiée pendant le calcul');
       start=current;directed=true;refreshed=true;
     }
@@ -351,5 +418,5 @@
       return null;
     }
   }
-  const api={reliableHeading,routeQuery,chooseRoute,routeFitsPosition,liveRoute,vehicleScale,cameraZoom,splitRoute,clusterStops,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
+  const api={FixGate,routeAnchor,remainingRouteSeconds,alternativeViews,routeOptions,timeDelta,reliableHeading,routeQuery,chooseRoute,routeFitsPosition,liveRoute,vehicleScale,cameraZoom,splitRoute,clusterStops,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

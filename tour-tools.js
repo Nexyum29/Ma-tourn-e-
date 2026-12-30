@@ -5,7 +5,7 @@
  const sum=list=>list.reduce((n,s)=>n+parcels(s),0);
  const progress=(log,absents,stops)=>{const delivered=sum(log),absent=sum(absents),left=sum(stops),total=delivered+absent+left;return{delivered,absent,left,total,pct:total?Math.round((delivered+absent)/total*100):0}};
  const copy=s=>JSON.parse(JSON.stringify(s));
- const favorite=s=>({address:s.address,point:copy(s.point),from:s.from||'',to:s.to||'',dur:s.dur??'',constraint:s.constraint||'',priority:s.priority||'auto',color:s.color||'blue',pointSource:s.pointSource||'',accessNote:String(s.accessNote||'').slice(0,160),...(s.searchKind?{searchKind:s.searchKind,searchName:s.searchName||'',searchAddress:s.searchAddress||''}:{})});
+ const favorite=s=>({address:s.address,point:copy(s.point),from:s.from||'',to:s.to||'',dur:s.dur??'',constraint:s.constraint||'',priority:s.priority||'auto',color:s.color||'blue',kind:s.kind==='pickup'?'pickup':'delivery',pointSource:s.pointSource||'',accessNote:String(s.accessNote||'').slice(0,160),...(s.searchKind?{searchKind:s.searchKind,searchName:s.searchName||'',searchAddress:s.searchAddress||''}:{})});
  const match=(a,b)=>normalize(a)===normalize(b);
  function csv(text){
   text=text.replace(/^\uFEFF/,'');const line=text.split(/\r?\n/,1)[0],sep=line.includes(';')?';':line.includes('\t')?'\t':',';let rows=[],row=[],cell='',quoted=false;
@@ -38,9 +38,9 @@
  const monthKey=v=>dayKey(v).slice(0,7);
  const historyItems=history=>Array.isArray(history)?history.filter(t=>t&&Number.isFinite(+new Date(Number(t.date)))&&Number(t.date)>0):[];
  const stopList=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[];
- function tripStats(t){
+ function tripStats(t,byStop=false){
   const delivered=stopList(t.stops),absent=stopList(t.absents),left=stopList(t.left),times=[...delivered,...absent].map(s=>Number(s.at)).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
-  const a=sum(delivered),b=sum(absent),c=sum(left);
+  const a=byStop?delivered.length:sum(delivered),b=byStop?absent.length:sum(absent),c=byStop?left.length:sum(left);
   return {delivered:a,absent:b,left:c,deliveredStops:delivered.length,absentStops:absent.length,leftStops:left.length,stops:delivered.length+absent.length,totalStops:delivered.length+absent.length+left.length,total:a+b+c,first:times[0]??null,last:times.at(-1)??null,span:times.length>=2?Math.max(0,times.at(-1)-times[0]):null};
  }
  function periodItems(history,period,now=new Date()){
@@ -50,7 +50,7 @@
  }
  function periodStats(history,period,now=new Date()){
   const items=periodItems(history,period,now),tot={trips:items.length,delivered:0,absent:0,left:0,stops:0,deliveredStops:0,absentStops:0,leftStops:0,days:0},days=new Map();
-  for(const t of items){const x=tripStats(t);for(const k of ['delivered','absent','left','stops','deliveredStops','absentStops','leftStops'])tot[k]+=x[k];const day=dayKey(+t.date);days.set(day,(days.get(day)||0)+x.delivered)}
+  for(const t of items){const x=tripStats(t,true);for(const k of ['delivered','absent','left','stops','deliveredStops','absentStops','leftStops'])tot[k]+=x[k];const day=dayKey(+t.date);days.set(day,(days.get(day)||0)+x.delivered)}
   tot.days=days.size;tot.daily=tot.days?tot.delivered/tot.days:null;tot.perTrip=tot.trips?tot.delivered/tot.trips:null;tot.success=tot.delivered+tot.absent?tot.delivered/(tot.delivered+tot.absent):null;tot.processed=tot.delivered+tot.absent+tot.left?(tot.delivered+tot.absent)/(tot.delivered+tot.absent+tot.left):null;
   tot.best=[...days].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]||null;return tot;
  }
@@ -66,7 +66,7 @@
   }else{
    title=period==='all'?'Activité · 12 derniers mois':'Activité de l’année';const base=new Date(now.getFullYear(),period==='all'?now.getMonth()-11:0,1);const count=period==='all'?12:now.getMonth()+1;for(let i=0;i<count;i++){const d=new Date(base.getFullYear(),base.getMonth()+i,1),key=monthKey(d);push(key,month(d),t=>monthKey(+t.date)===key)}
   }
-  for(const t of items){const bin=bins.find(b=>b.test(t));if(!bin)continue;const x=tripStats(t);bin.delivered+=x.delivered;bin.absent+=x.absent;bin.left+=x.left;bin.trips++}
+  for(const t of items){const bin=bins.find(b=>b.test(t));if(!bin)continue;const x=tripStats(t,true);bin.delivered+=x.delivered;bin.absent+=x.absent;bin.left+=x.left;bin.trips++}
   return {title,bins:bins.map(({test,...b})=>b)};
  }
  // Expansion prudente des abréviations courantes et classement tolérant

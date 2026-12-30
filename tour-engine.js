@@ -82,8 +82,30 @@
     let sum=0,p=0;for(const i of order){const d=table[p]?.[i+1];if(!Number.isFinite(d)||d<0)return null;sum+=d;p=i+1}
     if(ret!=null){const d=table[p]?.[ret];if(!Number.isFinite(d)||d<0)return null;sum+=d}return sum
   }
-  async function optimize(M,list,dep,svc,ret,check=()=>{},pause={},forced=-1){
-    const ids=list.map((_,i)=>i),c=compile(list,svc,pause),ranks=ids.map(i=>i===forced?-1:priority(list[i]));
+  // Polygons are drawn in order on the planning map. The first containing
+  // polygon wins, and non-enclosed stops form the last group. Priority is
+  // evaluated within each group; an explicit "go now" still overrides it.
+  function cleanZones(raw){
+    if(!Array.isArray(raw))return [];
+    return raw.slice(0,12).filter(Array.isArray).map(poly=>poly.slice(0,160).filter(p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180).map(p=>({lat:p.lat,lon:p.lon}))).filter(poly=>{
+      if(poly.length<3)return false;const origin=poly[0];let area=0;
+      for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];area+=(a.lon-origin.lon)*(b.lat-origin.lat)-(b.lon-origin.lon)*(a.lat-origin.lat)}
+      return Math.abs(area)>1e-12
+    })
+  }
+  function containsPoint(poly,p){
+    if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return false;
+    let inside=false;
+    for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+      const a=poly[j],b=poly[i],dx=b.lon-a.lon,dy=b.lat-a.lat,ux=p.lon-a.lon,uy=p.lat-a.lat,len=dx*dx+dy*dy;
+      if(len>0&&Math.abs(dx*uy-dy*ux)<=1e-10*Math.sqrt(len)&&ux*dx+uy*dy>=0&&ux*dx+uy*dy<=len)return true;
+      if((a.lat>p.lat)!==(b.lat>p.lat)&&p.lon<(b.lon-a.lon)*(p.lat-a.lat)/(b.lat-a.lat)+a.lon)inside=!inside;
+    }return inside
+  }
+  const zoneIndex=(p,zones)=>zones.findIndex(poly=>containsPoint(poly,p));
+  function zoneRank(s,zones){const i=zoneIndex(s.point,zones);return (i<0?zones.length:i)*3+priority(s)}
+  async function optimize(M,list,dep,svc,ret,check=()=>{},pause={},forced=-1,zones=[]){
+    zones=cleanZones(zones);const ids=list.map((_,i)=>i),c=compile(list,svc,pause),ranks=ids.map(i=>i===forced?-1:zoneRank(list[i],zones));
     const group=o=>o.slice().sort((a,b)=>ranks[a]-ranks[b]),score=o=>evaluate(o,M,c,dep,ret,false);
     const greedy=smart=>{
       const left=[...ids],o=[];let p=0,t=dep;
@@ -138,5 +160,5 @@
     }
     check();return best
   }
-  const api={simulate,optimize,priority,remainingEnd,remainingSchedule,sumArcs,better};root.HentTour=api;if(typeof module!=='undefined')module.exports=api;
+  const api={simulate,optimize,priority,remainingEnd,remainingSchedule,sumArcs,better,containsPoint,zoneIndex,zoneRank,cleanZones};root.HentTour=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
