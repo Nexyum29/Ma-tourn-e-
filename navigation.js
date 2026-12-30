@@ -414,8 +414,8 @@
   // The planner keeps one badge per stop. Small, deterministic screen-space
   // offsets separate neighbours without changing their actual route coordinates.
   function plannerPins(items,zoom,bounds={},withLabels=true){
-    const size=zoom<14?18:zoom<16?20:zoom<17?24:28,height=Math.round(size*.82),half=height/2,gap=2,stem=5,baseY=-(half+stem);
-    const maxShift=zoom<14?36:zoom<17?42:50;
+    const size=zoom<14?21:zoom<16?23:zoom<17?27:31,height=Math.round(size*.82),half=height/2,gap=2,stem=5,baseY=-(half+stem);
+    const maxShift=zoom<14?55:zoom<17?62:70;
     const intersect=(a,b,pad=0)=>a.left<b.right+pad&&a.right>b.left-pad&&a.top<b.bottom+pad&&a.bottom>b.top-pad;
     const rect=(x,y,w,h=w)=>({left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2});
     const left=bounds.left??0,right=bounds.right??Infinity,top=bounds.top??0,bottom=bounds.bottom??Infinity;

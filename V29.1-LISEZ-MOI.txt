@@ -1,0 +1,15 @@
+HENT MAT — V29.1
+Base : V29 (build 151).
+Retours utilisateur :
+- Toucher le repère d’un autre arrêt ouvre sa fiche même si une fiche est déjà ouverte.
+- Les modifications valides s’enregistrent immédiatement, sans bouton Enregistrer l’arrêt ni confirmation de changement de fiche. Les horaires restent validés dans leur dialogue pour exclure les plages incohérentes.
+- Le retour/la fermeture/le glissement ramènent à la tournée sans confirmation.
+- Carte de préparation : silhouette pointée vers le haut = Premier ; forme G habituelle = Auto ; silhouette pointée vers le bas = Dernier. Numéro et couleur conservés ; après traitement, repère gris avec numéro.
+- En navigation : le bouton Terminer et réoptimiser reste disponible lors de l’ajout d’adresses.
+Tests : browser-stop-switch.py, browser-detail-fit.py, browser-nav-regression.py (Chromium mobile avec données et GPS simulés). Tous passés. Appareil Android réel non testé.
+
+Retours complémentaires :
+- GPS MapLibre natif : nouvelle couche Android de repères individuels G, sans fusion en grosses bulles. Contour/numéro/point d'ancrage et tige, priorité premier/dernier, couleur de livraison/ramasse, gris et numéro pour les arrêts traités. Étiquettes numéro et rue selon zoom et préférence; pression sur un repère = actions GPS du client correspondant, sans imposer un changement d'itinéraire.
+- Même rendu sur la carte GPS web de secours et la carte Leaflet. Taille des repères augmentée de 3 px à chaque niveau de zoom, déplacement limité des étiquettes proches ; coordonnées GPS inchangées.
+- Bulles d'optimisation : rouvrir le panneau, toucher la bulle à modifier, déplacer les 4 poignées sur le contour. Échelle modifiable horizontalement/verticalement, carte verrouillée pendant le geste, ordre des bulles conservé et changement enregistré au relâchement.
+- Tests complémentaires réussis : browser-bubble-resize.py, browser-gps-pins.py, browser-nav-regression.py, test-native-map.cjs (pont JavaScript simulé). Test de 17 points exactement superposés : 17 étiquettes sans recouvrement en zoom 12. Compilation et signature contrôlées par le pipeline Android avant publication de l’APK ; essai du rendu natif en circulation réelle à effectuer.

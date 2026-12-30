@@ -279,7 +279,7 @@ body:not(.tour) #planOverlay{top:64px;left:12px;right:12px;z-index:1250}
 .config-selection .selected{background:#dcefe1;color:#216c3f;border:1px solid #89b89a}
 .config-actions{display:grid;gap:7px}
 .config-actions pre:empty{display:none}
-#configDone,#editSave,#editRemove{margin-top:11px}
+#configDone,#editRemove{margin-top:11px}
 .home-note{font-size:11px;color:#7a887c;line-height:1.4;margin:12px 0 3px}
 .detail-title{display:flex;align-items:center;gap:12px;padding:7px 0 10px;border-bottom:1px solid #e5ece5}
 .detail-title .stop-order{width:37px;height:37px;flex-shrink:0;font-size:17px}
@@ -1069,7 +1069,7 @@ body.nav-adding #homeDialog[data-page="detail"] .detail-quick-actions{display:no
 #detailFooter #detailMessage:empty{display:none}
 .detail-footer-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .detail-footer-actions:has(#editAddNext[hidden]){grid-template-columns:minmax(0,1fr)}
-#homeDialog[data-page="detail"] :is(#editSave,#editAddNext){margin:0;min-height:43px;padding:7px 10px;font-size:14px;border-radius:11px}
+#homeDialog[data-page="detail"] :is(#editFinishNav,#editAddNext){margin:0;min-height:43px;padding:7px 10px;font-size:14px;border-radius:11px}
 #homeDialog[data-page="detail"] #editAddNext{width:auto}
 #homeDialog.detail-collapsed #detailPage{display:block;flex:0 1 auto;padding-bottom:0;overflow:hidden}
 .detail-schedule-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
@@ -1103,7 +1103,7 @@ body.pref-dark .schedule-error{color:#ffb4b4}
  #homeDialog[data-page="detail"] .detail-quick-actions button{min-height:36px;font-size:11px;padding:5px 2px}
  #homeDialog[data-page="detail"] #colorPicker .color-swatch{height:28px}
  #homeDialog[data-page="detail"] .detail-amounts input{height:34px;min-height:34px}
- #homeDialog[data-page="detail"] :is(#editSave,#editAddNext){min-height:40px}
+ #homeDialog[data-page="detail"] :is(#editFinishNav,#editAddNext){min-height:40px}
 }
 /* Contrastes lisibles dans les six thèmes, y compris le thème sombre. */
 #homeDialog[data-page="detail"] :is(#stopTypePicker,#priorityPicker) button{color:var(--theme-muted)}
@@ -1132,3 +1132,20 @@ body.pref-dark #homeDialog[data-page="detail"] #editRemove{background:#3e252a;co
 .habitual-heading{font-weight:800;color:var(--theme-accent,#008653);margin:7px 4px 3px}.access-memory-hint{margin:2px 0;font-weight:600}.memory-row{display:flex;align-items:center;gap:8px;justify-content:space-between;border-bottom:1px solid var(--theme-line,#d4e5db);padding:9px 0;text-align:left}.memory-row span{flex:1;font-size:13px;font-weight:650;overflow-wrap:anywhere}.memory-row button{width:auto;min-width:76px;padding:8px;font-size:12px}
 
 body.nav-arrival-focus #arrivalCard{border:1px solid var(--theme-accent,#008653);background:var(--theme-soft,#e2f0e7)}body.nav-arrival-focus #navInstruction{font-size:clamp(16px,4.4vw,25px)}
+
+/* Pointages prioritaires : silhouette en pointe, avec numéro et couleur inchangés. */
+.hent-plan-pin[data-priority="first"] .hent-pin-badge{border-radius:0;clip-path:polygon(50% 0,100% 29%,100% 100%,0 100%,0 29%);padding-top:4px;background:var(--pin-color);border:0;color:var(--pin-ink,#fff);box-shadow:none}
+.hent-plan-pin[data-priority="last"] .hent-pin-badge{border-radius:0;clip-path:polygon(0 0,100% 0,100% 71%,50% 100%,0 71%);padding-bottom:4px;background:var(--pin-color);border:0;color:var(--pin-ink,#fff);box-shadow:none}
+#detailFooter:not(:has(#editFinishNav:not([hidden]),#editAddNext:not([hidden]),#detailMessage:not(:empty))){display:none}
+#detailFooter:has(#editFinishNav[hidden]) .detail-footer-actions{grid-template-columns:minmax(0,1fr)}
+#detailFooter .detail-footer-actions:has(#editFinishNav[hidden]):has(#editAddNext[hidden]){display:none}
+#homeDialog[data-page="detail"] #editAddNext{width:100%}
+
+/* A sizeable touch target surrounds a small, visible resize grip. */
+.bubble-resize-handle{background:transparent!important;display:grid;place-items:center;cursor:grab;touch-action:none!important}
+.bubble-resize-handle:active{cursor:grabbing}
+.bubble-resize-dot{box-sizing:border-box;width:17px;height:17px;border-radius:50%;background:#fff;border:3px solid var(--bubble-color,#138468);box-shadow:0 1px 5px #122e3155;pointer-events:none}
+.hent-plan-pin[data-active="true"] .hent-pin-badge{outline:2px solid var(--pin-color);outline-offset:1px}
+.hent-nav-stop-wrap{width:1px;height:1px;overflow:visible;pointer-events:none}
+
+.hent-nav-stop-wrap .hent-pin-badge{width:100%;height:100%;min-width:0;min-height:0;margin:0;}

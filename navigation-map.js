@@ -244,21 +244,21 @@
     setStops(stops){this.positions=stops;this.stopRenderKey=null;this.renderStops()}
     renderStops(){
       if(!this.ready||this.dead)return;const c=this.map.getCenter(),key=[c.lng,c.lat,this.map.getZoom(),this.map.getBearing(),this.map.getPitch(),this.container.clientWidth,this.container.clientHeight].map(x=>Number(x).toFixed(6)).join('|');if(this.stopRenderKey===key)return;this.stopRenderKey=key;this.markers.forEach(m=>m.remove());this.markers=[];
-      const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]);return {x:p.x,y:p.y,s,i,active:i===0&&!s._processed}}).filter(Boolean);
-      for(const g of root.HentNav.clusterStops(items,44)){
-        const first=g.items[0],active=g.items.some(x=>x.active),pending=g.items.filter(x=>!x.s._processed),multi=g.items.length>1,allDone=!pending.length;
-        const el=document.createElement('button');el.type='button';el.className='nav-stop-marker'+(allDone?' processed':'')+(active?' active':'')+(multi?' hent-cluster':'');
-        el.textContent=multi?(active?String(g.items.find(x=>x.active).s._number??1)+'+'+(g.items.length-1):String(g.items.length)):String(first.s._number??first.i+1);
-        el.style.setProperty('--stop-color',allDone?'#8d969b':multi?'#218556':root.HentStopColor?.(first.s)||'#218556');
-        if(multi&&pending.length<g.items.length&&pending.length)el.classList.add('mixed');
-        el.title=multi?g.items.length+' arrêts · '+pending.length+' restants':first.s.address||first.s.name||'';el.setAttribute('aria-label',el.title);
-        if(!multi&&root.HentStopLabels==='names'&&first.s.address){const label=document.createElement('span');label.className='nav-marker-label';label.textContent=first.s.address.split(',')[0].slice(0,32);el.append(label)}
-        const center=this.map.unproject([g.x,g.y]);
-        el.addEventListener('click',e=>{e.stopPropagation();if(!multi){root.HentOpenPoint?.(first.s._ref||first.s,first.s._processed||null);return}this.onFree();
-          const same=g.items.every(x=>Math.hypot(x.x-first.x,x.y-first.y)<2);
-          if(this.map.getZoom()<17.8&&!same)this.map.easeTo({center,zoom:Math.min(18.5,this.map.getZoom()+2),duration:300});
-          else root.HentOpenStopGroup?.(g.items.map(x=>x.s));
-        });this.markers.push(new this.lib.Marker({element:el,anchor:multi?'center':'bottom',offset:multi?[0,0]:[0,-7]}).setLngLat(center).addTo(this.map));
+      const mode=root.HentStopLabels||'auto',zoom=this.map.getZoom(),show=mode!=='numbers-only'&&zoom>=(mode==='names'?15:16);
+      const short=s=>String(root.HentStopTitle?.(s)||s.address||'').slice(0,60);
+      const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]);const label=String(s._number??i+1)+' · '+short(s);return {x:p.x,y:p.y,s,i,status:s._processed,active:i===0&&!s._processed,label,labelWidth:Math.min(188,18+label.length*6)}}).filter(Boolean);
+      const top=document.getElementById('navHud')?.offsetHeight||0,bottom=this.container.clientHeight-(document.getElementById('tour')?.offsetHeight||0);
+      for(const pin of root.HentNav.plannerPins(items,zoom,{left:0,right:this.container.clientWidth,top,bottom},show)){
+        const {s,i,dx,dy,size,height}=pin,label=String(s._number??i+1),color=s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556';
+        const el=document.createElement('div');el.className='hent-nav-stop-wrap';
+        const visual=document.createElement('span');visual.className='hent-plan-pin'+(s._processed?' processed':'');visual.dataset.priority=s._processed?'auto':s.priority||'auto';visual.dataset.active=String(pin.active);const rgb=/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4):[0,0,0];visual.style.setProperty('--pin-ink',.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?'#101b19':'#fff');
+        for(const [k,v] of Object.entries({'--pin-color':color,'--pin-size':size+'px','--pin-height':height+'px','--pin-x':dx+'px','--pin-y':dy+'px','--pin-length':Math.hypot(dx,dy)+'px','--pin-angle':Math.atan2(dy,dx)+'rad'}))visual.style.setProperty(k,v);
+        const line=document.createElement('span');line.className='hent-pin-line';const anchor=document.createElement('span');anchor.className='hent-pin-anchor';
+        const body=document.createElement('span');body.className='hent-pin-body';const badge=document.createElement('button');badge.type='button';badge.className='hent-pin-badge'+(label.length>=3?' three-digit':'');badge.textContent=label;badge.setAttribute('aria-label',label+' · '+short(s));badge.style.padding=visual.dataset.priority==='first'?'4px 0 0':visual.dataset.priority==='last'?'0 0 4px':'0';body.append(badge);
+        if(pin.label){const text=document.createElement('span');text.className='hent-pin-label shown';text.textContent=label+' · '+short(s);text.style.setProperty('--label-shift',pin.label.dx+'px');body.append(text)}
+        visual.append(line,anchor,body);el.append(visual);
+        body.addEventListener('click',e=>{e.stopPropagation();root.HentOpenPoint?.(s._ref||s,s._processed||null)});
+        this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map));
       }
     }
     paintCar(p){if(!this.ready)return;
@@ -387,9 +387,10 @@
     setStops(stops){
       this.positions=stops;this.rev++;
       if(this.delegate)this.delegate.setStops(stops);else if(this.opened){
-        // Native rendering only sees coordinates, an ephemeral index and color, never addresses or notes.
-        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,active:idx===0&&!s._processed,processed:!!s._processed,label:String(s._number??idx+1),color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556',name:root.HentStopLabels==='names'?String(s.address||'').split(',')[0].slice(0,32):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
-        this.send('stops',{rev:this.rev,items});
+        // Local Android bridge receives only map-display metadata, never customer notes.
+        const mode=root.HentStopLabels||'numbers-only';
+        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,active:idx===0&&!s._processed,processed:!!s._processed,label:String(s._number??idx+1),color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556',priority:s._processed?'auto':s.priority==='first'||s.priority==='last'?s.priority:'auto',name:mode==='names'||mode==='auto'?String(root.HentStopTitle?.(s)||s.address||'').slice(0,60):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
+        this.send('stops',{rev:this.rev,mode,items});
       }
     }
     update(p,heading,follow=true,force=false){this.pos=p;this.bearing=heading??this.bearing;this.follow=follow;
