@@ -1,0 +1,14 @@
+HENT MAT V28.5 – GPS NATIF ET CARTOGRAPHIE
+
+- Même moteur de calcul OSRM, stockage Firebase, journal et validations qu'en V28.4. Même application Android, même signature et dépendances.
+- Taille du curseur variable selon le zoom, en natif et en secours web/raster.
+- Groupes d'arrêts proches sur les cartes principales et GPS. Le groupe affiche le nombre total ; « 1+n » identifie le prochain arrêt et ses voisins. Les groupes mixtes indiquent aussi les arrêts traités. Toucher pour zoomer, ou ouvrir la liste si les coordonnées sont identiques/proches au zoom maximal.
+- Relief des bâtiments en perspective au niveau rue, désactivable dans Navigation ; numéros de voirie selon les données OpenFreeMap disponibles.
+- Zoom adaptatif à la vitesse, distance de manœuvre et distance restante ; caméra légèrement inclinée à proximité du client. Une manipulation manuelle laisse la carte libre jusqu'au recentrage.
+- Portions parcourues grises pendant la session GPS, calculées sur le parcours suivi et non comme traces GPS exportables ; prochain tronçon bleu. Numéro de sortie des ronds-points selon les instructions OSRM.
+- Limitation OSM indicative : option à activer dans Paramètres > Navigation ; requête d'une zone approximative à Overpass, sans adresse ou trace GPS. Limite numérique explicite uniquement, refus en cas de route ambiguë, GPS peu précis, condition horaire, données manquantes ou perte de connexion. Signal visuel rouge, annonce facultative, sans interrompre une instruction de guidage. Toujours respecter la signalisation réelle. Cette source publique de test doit être évaluée avant diffusion importante.
+- Déplacement manuel des lignes avec animation, respect du mouvement réduit ; carte manipulable derrière la fiche d'arrêt, sans changer l'arrêt sélectionné ni perdre les champs.
+- Pas de nouvelle bibliothèque Android. Données de vitesse temporaires et requêtes limitées ; aucune localisation supplémentaire en arrière-plan.
+- Tests automatisés JavaScript, logique de guidage, clustering, stockage, limites, notifications et navigateur mobile avec sources réseau simulées. Les conditions réelles de conduite, disponibilité/couverture des limitations, rendu natif et consommation de batterie doivent être vérifiés sur téléphone.
+
+Carte hors connexion complète, satellite, relief du terrain, choix de voies et trafic restent à étudier.

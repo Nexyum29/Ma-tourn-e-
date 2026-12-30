@@ -10,7 +10,7 @@
     if(t==='arrive')return {title:'Arrivée à destination',road:'',icon:'flag'};
     if(t==='depart')return {title:'Prenez la route',road,icon:'straight'};
     if(t==='exit roundabout'||t==='exit rotary')return {title:'Sortez du rond-point',road,icon:'slightRight'};
-    if(t.includes('roundabout')||t==='rotary')return {title:m.exit?'Rond-point, sortie '+m.exit:'Au rond-point',road,icon:'round'};
+    if(t.includes('roundabout')||t==='rotary'||t==='rotary turn')return {title:m.exit?'Rond-point, '+m.exit+(m.exit===1?'re':'e')+' sortie':'Au rond-point',road,icon:'round',exit:Number.isInteger(m.exit)&&m.exit>0&&m.exit<=20?m.exit:null};
     if(d==='uturn')return {title:'Faites demi-tour',road,icon:'uturn'};
     const side=d.includes('left')?'gauche':d.includes('right')?'droite':'';
     if(t==='fork'||t==='on ramp'||t==='off ramp'||t==='merge')return {title:(t==='off ramp'?'Prenez la sortie':t==='merge'?'Insérez-vous':'Prenez la voie')+(side?' à '+side:''),road,icon:side==='gauche'?'slightLeft':side==='droite'?'slightRight':'straight'};
@@ -76,7 +76,7 @@
     // A very small visual snap is permitted only with a precise, consistent
     // measurement. The raw fix remains the source of all guidance decisions.
     const canSnap=!!(chosen&&!off&&speed>=1.5&&accuracy<=22&&offset<=Math.min(12,accuracy+4)&&Number.isFinite(pos.heading)&&Number.isFinite(routeHeading)&&Math.abs(((routeHeading-pos.heading+540)%360)-180)<55);
-    return {info:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute:n.offCount>=(accuracy<=30?3:4)&&now-n.offSince>=(accuracy<=30?2800:5000),point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,heading:routeHeading};
+    return {info:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute:n.offCount>=(accuracy<=30?3:4)&&now-n.offSince>=(accuracy<=30?2800:5000),point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,heading:routeHeading,matched:!!(chosen&&!off),offset};
   }
   // Display only: interpolate between confirmed fixes, never predict future GPS coordinates.
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
@@ -170,5 +170,92 @@
     let result=arr;while(result.length&&JSON.stringify(result).length>maxChars)result=result.slice(0,-1);
     return result
   }
-  const api={dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
+  // Rendering helpers. Never mutate the route, stop order or GPS decisions.
+  function vehicleScale(zoom){return clamp(.38+(zoom-9)*.07,.38,1)}
+  function cameraZoom(speed,maneuver,remaining,previous=17){
+    speed=Number.isFinite(speed)?Math.max(0,speed):0;
+    let desired=speed>=24?15.7:speed>=16?16.2:speed>=9?16.7:17.2;
+    if(Number.isFinite(maneuver)&&maneuver<Math.max(70,speed*6))desired=Math.max(desired,17.4);
+    if(Number.isFinite(remaining)&&remaining<140&&speed<10)desired=Math.max(desired,18);
+    if(Number.isFinite(remaining)&&remaining<45&&speed<4)desired=18.4;
+    return Math.abs(desired-previous)<.22?previous:desired;
+  }
+  function splitRoute(n){
+    const past=[],ahead=[];if(!n?.segments?.length)return {past:null,ahead:n?.route?.geometry||null};
+    const push=(list,p)=>{const a=list.at(-1);if(!a||a[0]!==p[0]||a[1]!==p[1])list.push(p)};
+    for(const seg of n.segments){
+      const t=clamp((n.progress-seg.at)/seg.len,0,1);
+      if(t>0){push(past,seg.a);push(past,[seg.a[0]+(seg.b[0]-seg.a[0])*t,seg.a[1]+(seg.b[1]-seg.a[1])*t])}
+      if(t<1){push(ahead,[seg.a[0]+(seg.b[0]-seg.a[0])*t,seg.a[1]+(seg.b[1]-seg.a[1])*t]);push(ahead,seg.b)}
+    }
+    const geo=c=>c.length>=2?{type:'LineString',coordinates:c}:null;
+    return {past:geo(past),ahead:geo(ahead)};
+  }
+  // Aggregate in screen space, independent of coordinates and zoom. A group
+  // always retains its underlying stop identities, including identical points.
+  function clusterStops(items,radius=42){
+    const groups=[];
+    for(const item of items){
+      if(!Number.isFinite(item.x)||!Number.isFinite(item.y))continue;
+      let nearest=null,best=radius;
+      for(const g of groups){const d=Math.hypot(g.x-item.x,g.y-item.y);if(d<best){nearest=g;best=d}}
+      if(!nearest){groups.push({x:item.x,y:item.y,items:[item]});continue}
+      nearest.items.push(item);
+      if(!nearest.items[0].active){nearest.x=nearest.items.reduce((v,p)=>v+p.x,0)/nearest.items.length;nearest.y=nearest.items.reduce((v,p)=>v+p.y,0)/nearest.items.length}
+    }
+    // Merge groups whose centers now overlap.
+    for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;){
+      const a=groups[i],b=groups[j];if(Math.hypot(a.x-b.x,a.y-b.y)>=radius){j++;continue}
+      a.items.push(...b.items);groups.splice(j,1);
+      const active=a.items.find(p=>p.active);a.x=active?.x??a.items.reduce((v,p)=>v+p.x,0)/a.items.length;a.y=active?.y??a.items.reduce((v,p)=>v+p.y,0)/a.items.length;j=i+1;
+    }
+    return groups;
+  }
+  // Public OSM road tags: only explicit numeric, unconditional road limits.
+  // Never substitute OSRM travel speed, a road-class default, or guess from a town.
+  function roadLimit(tags,direction){
+    if(!tags||Object.keys(tags).some(k=>k.startsWith('maxspeed:')&&(k.includes('conditional')||k.includes('variable'))))return null;
+    const raw=tags[direction?'maxspeed:forward':'maxspeed:backward']??tags.maxspeed;
+    if(typeof raw!=='string'||!/^\d{1,3}$/.test(raw.trim()))return null;
+    const v=Number(raw);return v>=5&&v<=130?v:null;
+  }
+  function matchedRoadLimit(ways,pos,result){
+    if(!result?.matched||result.off||!Number.isFinite(result.heading)||!Number.isFinite(pos.accuracy)||pos.accuracy>18||result.offset>12)return null;
+    const p=[pos.lon,pos.lat],candidates=[];
+    for(const way of ways||[]){
+      let best=null;const coords=way.geometry||[];
+      for(let j=1;j<coords.length;j++){const a=[coords[j-1].lon,coords[j-1].lat],b=[coords[j].lon,coords[j].lat],len=dist(a,b);if(!Number.isFinite(len)||len<.5)continue;
+        const q=projection({a,b,len,at:0},p);if(q.d>20)continue;
+        const angle=Math.abs(angleDelta(result.heading,bearing(a,b))),dir=angle<=90,aligned=Math.min(angle,180-angle)<=32;
+        // Nearby intersecting roads are ambiguity, not proof of a limit.
+        const v=roadLimit(way.tags,dir);
+        if(!best||q.d<best.d)best={d:q.d,v,aligned};
+      }
+      if(best)candidates.push(best);
+    }
+    candidates.sort((a,b)=>a.d-b.d);const first=candidates[0];if(!first||!first.aligned||first.d>Math.min(12,pos.accuracy+3)||first.v===null)return null;
+    if(candidates.some(x=>x!==first&&x.d<=first.d+7&&(!x.aligned||x.v!==first.v)))return null;
+    return first.v;
+  }
+  // A coarse cell, not a customer's address or a GPS trace, is sent on opt-in.
+  class RoadLimits {
+    constructor(fetcher=(...args)=>globalThis.fetch(...args)){this.fetcher=fetcher;this.cache=new Map();this.last=-Infinity;this.pending=null;this.generation=0}
+    cell(p){const step=.02,y=Math.floor(p.lat/step)*step,x=Math.floor(p.lon/step)*step;return {key:y.toFixed(2)+','+x.toFixed(2),bbox:[y-.003,x-.003,y+step+.003,x+step+.003].map(v=>v.toFixed(3)).join(',')}}
+    reset(){this.generation++;this.pending?.controller.abort();this.pending=null}
+    get(p,now=Date.now()){
+      const cell=this.cell(p),cached=this.cache.get(cell.key);
+      if(cached&&now-cached.at<1800000)return cached.ways;
+      if(this.pending||now-this.last<45000||!this.fetcher)return null;
+      this.last=now;const generation=this.generation,controller=new AbortController();this.pending={controller};
+      const query='[out:json][timeout:12];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"]('+cell.bbox+');out geom;';
+      const timer=setTimeout(()=>controller.abort(),15000);
+      Promise.resolve().then(()=>this.fetcher('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(query),{signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})).then(r=>r.ok?r.json():Promise.reject(Error('OSM'))).then(data=>{
+        if(this.generation!==generation||!Array.isArray(data.elements)||data.remark)return;
+        this.cache.set(cell.key,{at:now,ways:data.elements.filter(e=>e.type==='way'&&Array.isArray(e.geometry))});
+        while(this.cache.size>12)this.cache.delete(this.cache.keys().next().value);
+      }).catch(()=>{}).finally(()=>{clearTimeout(timer);if(this.pending?.controller===controller)this.pending=null});
+      return null;
+    }
+  }
+  const api={vehicleScale,cameraZoom,splitRoute,clusterStops,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

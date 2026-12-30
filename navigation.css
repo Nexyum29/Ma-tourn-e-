@@ -913,3 +913,28 @@ body.tour.hent-native-map #map{visibility:hidden!important}
 #nativeGpsPrefs p{font-size:11px;color:var(--theme-muted,#668075);margin:5px 0 10px}
 
 #navNativeCredits a{color:inherit;text-decoration:none}
+
+/* V28.5 – cartographie lisible à toutes les échelles. */
+#navSpeedGroup{display:flex;gap:7px;align-items:flex-end}
+#navLimit{width:49px;height:49px;border:5px solid #ca2636;border-radius:50%;box-sizing:border-box;background:#fff;color:#15232b;display:grid;place-items:center;font-size:19px;font-weight:900;box-shadow:0 2px 6px #0002;font-variant-numeric:tabular-nums}
+#navLimit[hidden]{display:none}
+#navMapTools #navSpeed.over-limit{background:#a51d31;color:#fff}
+#navLimit.over-limit{border-color:#a51d31;box-shadow:0 0 0 2px #fff}
+#navIcon{position:relative}
+#navIcon[data-exit]:not([data-exit=""])::after{content:attr(data-exit);position:absolute;inset:0;display:grid;place-items:center;font-size:16px;font-weight:900;transform:translate(-3px,-3px)}
+.nav-car svg{transform:scale(var(--vehicle-scale,1));transform-origin:center}
+.hent-cluster-map{background:transparent!important;border:0!important}
+.hent-cluster-badge,.nav-stop-marker.hent-cluster{width:40px;height:40px;box-sizing:border-box;border-radius:50%;display:grid;place-items:center;font-weight:850;font-size:13px;border:3px solid #fff;background:#286bd6;color:white;box-shadow:0 2px 5px #17314b45}
+.hent-cluster-badge.processed,.nav-stop-marker.hent-cluster.processed{background:#8d969b}
+.hent-cluster-badge.mixed,.nav-stop-marker.hent-cluster.mixed{border-right-color:#8d969b;border-bottom-color:#8d969b}
+.hent-cluster-badge.active,.nav-stop-marker.active{outline:2px solid #238456;outline-offset:1px}
+.cluster-stop-choice{width:100%;text-align:left;white-space:normal;margin:5px 0}
+.stop-card.dragging,.home-stop.dragging{position:relative;z-index:2;box-shadow:0 5px 18px #18354835;opacity:.94}
+@media(prefers-reduced-motion:reduce){.stop-card.dragging,.home-stop.dragging{box-shadow:none}}
+
+/* Stop sheet remains open while the exposed map receives pinch, pan and zoom. */
+#homeModal.detail-map-open,#homeModal.detail-map-open .home-veil{pointer-events:none}
+#homeModal.detail-map-open .home-veil{background:transparent}
+#homeModal.detail-map-open #homeDialog{pointer-events:auto}
+body.detail-map-open #homeSheet{visibility:hidden;pointer-events:none}
+body.detail-map-open #homeHeader,body.detail-map-open #mapTools{pointer-events:none}
