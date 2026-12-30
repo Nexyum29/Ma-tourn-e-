@@ -122,8 +122,23 @@
         Object.assign(l.paint??={}, {'text-color':'#354c60','text-halo-color':'#f8fafb','text-halo-width':1.4,'text-halo-blur':.1,'text-opacity':['step',['zoom'],['match',['get','class'],['hamlet','isolated_dwelling','locality'],0,1],nav?15:13.5,1]});
       }
     }
-    // Hide low-priority points of interest, keeping higher priority transport landmarks and all place/street names.
-    hide('poi_r20');hide('poi_r7');if(mode==='nav')hide('poi_r1');
+    // Delivery-first map: hide preprinted POI/transport symbols and their labels,
+    // but keep the vector source itself for professional address discovery.
+    // Preserve road shields, street/place names, house numbers and road geometry.
+    for(const l of st.layers){
+      if(l.type!=='symbol')continue;
+      const source=String(l['source-layer']||'').toLowerCase(),id=String(l.id||'').toLowerCase();
+      const poi=/^(poi|points?_of_interest)(_|$)/.test(source)||/^(poi|points?_of_interest)(_|$)/.test(id);
+      const transport=/^(aerodrome|airport|transit|public_transport|railway|rail_station|bus_stop|bus_station|ferry_terminal|transport_stop)(_|$)/.test(source)||/(^|[-_])(airport|aerodrome|bus[-_](stop|station)|rail(way)?[-_]station|train[-_]station|transit[-_]stop|public[-_]transport|ferry[-_]terminal)([-_]|$)/.test(id);
+      const decorative=/^(mountain_peak|peak|natural_point|attraction)(_|$)/.test(source)||/^(mountain_peak|peak|attraction)(_|$)/.test(id);
+      if(poi||transport||decorative){hide(l.id);continue;}
+      // For remaining non-road symbol layers, retain useful geographic text
+      // (e.g. park/water names), not arbitrary sprite pictograms.
+      if(l.layout?.['icon-image']!=null&&!['transportation','transportation_name'].includes(source)&&!/(^|[-_])(road|highway|motorway|shield|oneway)([-_]|$)/.test(id)){
+        if(l.layout['text-field']!=null)delete l.layout['icon-image'];
+        else hide(l.id);
+      }
+    }
     if(root.HentDark){const dark=v=>{if(typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)){const r=parseInt(v.slice(1,3),16),g=parseInt(v.slice(3,5),16),b=parseInt(v.slice(5,7),16),l=(r+g+b)/3;return '#'+[r,g,b].map(c=>Math.round(Math.max(0,Math.min(255,235-l*.78+(c-l)*.65)))).map(n=>n.toString(16).padStart(2,'0')).join('')}return Array.isArray(v)?v.map(dark):v};for(const l of st.layers){for(const k of Object.keys(l.paint||{}))if(k.endsWith('-color'))l.paint[k]=dark(l.paint[k])}}
     if(theme==='contrast'){for(const l of st.layers){if(l.type==='symbol'&&l.layout?.['text-field'])Object.assign(l.paint??={}, {'text-color':'#f1f3f5','text-halo-color':'#171e24','text-halo-width':1.4});if(l.id==='background')Object.assign(l.paint??={}, {'background-color':'#23292e'})}}
     return st;
@@ -246,16 +261,16 @@
       if(!this.ready||this.dead)return;const c=this.map.getCenter(),key=[c.lng,c.lat,this.map.getZoom(),this.map.getBearing(),this.map.getPitch(),this.container.clientWidth,this.container.clientHeight].map(x=>Number(x).toFixed(6)).join('|');if(this.stopRenderKey===key)return;this.stopRenderKey=key;this.markers.forEach(m=>m.remove());this.markers=[];
       const mode=root.HentStopLabels||'auto',zoom=this.map.getZoom(),show=mode!=='numbers-only'&&zoom>=(mode==='names'?15:16);
       const short=s=>String(root.HentStopTitle?.(s)||s.address||'').slice(0,60);
-      const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]);const label=String(s._number??i+1)+' · '+short(s);return {x:p.x,y:p.y,s,i,status:s._processed,active:i===0&&!s._processed,label,labelWidth:Math.min(188,18+label.length*6)}}).filter(Boolean);
+      const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]);const label=short(s);return {x:p.x,y:p.y,s,i,status:s._processed,active:i===0&&!s._processed,label,labelWidth:Math.min(188,18+label.length*6)}}).filter(Boolean);
       const top=document.getElementById('navHud')?.offsetHeight||0,bottom=this.container.clientHeight-(document.getElementById('tour')?.offsetHeight||0);
       for(const pin of root.HentNav.plannerPins(items,zoom,{left:0,right:this.container.clientWidth,top,bottom},show)){
-        const {s,i,dx,dy,size,height}=pin,label=String(s._number??i+1),color=s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556';
+        const {s,i,dx,dy,size,height}=pin,color=s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556';
         const el=document.createElement('div');el.className='hent-nav-stop-wrap';
         const visual=document.createElement('span');visual.className='hent-plan-pin'+(s._processed?' processed':'');visual.dataset.priority=s._processed?'auto':s.priority||'auto';visual.dataset.active=String(pin.active);const rgb=/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4):[0,0,0];visual.style.setProperty('--pin-ink',.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?'#101b19':'#fff');
         for(const [k,v] of Object.entries({'--pin-color':color,'--pin-size':size+'px','--pin-height':height+'px','--pin-x':dx+'px','--pin-y':dy+'px','--pin-length':Math.hypot(dx,dy)+'px','--pin-angle':Math.atan2(dy,dx)+'rad'}))visual.style.setProperty(k,v);
         const line=document.createElement('span');line.className='hent-pin-line';const anchor=document.createElement('span');anchor.className='hent-pin-anchor';
-        const body=document.createElement('span');body.className='hent-pin-body';const badge=document.createElement('button');badge.type='button';badge.className='hent-pin-badge'+(label.length>=3?' three-digit':'');badge.textContent=label;badge.setAttribute('aria-label',label+' · '+short(s));badge.style.padding=visual.dataset.priority==='first'?'4px 0 0':visual.dataset.priority==='last'?'0 0 4px':'0';body.append(badge);
-        if(pin.label){const text=document.createElement('span');text.className='hent-pin-label shown';text.textContent=label+' · '+short(s);text.style.setProperty('--label-shift',pin.label.dx+'px');body.append(text)}
+        const body=document.createElement('span');body.className='hent-pin-body';const badge=document.createElement('button');badge.type='button';badge.className='hent-pin-badge';badge.setAttribute('aria-label',short(s)+(s._processed?' · Traité':s.priority==='first'?' · Premier':s.priority==='last'?' · Dernier':''));const glyph=document.createElement('span');glyph.className='hent-ermine-glyph';glyph.setAttribute('aria-hidden','true');badge.append(glyph);badge.style.padding=visual.dataset.priority==='first'?'4px 0 0':visual.dataset.priority==='last'?'0 0 4px':'0';body.append(badge);
+        if(pin.label){const text=document.createElement('span');text.className='hent-pin-label shown';text.textContent=short(s);text.style.setProperty('--label-shift',pin.label.dx+'px');body.append(text)}
         visual.append(line,anchor,body);el.append(visual);
         body.addEventListener('click',e=>{e.stopPropagation();root.HentOpenPoint?.(s._ref||s,s._processed||null)});
         this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map));
@@ -389,7 +404,7 @@
       if(this.delegate)this.delegate.setStops(stops);else if(this.opened){
         // Local Android bridge receives only map-display metadata, never customer notes.
         const mode=root.HentStopLabels||'numbers-only';
-        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,active:idx===0&&!s._processed,processed:!!s._processed,label:String(s._number??idx+1),color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556',priority:s._processed?'auto':s.priority==='first'||s.priority==='last'?s.priority:'auto',name:mode==='names'||mode==='auto'?String(root.HentStopTitle?.(s)||s.address||'').slice(0,60):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
+        const items=stops.slice(0,300).map((s,idx)=>({idx,lat:s.point?.lat,lon:s.point?.lon,active:idx===0&&!s._processed,processed:!!s._processed,label:'•',color:s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556',priority:s._processed?'auto':s.priority==='first'||s.priority==='last'?s.priority:'auto',name:mode==='names'||mode==='auto'?String(root.HentStopTitle?.(s)||s.address||'').slice(0,60):''})).filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
         this.send('stops',{rev:this.rev,mode,items});
       }
     }
