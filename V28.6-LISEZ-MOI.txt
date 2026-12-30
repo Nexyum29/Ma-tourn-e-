@@ -1,0 +1,15 @@
+HENT MAT V28.6 – FLUIDITÉ DU GUIDAGE NATIF
+
+Correctif ciblé sur les à-coups de la carte et de la flèche pendant la conduite.
+- Animation linéaire de la caméra, synchronisée avec celle du curseur.
+- Durée ajustée à la cadence réelle des positions GPS, et non au délai fixe de 650 ms de V28.5.
+- Pas de position inventée, aucune extrapolation après la dernière mesure ; le guidage utilise toujours les mêmes mesures et le même moteur de calcul.
+- Regroupement des arrêts recalculé seulement quand nécessaire, limitation des mises à jour du dessin et du tracé progressif.
+- Les changements de taille du panneau GPS ne déclenchent plus de recentrage instantané permanent ; le zoom à la vitesse est stabilisé.
+- Le cap visuel s'aligne sur le segment réellement suivi seulement quand le GPS et le rapprochement avec l'itinéraire sont fiables ; la position et le cap bruts restent disponibles au moteur de guidage.
+- Perspective diminuée (30° puis 24° au niveau rue), empreintes des bâtiments plus pâles, relief discret seulement à partir du zoom 17,5, voies annexes mieux contrastées et plus larges, tracé légèrement affiné, numéros de voirie au zoom rapproché. Les couches et filtres de la source sont conservés.
+- Limitation de vitesse : le test réel en V28.5 confirme que l'option fonctionne quand elle est cochée. On conserve l'activation volontaire dans les paramètres et la source existante. Si l'option est activée mais la limite inconnue, un panneau gris avec tiret reste visible, sans alerte fictive.
+- Recalcul du GPS : utilisation du cap réel en mouvement, détection des écarts et du sens opposé sur plusieurs mesures fiables, arrêt des consignes devenues obsolètes, requête orientée dans le sens de circulation si la précision le permet. Reprise avec une requête ordinaire si le serveur ne peut pas appliquer cette contrainte. Rejet d'une réponse calculée depuis une position dépassée. Délai de nouvelle tentative réduit, requêtes bornées.
+- Trajet vers le prochain arrêt : rapide (par défaut, choix de Florian), équilibré, ou plus court parmi les alternatives réellement envoyées par OSRM. Le mode rapide compare les durées estimées, départ cohérent avec le sens de circulation, puis distance à égalité. Ne prétend pas disposer du trafic en direct ni garantir un trajet globalement optimal. Les contraintes horaires, l’optimisation et l’ordre des arrêts restent inchangés.
+- Le reste des fonctionnalités de V28.5 est conservé. Aucun SDK ajouté, pas de changement de compte, de tournée ou de fréquence de collecte GPS.
+- Vérification JavaScript et compilation Android ; fluidité réelle à confirmer sur téléphone en mouvement.

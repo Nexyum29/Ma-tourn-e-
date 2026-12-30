@@ -42,25 +42,44 @@
       for(let j=1;j<coords.length;j++){const a=coords[j-1],b=coords[j],len=dist(a,b);if(len<.1)continue;segments.push({a,b,len,at:total,step:i});total+=len}
     }
     if(!segments.length&&route.distance>25)throw Error('Géométrie manquante');
-    return {segments,maneuvers,total,route,progress:0,lastAt:0,offCount:0,offSince:0,said:new Set(),arrived:false,started:false};
+    return {segments,maneuvers,total,route,progress:0,lastAt:0,offCount:0,offSince:0,offStrong:0,offStrongSince:0,said:new Set(),arrived:false,started:false};
   }
-  function projection(seg,p){const cos=Math.cos(p[1]*rad),ax=(seg.a[0]-p[0])*cos,ay=seg.a[1]-p[1],dx=(seg.b[0]-seg.a[0])*cos,dy=seg.b[1]-seg.a[1];const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)));return {d:Math.hypot(ax+t*dx,ay+t*dy)*R*rad,along:seg.at+t*seg.len,point:[seg.a[0]+t*(seg.b[0]-seg.a[0]),seg.a[1]+t*(seg.b[1]-seg.a[1])],step:seg.step}}
+  function projection(seg,p){const cos=Math.cos(p[1]*rad),ax=(seg.a[0]-p[0])*cos,ay=seg.a[1]-p[1],dx=(seg.b[0]-seg.a[0])*cos,dy=seg.b[1]-seg.a[1];const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1)));return {d:Math.hypot(ax+t*dx,ay+t*dy)*R*rad,along:seg.at+t*seg.len,point:[seg.a[0]+t*(seg.b[0]-seg.a[0]),seg.a[1]+t*(seg.b[1]-seg.a[1])],step:seg.step,segment:seg}}
   function update(n,pos,now=Date.now()){
     const p=[pos.lon,pos.lat],accuracy=Number.isFinite(pos.accuracy)?pos.accuracy:30;
-    if(!Number.isFinite(pos.lat)||!Number.isFinite(pos.lon)||accuracy>65){n.offCount=0;n.offSince=0;return {weak:true}}
+    if(!Number.isFinite(pos.lat)||!Number.isFinite(pos.lon)||accuracy>65){n.offCount=0;n.offSince=0;n.offStrong=0;n.offStrongSince=0;return {weak:true}}
     if(n.lastAt&&now<=n.lastAt)return {weak:true};
-    const gap=n.lastAt?(now-n.lastAt)/1000:1,dt=Math.min(60,gap);if(gap>12){n.offCount=0;n.offSince=0}n.lastAt=now;
+    const gap=n.lastAt?(now-n.lastAt)/1000:1,dt=Math.min(60,gap);if(gap>12){n.offCount=0;n.offSince=0;n.offStrong=0;n.offStrongSince=0}n.lastAt=now;
     const speed=Math.max(0,pos.speed||0),limit=Math.max(100,dt*Math.max(20,speed+12)+80);
-    let nearest=null,local=null;
+    const movingHeading=reliableHeading(pos);
+    let nearest=null,local=null,aligned=null;
     for(const seg of n.segments){const c=projection(seg,p);if(!nearest||c.d<nearest.d)nearest=c;
-      if(c.along>=n.progress-55&&c.along<=n.progress+limit&&(!local||c.d+Math.abs(c.along-n.progress)*.035<local.d+Math.abs(local.along-n.progress)*.035))local=c;}
-    const chosen=local&&local.d<Math.max(45,accuracy*1.3)&&local.d<(nearest?.d??Infinity)+25?local:nearest;
+      const inRange=c.along>=n.progress-55&&c.along<=n.progress+limit;
+      if(inRange&&(!local||c.d+Math.abs(c.along-n.progress)*.035<local.d+Math.abs(local.along-n.progress)*.035))local=c;
+      if(movingHeading!==null&&inRange&&c.d<=Math.max(15,accuracy+6)&&Math.abs(angleDelta(movingHeading,bearing(seg.a,seg.b)))<=65&&(!aligned||c.d<aligned.d))aligned=c;
+    }
+    let chosen=local&&local.d<Math.max(45,accuracy*1.3)&&local.d<(nearest?.d??Infinity)+25?local:nearest;
+    // At a bend/intersection the GPS direction helps choose the real nearby
+    // segment, rather than snapping to an adjacent or already passed branch.
+    if(aligned&&chosen&&aligned.d<=chosen.d+7&&Math.abs(angleDelta(movingHeading,bearing(chosen.segment.a,chosen.segment.b)))>65)chosen=aligned;
     const offset=chosen?.d??dist(p,n.maneuvers.at(-1).step.maneuver.location);
-    // A precise, repeated deviation is meaningful in towns, but do not
-    // misinterpret weak GPS fixes or an isolated jump as a wrong turn.
-    const offThreshold=Math.max(34,accuracy*1.65+7,22+speed*1.2);
-    const off=offset>offThreshold||!!(chosen&&n.started&&(chosen.along<n.progress-90||chosen.along>n.progress+limit+90));
-    if(off){if(!n.offCount)n.offSince=now;n.offCount++}else{n.offCount=0;n.offSince=0;if(chosen)n.progress=Math.max(n.progress,chosen.along);}
+    const delta=chosen&&movingHeading!==null?Math.abs(angleDelta(movingHeading,bearing(chosen.segment.a,chosen.segment.b))):0;
+    const initialReverse=!!(n.reverseDeparture&&movingHeading!==null&&!aligned&&delta>=100&&n.progress<25&&n.segments[0]&&dist(p,n.segments[0].a)<=Math.max(18,accuracy+6));
+    const wrongDirection=!!(chosen&&movingHeading!==null&&!aligned&&delta>=100&&!initialReverse);
+    const missedTurn=!!(chosen&&movingHeading!==null&&!aligned&&delta>=75&&offset>=Math.max(10,accuracy+3)&&!initialReverse);
+    // With accurate fixes react earlier, especially to a confirmed opposite
+    // direction. Never recalculate from an isolated switch or weak GPS fix.
+    const precise=accuracy<=16;
+    const offThreshold=precise?Math.max(18,accuracy*1.35+5,Math.min(31,13+speed*.7)):
+      Math.max(34,accuracy*1.5+7,22+speed*.9);
+    const off=offset>offThreshold||wrongDirection||missedTurn||!!(chosen&&n.started&&(chosen.along<n.progress-(precise?40:90)||chosen.along>n.progress+limit+90));
+    const strong=precise&&(wrongDirection||missedTurn||offset>Math.max(30,accuracy*2+9));
+    if(off){
+      if(!n.offCount)n.offSince=now;n.offCount++;
+      if(strong){if(!n.offStrong)n.offStrongSince=now;n.offStrong=(n.offStrong||0)+1}
+      else{n.offStrong=0;n.offStrongSince=0}
+    }else{n.offCount=0;n.offSince=0;n.offStrong=0;n.offStrongSince=0;if(chosen)n.progress=Math.max(n.progress,chosen.along);}
+    const reroute=off&&((n.offStrong>=2&&now-n.offStrongSince>=800)||n.offCount>=(accuracy<=30?3:4)&&now-n.offSince>=(accuracy<=30?1400:3500));
     n.started=true;
     let i=n.maneuvers.findIndex((m,j)=>j>0&&m.at>n.progress+7);if(i<0)i=n.maneuvers.length-1;
     const m=n.maneuvers[i],remaining=Math.max(0,n.total-n.progress),distance=Math.max(0,m.at-n.progress);
@@ -70,18 +89,93 @@
     const current=n.segments.find(s=>s.at+s.len>n.progress)||n.segments.at(-1);
     const stepDuration=()=>{if(!current)return 0;const s=n.maneuvers[current.step].step;const start=n.maneuvers[current.step].at,end=n.maneuvers[current.step+1]?.at??n.total;return s.duration*Math.max(0,1-(n.progress-start)/Math.max(1,end-start))+n.maneuvers.slice(current.step+1).reduce((a,x)=>a+(x.step.duration||0),0)};
     if(off||goalDist>55)n.arrived=false;let voice='';if(arrived&&!n.arrived){n.arrived=true;voice='Vous êtes arrivé à destination.'}
-    if(!arrived&&!off&&!n.arrived){const stage=distance<=Math.max(24,speed*3)?3:distance<=Math.max(120,speed*12)?2:distance<=Math.max(350,speed*25)?1:0;const k=i+':'+stage;
+    if(!arrived&&!off&&!n.arrived&&!initialReverse){const stage=distance<=Math.max(24,speed*3)?3:distance<=Math.max(120,speed*12)?2:distance<=Math.max(350,speed*25)?1:0;const k=i+':'+stage;
       if(stage&&!n.said.has(k)){for(let t=1;t<=stage;t++)n.said.add(i+':'+t);voice=navigationVoice(n,i,stage,distance,speed);}}
-    const routeHeading=current?bearing(current.a,current.b):null;
+    // Use the segment matched by this fix, not the next segment selected
+    // by monotonic guidance progress. At a junction the two can differ.
+    const matchedSegment=chosen?.segment??current;
+    const routeHeading=matchedSegment?bearing(matchedSegment.a,matchedSegment.b):null;
     // A very small visual snap is permitted only with a precise, consistent
     // measurement. The raw fix remains the source of all guidance decisions.
     const canSnap=!!(chosen&&!off&&speed>=1.5&&accuracy<=22&&offset<=Math.min(12,accuracy+4)&&Number.isFinite(pos.heading)&&Number.isFinite(routeHeading)&&Math.abs(((routeHeading-pos.heading+540)%360)-180)<55);
-    return {info:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute:n.offCount>=(accuracy<=30?3:4)&&now-n.offSince>=(accuracy<=30?2800:5000),point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,heading:routeHeading,matched:!!(chosen&&!off),offset};
+    return {info:initialReverse?{title:"Rejoignez le tracé en sécurité",road:"",icon:"wait"}:m.info,distance,remaining:actualRemaining,seconds:stepDuration(),arrived:n.arrived&&!off,voice,off,reroute,wrongDirection,missedTurn,point:chosen&&!off?chosen.point:p,visualPoint:canSnap?chosen.point:null,visualHeading:canSnap?routeHeading:null,heading:routeHeading,matched:!!(chosen&&!off&&!initialReverse),offset};
   }
   // Display only: interpolate between confirmed fixes, never predict future GPS coordinates.
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   const angleDelta=(a,b)=>((b-a+540)%360)-180;
   const norm=a=>((a%360)+360)%360;
+  // GPS bearing is useful only at speed, never a stationary compass bearing.
+  function reliableHeading(pos){
+    return pos&&Number.isFinite(pos.heading)&&pos.heading>=0&&pos.heading<360&&Number.isFinite(pos.speed)&&pos.speed>=3&&Number.isFinite(pos.accuracy)&&pos.accuracy<=22?pos.heading:null;
+  }
+  function routeQuery(pos,directed=true,alternatives=true){
+    const h=directed?reliableHeading(pos):null;
+    const base='?overview=full&geometries=geojson&steps=true'+(alternatives?'&alternatives=true':'');
+    return h===null?base:base+'&bearings='+Math.round(h)%360+',40;&radiuses='+Math.round(Math.max(28,pos.accuracy*2))+ ';';
+  }
+  // Score only routes the engine actually returns (no straight-line shortcut).
+  function chooseRoute(routes,pos,mode='fastest'){
+    const h=reliableHeading(pos),valid=[];
+    for(const r of routes||[]){
+      if(!Number.isFinite(r?.duration)||r.duration<0||!Number.isFinite(r?.distance)||r.distance<0||!Array.isArray(r.geometry?.coordinates)||!r.geometry.coordinates.length||!r.geometry.coordinates.every(coordOK))continue;
+      try{
+        const nav=makeRoute(r),first=nav.segments[0],start=first?bearing(first.a,first.b):null;
+        valid.push({route:r,nav,forward:h===null||start===null||Math.abs(angleDelta(h,start))<=80});
+      }catch{}
+    }
+    if(!valid.length)return null;
+    // Prefer a feasible route in the current travel direction when one is
+    // supplied. If none exists, preserve the actual engine route, including
+    // a genuinely necessary turn-around; don't invent a shortcut.
+    const forward=valid.filter(r=>r.forward),pool=forward.length?forward:valid;
+    const fastest=pool.slice().sort((a,b)=>a.route.duration-b.route.duration||a.route.distance-b.route.distance)[0];
+    if(mode==='shortest')return pool.slice().sort((a,b)=>a.route.distance-b.route.distance||a.route.duration-b.route.duration)[0];
+    if(mode==='balanced'){const max=fastest.route.duration+Math.min(60,Math.max(15,fastest.route.duration*.08));return pool.filter(a=>a.route.duration<=max).sort((a,b)=>a.route.distance-b.route.distance||a.route.duration-b.route.duration)[0]}
+    return fastest;
+  }
+  // A response computed from an old location may point behind a moving van.
+  // If the latest fix has advanced, require a plausible match to its early
+  // route segments before displaying turn instructions.
+  function routeFitsPosition(nav,from,latest){
+    if(!latest||!Number.isFinite(latest.accuracy)||latest.accuracy>65)return false;
+    const p=[latest.lon,latest.lat],moved=dist([from.lon,from.lat],p);
+    if(moved<=Math.max(18,latest.accuracy*1.4))return true;
+    if(latest.accuracy>35)return false;
+    const h=reliableHeading(latest),window=Math.max(100,moved*2+75);
+    return nav.segments.some(seg=>{
+      if(seg.at>window)return false;
+      const q=projection(seg,p);
+      return q.d<=Math.max(22,latest.accuracy*1.5)&& (h===null||Math.abs(angleDelta(h,bearing(seg.a,seg.b)))<=75);
+    });
+  }
+  // At most three serial requests: bearing-aware query, ordinary fallback
+  // on a supported engine rejection, or one refresh if the van has advanced.
+  async function liveRoute(request,from,to,latest,check=()=>{},mode='fastest'){
+    let start=from,directed=true,alternatives=true,refreshed=false;
+    for(let i=0;i<3;i++){
+      check();
+      let data;
+      try{data=await request([start,to],routeQuery(start,directed,alternatives))}
+      catch(error){
+        check();
+        if(directed&&reliableHeading(start)!==null&&['NoSegment','NoRoute','InvalidOptions','InvalidValue','NotImplemented'].includes(error?.osrmCode)){
+          directed=false;start=latest()||start;continue;
+        }
+        if(alternatives&&['InvalidOptions','InvalidValue','NotImplemented'].includes(error?.osrmCode)){
+          alternatives=false;start=latest()||start;continue;
+        }
+        throw error;
+      }
+      check();
+      const selected=chooseRoute(data?.routes,start,mode);
+      if(!selected)throw Error('Trajet indisponible');
+      const current=latest();
+      if(routeFitsPosition(selected.nav,start,current)){selected.nav.reverseDeparture=!selected.forward;return {...selected,from:start}};
+      if(refreshed||!current)throw Error('Position modifiée pendant le calcul');
+      start=current;directed=true;refreshed=true;
+    }
+    throw Error('Itinéraire à actualiser');
+  }
   // Mostly linear (no exaggerated acceleration on every GPS fix), with a
   // gentle ease at each end. Used by the native vector camera as well.
   const motionEase=t=>{t=clamp(t,0,1);return .72*t+.28*t*t*(3-2*t)};
@@ -257,5 +351,5 @@
       return null;
     }
   }
-  const api={vehicleScale,cameraZoom,splitRoute,clusterStops,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
+  const api={reliableHeading,routeQuery,chooseRoute,routeFitsPosition,liveRoute,vehicleScale,cameraZoom,splitRoute,clusterStops,roadLimit,matchedRoadLimit,RoadLimits,dist,bearing,format,instruction,makeRoute,update,Motion,angleDelta,motionEase,packLeg,unpackLeg,cachedMatch,cacheEntries,freshLeg,keyPoint};root.HentNav=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
