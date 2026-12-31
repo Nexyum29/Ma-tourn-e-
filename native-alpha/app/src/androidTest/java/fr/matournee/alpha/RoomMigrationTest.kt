@@ -23,7 +23,7 @@ class RoomMigrationTest {
             sql.execSQL("INSERT INTO stops (position,latitude,longitude,label,kind,color,priority,status) VALUES (0,48.58,-3.83,'Test v1','delivery','#218556','auto','pending')")
             sql.version=1
         }
-        val db=Room.databaseBuilder(context,HentDatabase::class.java,name).addMigrations(HentDatabase.MIGRATION_1_2).build()
+        val db=Room.databaseBuilder(context,HentDatabase::class.java,name).addMigrations(HentDatabase.MIGRATION_1_2,HentDatabase.MIGRATION_2_3).build()
         try {
             val dao=db.stops();val original=dao.snapshot().single()
             assertEquals("Test v1",original.label);assertNull(original.fromMinute);assertFalse(original.lunchClosed)

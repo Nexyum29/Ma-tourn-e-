@@ -36,9 +36,18 @@ internal data class PlannerUi(
     val drawing: List<GeoPoint>? = null,
     val favorites: List<Candidate> = emptyList()
 )
+internal data class AccountUi(val email:String?=null,val verifiedPending:String?=null,val busy:Boolean=false,val ready:Boolean=false,val message:String="",val checkedAt:Long=0,val auto:Boolean=false,val firstName:String="")
 internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
-    private val dao = HentDatabase.get(app).stops()
-    private val prefs = app.getSharedPreferences("hent-alpha-preferences",0)
+    private val account=NativeAccount.saved(app)
+    private val storeScope=account?.let{sha256(it.uid)}?:"guest"
+    private val dao = HentDatabase.get(app,storeScope).stops()
+    private val prefs = CloudSettings.prefs(app,storeScope)
+    private val cloud=account?.let{NativeCloud(app,it.uid)}
+    private val _account=MutableStateFlow(AccountUi(email=account?.email,auto=prefs.getBoolean("autoCloud",false),firstName=prefs.getString("firstName","").orEmpty()))
+    val accountUi=_account.asStateFlow()
+    private var pendingSession:NativeSession?=null
+    private var lastEmailSent=0L
+    private var accountJob:Job?=null
     val stops = dao.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val history = dao.history().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private fun savedPoint(key:String):Candidate? {
@@ -78,7 +87,78 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastAlong: Double?=null
     private var lastRequestAt=0L
     private val writes = Mutex()
-    init { Geocoding.initialize(app) }
+    init {
+        Geocoding.initialize(app)
+        viewModelScope.launch{
+            try{writes.withLock{recoverCloudSettings()};_account.update{it.copy(ready=true)}}catch(e:Exception){_account.update{it.copy(message="Récupération des réglages en attente. Redémarre Hent Mat; les données sont conservées.")}}
+            while(isActive){delay(45000);if(_account.value.ready&&_account.value.auto&&cloud!=null&&!_account.value.busy&&_ui.value.guidance==null&&!_ui.value.processing&&!_ui.value.saving&&!_ui.value.committing)syncCloud(false)}
+        }
+    }
+    private fun refreshCloudSettings(s:CloudSettings){
+        invalidatePlan();_ui.update{it.copy(departure=s.departure,end=s.end,defaultService=s.service,postcodeFilter=s.postcodes,muted=s.muted,zones=s.zones,favorites=s.favorites,selectedId=null,lastMark=null,pending=null,drawing=null)}
+        _account.update{it.copy(firstName=s.firstName)}
+    }
+    private suspend fun recoverCloudSettings(){
+        val record=dao.cloudRecord()?:return;val pending=record.pendingSettings?:return
+        val settings=CloudSettings.decode(org.json.JSONObject(pending))
+        withContext(Dispatchers.IO){settings.save(prefs)};dao.finishCloudSettings();refreshCloudSettings(settings)
+    }
+    private fun accountTask(block:suspend ()->Unit){
+        if(_account.value.busy||!_account.value.ready)return
+        _account.update{it.copy(busy=true,message="")}
+        accountJob=viewModelScope.launch{
+            try{block()}catch(e:CancellationException){throw e}catch(e:Exception){_account.update{it.copy(message=cloudMessage(e))}}
+            finally{_account.update{it.copy(busy=false)}}
+        }
+    }
+    private suspend fun finishLogin(s:NativeSession,restart:()->Unit){
+        if(s.verified){NativeAccount.activate(getApplication(),s);pendingSession=null;restart()}
+        else{pendingSession=s;_account.update{it.copy(verifiedPending=s.email,message="Confirme ton adresse e-mail, puis appuie sur Vérifier.")}}
+    }
+    fun login(email:String,password:String,create:Boolean,restart:()->Unit){
+        if(account!=null||email.isBlank()||password.isBlank())return
+        accountTask{val s=FirebaseAuthRest.signIn(email,password,create);finishLogin(s,restart);if(create&&!s.verified){FirebaseAuthRest.verify(s);lastEmailSent=SystemClock.elapsedRealtime();_account.update{it.copy(message="E-mail de vérification envoyé. Consulte ta boîte de réception.")}}}
+    }
+    fun googleLogin(token:String,restart:()->Unit){if(account==null)accountTask{finishLogin(FirebaseAuthRest.google(token),restart)}}
+    fun googleFailure(){_account.update{it.copy(message="Connexion Google indisponible sur cette version de test. L’enregistrement Android et le SHA du paquet Bêta peuvent être nécessaires.")}}
+    fun resetPassword(email:String){if(account!=null||email.isBlank())return;accountTask{if(SystemClock.elapsedRealtime()-lastEmailSent<60000&&lastEmailSent>0){_account.update{it.copy(message="Attends une minute avant un nouvel envoi.")};return@accountTask};try{FirebaseAuthRest.reset(email)}catch(e:CloudFailure){if(e.code!="EMAIL_NOT_FOUND")throw e};lastEmailSent=SystemClock.elapsedRealtime();_account.update{it.copy(message="Si ce compte existe, un lien de réinitialisation a été envoyé.")}}}
+    fun verifyEmail(resend:Boolean,restart:()->Unit){val pending=pendingSession?:return;accountTask{
+        val fresh=FirebaseAuthRest.refresh(pending);if(fresh.verified){finishLogin(fresh,restart);return@accountTask};pendingSession=fresh
+        if(resend){if(lastEmailSent>0&&SystemClock.elapsedRealtime()-lastEmailSent<60000){_account.update{it.copy(message="Attends une minute avant un nouvel envoi.")};return@accountTask};FirebaseAuthRest.verify(fresh);lastEmailSent=SystemClock.elapsedRealtime()}
+        _account.update{it.copy(message=if(resend)"E-mail envoyé."else"Adresse pas encore vérifiée. Consulte le lien reçu.")}
+    }}
+    fun cancelPendingEmail(){if(!_account.value.busy){pendingSession=null;_account.update{it.copy(verifiedPending=null,message="")}}}
+    fun logout(restart:()->Unit){if(account==null||_ui.value.guidance!=null)return;accountTask{NativeAccount.signOut(getApplication());restart()}}
+    fun setFirstName(name:String){if(account==null||_account.value.busy)return;val clean=name.trim().take(80);prefs.edit().putString("firstName",clean).apply();_account.update{it.copy(firstName=clean)}}
+    fun setAutoCloud(enabled:Boolean){if(account==null||_account.value.busy)return;prefs.edit().putBoolean("autoCloud",enabled).apply();_account.update{it.copy(auto=enabled)}}
+    private suspend fun localCloud():CloudSnapshot{val (rows,trips)=dao.cloudRows();return CloudSnapshot(rows,trips,CloudSettings.read(prefs))}
+    private fun canCloud():Boolean=_ui.value.guidance==null&&!_ui.value.processing&&!_ui.value.saving&&!_ui.value.committing&&_ui.value.optimizing==null
+    fun syncCloud(manual:Boolean=true){val remote=cloud?:return;if(!canCloud())return;accountTask{
+        val pair=writes.withLock{recoverCloudSettings();localCloud() to dao.cloudRecord()};val local=pair.first;val record=pair.second
+        val h=remote.header();val fingerprint=local.fingerprint()
+        if(h!=null&&(record==null||record.revision!=h.revision||record.fingerprint!=h.fingerprint)){
+            _account.update{it.copy(message=if(local.empty()||record?.fingerprint==fingerprint)"Sauvegarde V30 distante disponible. Utilise Restaurer."else"Conflit entre appareils : données locales conservées. Aucun remplacement.")};return@accountTask}
+        if(h==null&&!manual&&record==null)return@accountTask
+        if(h==null&&local.empty()&&record==null&&remote.legacyExists())throw CloudFailure("LEGACY_EXISTS")
+        val saved=remote.publish(local,record,h)
+        writes.withLock{dao.recordCloud(CloudRecord(revision=saved.revision,fingerprint=saved.fingerprint,legacyRevision=saved.legacyRevision))}
+        _account.update{it.copy(message="Sauvegarde V30 à jour · révision ${saved.revision}",checkedAt=System.currentTimeMillis())}
+    }}
+    fun restoreCloud(legacy:Boolean){val remote=cloud?:return;if(!canCloud())return;accountTask{
+        val (local,record)=writes.withLock{recoverCloudSettings();localCloud() to dao.cloudRecord()};val fingerprint=local.fingerprint()
+        if(!local.empty()&&(legacy||record?.fingerprint!=fingerprint))throw CloudFailure("LOCAL_DIRTY")
+        if(legacy&&record!=null)throw CloudFailure("LOCAL_DIRTY")
+        val next:CloudSnapshot;val meta:CloudRecord
+        if(legacy){val (snapshot,rev)=remote.legacySnapshot();next=snapshot;meta=CloudRecord(legacyRevision=rev,pendingSettings=next.settings.encode().toString())}
+        else{val h=remote.header()?:throw CloudFailure("NO_NATIVE");val snapshot=remote.nativeSnapshot(h);next=snapshot.snapshot;meta=CloudRecord(revision=h.revision,fingerprint=h.fingerprint,legacyRevision=h.legacyRevision,pendingSettings=next.settings.encode().toString())}
+        writes.withLock{
+            checkData(canCloud());if(localCloud().fingerprint()!=fingerprint||dao.cloudRecord()!=record)throw CloudFailure("CONFLICT")
+            // Room journals the settings with the imported rows before changing preferences.
+            dao.restoreCloud(next.stops,next.archives,meta)
+            try{recoverCloudSettings()}catch(e:Exception){_account.update{it.copy(ready=false)};throw e}
+        }
+        _account.update{it.copy(message="${if(legacy)"Copie V29.3 importée"else"Sauvegarde V30 restaurée"} : ${next.stops.size} arrêts, ${next.archives.size} tournées, ${next.settings.favorites.size} favoris. La V29.3 est intacte.",checkedAt=System.currentTimeMillis())}
+    }}
     private fun invalidatePlan() {
         revision++
         if(!_ui.value.committing) { optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)} }
@@ -102,7 +182,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun settings(service:Int,postcodes:String) {
         if(service !in 0..180||_ui.value.committing)return
-        val codes=postcodes.split(',', ' ', ';').map{it.trim()}.filter{it.matches(Regex("\\d{5}"))}.distinct().take(200).joinToString(",")
+        val codes=postcodes.split(',', ' ', ';').map{it.trim()}.filter{it.matches(Regex("\\d{5}"))}.distinct().take(4000).joinToString(",")
         invalidatePlan();prefs.edit().putInt("defaultService",service).putString("postcodeFilter",codes).apply()
         _ui.update{it.copy(defaultService=service,postcodeFilter=codes)}
     }

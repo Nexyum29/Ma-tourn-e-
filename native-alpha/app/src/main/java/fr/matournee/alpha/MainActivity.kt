@@ -14,6 +14,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 import java.util.Locale
@@ -28,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private var visible=false
     private val serviceOwner=Any()
     private var requestedNotification=false
+    private var googleBusy=false
     private var tts:TextToSpeech?=null
     private var ttsReady=false
     private val spokenKeys=LinkedHashSet<String>()
@@ -62,8 +76,28 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch{locator.fix.collect{if(it==null)model.gpsUnavailable()}}
-        setContent{HentTheme{PlannerScreen(model,planner,locator,::recenter)}}
+        setContent{HentTheme{
+            val account by model.accountUi.collectAsStateWithLifecycle()
+            if(account.ready)PlannerScreen(model,planner,locator,::recenter,::restartStore,::googleSignIn)
+            else Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                if(account.message.isBlank())CircularProgressIndicator()else{Text(account.message);Button(onClick=::restartStore){Text("Redémarrer Hent Mat")}}
+            } }
+        }}
         consume(intent)
+    }
+    private fun restartStore(){
+        model.stopNavigation();endService()
+        startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+    private fun googleSignIn(){
+        if(googleBusy||model.accountUi.value.busy)return;googleBusy=true
+        lifecycleScope.launch{try{
+            val request=GetCredentialRequest.Builder().addCredentialOption(GetSignInWithGoogleOption.Builder(FirebaseConfig.GOOGLE_CLIENT).build()).build()
+            val credential=CredentialManager.create(this@MainActivity).getCredential(this@MainActivity,request).credential
+            if(credential is CustomCredential&&credential.type==GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)model.googleLogin(GoogleIdTokenCredential.createFrom(credential.data).idToken,::restartStore)
+            else model.googleFailure()
+        }catch(_:GetCredentialCancellationException){}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){model.googleFailure()}finally{googleBusy=false}}
     }
     private fun consume(value:Intent?){
         if(value?.action!=DeliveryAction.ACTION)return

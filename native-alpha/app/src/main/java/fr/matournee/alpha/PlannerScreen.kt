@@ -61,8 +61,9 @@ internal fun HentTheme(content: @Composable () -> Unit) {
 
 @Composable
 internal fun PlannerScreen(
-    model: PlannerViewModel, map: PlannerMap, location: PlannerLocation, recenter: () -> Unit
+    model: PlannerViewModel, map: PlannerMap, location: PlannerLocation, recenter: () -> Unit,restart:()->Unit,google:()->Unit
 ) {
+    val account by model.accountUi.collectAsStateWithLifecycle()
     val stops by model.stops.collectAsStateWithLifecycle()
     val ui by model.ui.collectAsStateWithLifecycle()
     val status by map.status.collectAsStateWithLifecycle()
@@ -74,6 +75,7 @@ internal fun PlannerScreen(
     val history by model.history.collectAsStateWithLifecycle()
     val remaining = stops.count { it.status == "pending" }
     val guidance=ui.guidance
+    var accountOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var archiveOpen by rememberSaveable { mutableStateOf(false) }
@@ -93,10 +95,11 @@ internal fun PlannerScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 3 · test indépendant", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 Bêta 4", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = { historyOpen = true }) { Text("Historique") }
+                TextButton(onClick = { accountOpen = true },enabled=guidance==null&&ui.optimizing==null,modifier=Modifier.semantics{contentDescription="Mon compte"},contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(account.email==null)"Compte"else"☁",fontSize=if(account.email==null)13.sp else 23.sp) }
+                TextButton(onClick = { historyOpen = true },contentPadding=PaddingValues(horizontal=6.dp)) { Text("Historique") }
                 TextButton(onClick = { settingsOpen = true }) { Text("⚙",fontSize=22.sp) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -239,6 +242,7 @@ internal fun PlannerScreen(
             Text(ui.optimizing.orEmpty(),fontWeight=FontWeight.Medium)
             Text("$remaining arrêts",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick=model::cancelOptimization,enabled=!ui.committing){Text("Annuler")}})
+    if(accountOpen)AccountPanel(model,close={accountOpen=false},restart=restart,google=google)
     if(settingsOpen) SettingsPanel(ui,model,close={settingsOpen=false},pick={purpose->model.choosePoint(purpose);settingsOpen=false},
         archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true})
     if(historyOpen) HistoryPanel(history,close={historyOpen=false})
@@ -250,7 +254,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 3 : carte, recherche, optimisation et guidage natifs, notification et GPS de navigation en arrière-plan. Les arrêts et l’historique restent locaux. Ne pas utiliser pour une tournée réelle avant validation. Comptes, synchronisation et autres fonctions V29.3 à migrer.") },
+        text = { Text("Bêta 4 : carte, recherche, optimisation et guidage natifs, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },

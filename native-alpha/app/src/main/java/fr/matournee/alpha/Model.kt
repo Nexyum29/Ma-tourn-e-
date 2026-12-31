@@ -47,6 +47,9 @@ internal data class TourArchive(
     val createdAt: Long, val delivered: Int, val absent: Int, val remaining: Int, val details: String
 )
 
+@Entity(tableName = "cloud_record")
+internal data class CloudRecord(@PrimaryKey val id:Int=1,val revision:Long=0,val fingerprint:String="",val legacyRevision:Long=0,val pendingSettings:String?=null)
+
 @Dao
 internal abstract class StopDao {
     @Query("SELECT * FROM stops ORDER BY position, id")
@@ -85,6 +88,22 @@ internal abstract class StopDao {
     @Insert abstract suspend fun addArchive(archive: TourArchive): Long
     @Query("DELETE FROM stops")
     abstract suspend fun clearStops()
+    @Query("SELECT * FROM archives ORDER BY createdAt DESC, id DESC")
+    abstract suspend fun archiveSnapshot():List<TourArchive>
+    @Query("DELETE FROM archives") abstract suspend fun clearArchives()
+    @Query("SELECT * FROM cloud_record WHERE id=1") abstract suspend fun cloudRecord():CloudRecord?
+    @Insert(onConflict=OnConflictStrategy.REPLACE) abstract suspend fun recordCloud(record:CloudRecord)
+    @Query("UPDATE cloud_record SET pendingSettings=NULL WHERE id=1") abstract suspend fun finishCloudSettings()
+    @Transaction
+    open suspend fun cloudRows():Pair<List<StopEntity>,List<TourArchive>> = snapshot() to archiveSnapshot()
+    @Transaction
+    open suspend fun restoreCloud(rows:List<StopEntity>,trips:List<TourArchive>,record:CloudRecord){
+        clearStops();clearArchives()
+        rows.forEachIndexed{i,row->insert(row.copy(id=0,position=i))}
+        // Insert oldest first to preserve deterministic history order for equal timestamps.
+        trips.asReversed().forEach{addArchive(it.copy(id=0))}
+        recordCloud(record)
+    }
     @Transaction
     open suspend fun archive() {
         val all = snapshot()
@@ -110,11 +129,11 @@ internal abstract class StopDao {
     }
 }
 
-@Database(entities = [StopEntity::class, TourArchive::class], version = 2, exportSchema = true)
+@Database(entities = [StopEntity::class, TourArchive::class,CloudRecord::class], version = 3, exportSchema = true)
 internal abstract class HentDatabase : RoomDatabase() {
     abstract fun stops(): StopDao
     companion object {
-        @Volatile private var instance: HentDatabase? = null
+        private val instances = mutableMapOf<String,HentDatabase>()
         internal val MIGRATION_1_2 = object : Migration(1,2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE stops ADD COLUMN fromMinute INTEGER")
@@ -124,9 +143,12 @@ internal abstract class HentDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS archives (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, createdAt INTEGER NOT NULL, delivered INTEGER NOT NULL, absent INTEGER NOT NULL, remaining INTEGER NOT NULL, details TEXT NOT NULL)")
             }
         }
-        fun get(context: Context): HentDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, HentDatabase::class.java, "hent-native-alpha.db")
-                .addMigrations(MIGRATION_1_2).build().also { instance = it }
+        internal val MIGRATION_2_3 = object : Migration(2,3) {
+            override fun migrate(db:SupportSQLiteDatabase){db.execSQL("CREATE TABLE IF NOT EXISTS cloud_record (id INTEGER NOT NULL PRIMARY KEY, revision INTEGER NOT NULL, fingerprint TEXT NOT NULL, legacyRevision INTEGER NOT NULL, pendingSettings TEXT)")}
+        }
+        fun get(context:Context,scope:String="guest"):HentDatabase = synchronized(this){
+            require(scope=="guest"||scope.matches(Regex("[a-f0-9]{64}")))
+            instances.getOrPut(scope){Room.databaseBuilder(context.applicationContext,HentDatabase::class.java,if(scope=="guest")"hent-native-alpha.db" else "hent-native-$scope.db").addMigrations(MIGRATION_1_2,MIGRATION_2_3).build()}
         }
     }
 }
