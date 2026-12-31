@@ -11,8 +11,9 @@ android {
         applicationId = "fr.matournee.app.nativealpha"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "30.0-beta1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 3
+        versionName = "30.0-beta2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -49,5 +50,8 @@ dependencies {
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

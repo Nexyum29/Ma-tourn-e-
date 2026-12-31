@@ -41,6 +41,7 @@ internal class PlannerLocation(private val activity: Activity) {
     private val _message = MutableStateFlow("GPS non activé")
     val message = _message.asStateFlow()
     var onFreshFix: ((GpsFix) -> Unit)? = null
+    val active get() = listeners.isNotEmpty()
     fun permitted(): Boolean =
         activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             activity.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED

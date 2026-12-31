@@ -115,7 +115,7 @@ internal abstract class HentDatabase : RoomDatabase() {
     abstract fun stops(): StopDao
     companion object {
         @Volatile private var instance: HentDatabase? = null
-        private val migrate1to2 = object : Migration(1,2) {
+        internal val MIGRATION_1_2 = object : Migration(1,2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE stops ADD COLUMN fromMinute INTEGER")
                 db.execSQL("ALTER TABLE stops ADD COLUMN toMinute INTEGER")
@@ -126,7 +126,7 @@ internal abstract class HentDatabase : RoomDatabase() {
         }
         fun get(context: Context): HentDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, HentDatabase::class.java, "hent-native-alpha.db")
-                .addMigrations(migrate1to2).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }

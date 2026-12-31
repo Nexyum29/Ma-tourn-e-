@@ -68,6 +68,8 @@ internal fun PlannerScreen(
     val status by map.status.collectAsStateWithLifecycle()
     val fix by location.fix.collectAsStateWithLifecycle()
     val gpsText by location.message.collectAsStateWithLifecycle()
+    val satellite by map.satellite.collectAsStateWithLifecycle()
+    val flat by map.flat.collectAsStateWithLifecycle()
     val selected = stops.firstOrNull { it.id == ui.selectedId }
     val history by model.history.collectAsStateWithLifecycle()
     val remaining = stops.count { it.status == "pending" }
@@ -81,8 +83,8 @@ internal fun PlannerScreen(
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     var deleteId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    BackHandler(enabled = selected != null || expanded || guidance!=null || ui.picking!="stop") {
-        if(guidance!=null)model.stopNavigation() else if(ui.picking!="stop")model.choosePoint("stop") else if (selected != null) model.select(null) else expanded = false
+    BackHandler(enabled = selected != null || expanded || guidance!=null || ui.picking!="stop" || ui.drawing!=null) {
+        if(ui.drawing!=null)model.cancelZone() else if(guidance!=null)model.stopNavigation() else if(ui.picking!="stop")model.choosePoint("stop") else if (selected != null) model.select(null) else expanded = false
     }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -91,7 +93,7 @@ internal fun PlannerScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 1 · test indépendant", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 Bêta 2 · test indépendant", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { historyOpen = true }) { Text("Historique") }
@@ -103,10 +105,22 @@ internal fun PlannerScreen(
                     map.setPreview(ui.pending?.candidate?.point)
                     map.setFix(fix)
                     map.setRoutes(ui.plan,guidance,ui.departure?.point,ui.end?.point)
+                    map.setZones(ui.zones,ui.drawing)
                     map.followFix(fix,guidance)
                 })
                 if(guidance!=null) {
-                    GuidanceBanner(guidance,Modifier.align(Alignment.TopCenter).padding(10.dp))
+                    GuidanceBanner(guidance,ui.muted,model::toggleMute,Modifier.align(Alignment.TopCenter).padding(10.dp))
+                } else if(ui.drawing!=null) {
+                    Surface(Modifier.align(Alignment.TopCenter).padding(10.dp),shape=RoundedCornerShape(15.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+                        Column(Modifier.padding(10.dp)){
+                            Text("Zone ${ui.zones.size+1} · touche la carte",fontWeight=FontWeight.Bold)
+                            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                TextButton(onClick=model::undoVertex){Text("Retirer")}
+                                TextButton(onClick=model::cancelZone){Text("Annuler")}
+                                Button(onClick=model::finishZone,enabled=ui.drawing!!.size>=3){Text("Valider")}
+                            }
+                        }
+                    }
                 } else if(ui.picking!="stop") {
                     Surface(Modifier.align(Alignment.TopCenter).padding(10.dp),shape=RoundedCornerShape(15.dp),color=MaterialTheme.colorScheme.primaryContainer) {
                         Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -119,12 +133,15 @@ internal fun PlannerScreen(
                     Text(gpsText, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
                 }
                 Column(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 54.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    if(guidance==null&&ui.drawing==null)MapButton("✎","Zone d’optimisation",enabled=ui.zones.size<12,onClick=model::startZone)
+                    MapButton(if(satellite)"▧"else"▱","Vue satellite",onClick=map::toggleSatellite)
+                    if(guidance!=null)MapButton(if(flat)"3D"else"2D","Inclinaison de la carte",onClick=map::toggleFlat)
                     MapButton("⛶", "Vue d’ensemble", enabled = stops.isNotEmpty(), onClick = { model.setFollow(false); map.overview() })
                     MapButton("⌖", "Ma position", onClick = recenter)
                 }
                 Surface(Modifier.align(Alignment.BottomCenter).padding(start = 36.dp, end = 36.dp, bottom = 5.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
                     shape = RoundedCornerShape(5.dp)) {
-                    Text("© OpenFreeMap · © OpenMapTiles · © OpenStreetMap", Modifier.padding(4.dp), fontSize = 9.sp)
+                    Text(if(satellite)"© IGN · Orthophotographies"else"© OpenFreeMap · © OpenMapTiles · © OpenStreetMap", Modifier.padding(4.dp), fontSize = 9.sp)
                 }
                 if (status != MapStatus.READY) {
                     Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(22.dp),
@@ -233,7 +250,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 1 : carte, recherche, optimisation et guidage au premier plan natifs. Les arrêts et l’historique restent locaux. Ne pas utiliser pour une tournée réelle avant validation. Comptes, synchronisation et autres fonctions V29.3 à migrer.") },
+        text = { Text("Bêta 2 : carte, recherche, optimisation et guidage natifs, notification et GPS de navigation en arrière-plan. Les arrêts et l’historique restent locaux. Ne pas utiliser pour une tournée réelle avant validation. Comptes, synchronisation et autres fonctions V29.3 à migrer.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -358,7 +375,7 @@ private fun formatClock(minute:Double):String{
     return String.format(Locale.FRANCE,"%02d:%02d",m/60,m%60)
 }
 @Composable
-private fun GuidanceBanner(g:Guidance,modifier:Modifier=Modifier){
+private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,modifier:Modifier=Modifier){
     Surface(modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(18.dp),shadowElevation=4.dp){
         Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
             val p=g.progress
@@ -368,7 +385,8 @@ private fun GuidanceBanner(g:Guidance,modifier:Modifier=Modifier){
                 Text(instruction(p.next),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                 p.next?.road?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodyMedium)}
             }else Text(g.message,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            Text("Carte native · ${g.message}",style=MaterialTheme.typography.labelSmall)
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Carte native · ${g.message}",Modifier.weight(1f),style=MaterialTheme.typography.labelSmall)
+                TextButton(onClick=toggleMute){Text(if(muted)"Son coupé"else"Son actif")}}
         }
     }
 }
@@ -421,6 +439,10 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,close:()->Unit,pic
                 OutlinedTextField(value=service,onValueChange={service=it.filter(Char::isDigit).take(3)},label={Text("Durée par défaut (min)")},singleLine=true)
                 OutlinedTextField(value=codes,onValueChange={codes=it.take(1200)},label={Text("Codes postaux (facultatif)")},supportingText={Text("Ex. 29600, 29410")},maxLines=2)
                 Button(onClick={model.settings(service.toIntOrNull()?:2,codes);close()},enabled=(service.toIntOrNull()?:-1) in 0..180,modifier=Modifier.fillMaxWidth()){Text("Appliquer")}
+                if(ui.zones.isNotEmpty()){
+                    Text("${ui.zones.size} zone(s) de passage",fontWeight=FontWeight.SemiBold)
+                    Row{TextButton(onClick=model::removeLastZone){Text("Retirer la dernière")};TextButton(onClick=model::clearZones){Text("Effacer")}}
+                }
                 TextButton(onClick=archive,modifier=Modifier.fillMaxWidth()){Text("Archiver la tournée")}
                 TextButton(onClick=info,modifier=Modifier.fillMaxWidth()){Text("À propos de la Bêta")}
             }

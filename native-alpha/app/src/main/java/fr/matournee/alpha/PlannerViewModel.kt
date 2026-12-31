@@ -30,7 +30,10 @@ internal data class PlannerUi(
     val postcodeFilter: String = "",
     val guidance: Guidance? = null,
     val lastMark: Long? = null,
-    val processing: Boolean = false
+    val processing: Boolean = false,
+    val muted: Boolean = true,
+    val zones: List<List<GeoPoint>> = emptyList(),
+    val drawing: List<GeoPoint>? = null
 )
 internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = HentDatabase.get(app).stops()
@@ -46,8 +49,19 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(p==null)e.remove(key)else e.putString(key,org.json.JSONObject().put("lat",p.point.latitude).put("lon",p.point.longitude).put("label",p.name).toString())
         e.apply()
     }
+    private fun savedZones():List<List<GeoPoint>> = runCatching {
+        val a=org.json.JSONArray(prefs.getString("zones","[]"))
+        (0 until minOf(a.length(),12)).mapNotNull{ i->
+            val row=a.getJSONArray(i);val poly=(0 until minOf(row.length(),160)).map{j->val p=row.getJSONArray(j);GeoPoint(p.getDouble(0),p.getDouble(1))}
+            poly.takeIf(ZoneMath::valid)
+        }
+    }.getOrDefault(emptyList())
+    private fun saveZones(zones:List<List<GeoPoint>>){
+        val a=org.json.JSONArray();zones.forEach{poly->val row=org.json.JSONArray();poly.forEach{row.put(org.json.JSONArray().put(it.latitude).put(it.longitude))};a.put(row)}
+        prefs.edit().putString("zones",a.toString()).apply()
+    }
     private val _ui = MutableStateFlow(PlannerUi(departure=savedPoint("departure"),end=savedPoint("end"),
-        defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty()))
+        defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty(),muted=prefs.getBoolean("muted",true),zones=savedZones()))
     val ui = _ui.asStateFlow()
     private var pointToken = 0L
     private var reverseJob: Job? = null
@@ -68,6 +82,17 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         revision++
         if(!_ui.value.committing) { optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)} }
     }
+    fun startZone(){if(_ui.value.zones.size<12&&_ui.value.guidance==null&&!_ui.value.committing)_ui.update{it.copy(drawing=emptyList(),selectedId=null,picking="stop")}}
+    fun zoneVertex(point:GeoPoint){if(point.valid)_ui.update{it.copy(drawing=it.drawing?.let{v->if(v.size<160)v+point else v})}}
+    fun undoVertex(){_ui.update{it.copy(drawing=it.drawing?.dropLast(1))}}
+    fun cancelZone(){_ui.update{it.copy(drawing=null)}}
+    fun finishZone(){
+        val polygon=_ui.value.drawing?:return
+        if(!ZoneMath.valid(polygon)){_ui.update{it.copy(notice="Choisis au moins trois points distincts.")};return}
+        invalidatePlan();val zones=_ui.value.zones+listOf(polygon);saveZones(zones);_ui.update{it.copy(zones=zones,drawing=null)}
+    }
+    fun clearZones(){if(_ui.value.committing)return;invalidatePlan();saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null)}}
+    fun removeLastZone(){if(_ui.value.committing)return;invalidatePlan();val zones=_ui.value.zones.dropLast(1);saveZones(zones);_ui.update{it.copy(zones=zones)}}
     fun choosePoint(purpose:String) { if(purpose in listOf("stop","departure","end")) _ui.update{it.copy(picking=purpose,selectedId=null)} }
     fun clearPoint(purpose:String) {
         if(purpose !in listOf("departure","end")||_ui.value.committing)return
@@ -147,7 +172,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(state.optimizing!=null||state.processing||state.saving)return
         val origin=if(!fromCurrent)state.departure?.point?:recent(fix)?.point else recent(fix)?.point
         if(origin==null){_ui.update{it.copy(notice="Position GPS précise indisponible. Choisis un départ fixe ou réessaie.")};return}
-        val token=++revision;val end=state.end?.point;val defaultService=state.defaultService
+        val token=++revision;val end=state.end?.point;val defaultService=state.defaultService;val zones=state.zones
         _ui.update{it.copy(optimizing="Préparation de la tournée…",selectedId=null)}
         optimizationJob=viewModelScope.launch{
             try{
@@ -156,7 +181,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 val points=listOf(origin)+pending.map{it.point}+listOfNotNull(end)
                 val depart=LocalTime.now().let{it.hour*60.0+it.minute+it.second/60.0}
                 val matrix=Routing.matrix(points){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
-                val work=pending.map{WorkStop(it.point,it.fromMinute,it.toMinute,it.serviceMinutes?:defaultService,it.lunchClosed,it.priority)}
+                val work=pending.map{WorkStop(it.point,it.fromMinute,it.toMinute,it.serviceMinutes?:defaultService,it.lunchClosed,it.priority,ZoneMath.group(zones,it.point))}
                 val returnIndex=if(end!=null)points.lastIndex else null
                 val ordered=withContext(Dispatchers.Default){
                     val context=currentCoroutineContext()
@@ -197,8 +222,10 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     private fun loadLeg(target:StopEntity,fix:GpsFix){
         val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;lastRequestAt=SystemClock.elapsedRealtime()
-        val follow=_ui.value.guidance?.following?:true
-        _ui.update{it.copy(guidance=Guidance(target.id,message="Calcul du parcours…",following=follow))}
+        val old=_ui.value.guidance
+        val follow=old?.following?:true
+        val session=old?.takeIf{it.targetId==target.id}?.session?:java.util.UUID.randomUUID().toString()
+        _ui.update{it.copy(guidance=Guidance(target.id,message="Calcul du parcours…",following=follow,session=session))}
         routeJob=viewModelScope.launch{
             try{
                 val routes=Routing.leg(fix.point,target.point)
@@ -218,6 +245,8 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update{it.copy(guidance=g.copy(selected=index,progress=null))}
         recent(latestFix)?.let{onFix(it)}
     }
+    fun toggleMute(){val next=!_ui.value.muted;prefs.edit().putBoolean("muted",next).apply();_ui.update{it.copy(muted=next)}}
+    fun notificationAction(target:Long,token:String?,status:String?) { if(DeliveryAction.valid(_ui.value.guidance,target,token,status)&&status!=null)mark(status) }
     fun setFollow(follow:Boolean){_ui.update{it.copy(guidance=it.guidance?.copy(following=follow))}}
     fun retryNavigation(){val g=_ui.value.guidance?:return;val f=recent(latestFix)?:return
         val stop=stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?:return;loadLeg(stop,f)}
@@ -272,7 +301,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(_ui.value.processing||_ui.value.committing)return
         stopNavigation();invalidatePlan();_ui.update{it.copy(processing=true)}
         viewModelScope.launch{
-            try{writes.withLock{dao.archive()};_ui.update{it.copy(processing=false,lastMark=null,selectedId=null)}}
+            try{writes.withLock{dao.archive()};saveZones(emptyList());_ui.update{it.copy(processing=false,lastMark=null,selectedId=null,zones=emptyList(),drawing=null)}}
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Archivage impossible, la tournée est conservée.")}}
         }
     }

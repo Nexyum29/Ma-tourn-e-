@@ -51,7 +51,8 @@ internal data class Guidance(
     val progress: Progress? = null,
     val message: String = "Calcul de l’itinéraire…",
     val following: Boolean = true,
-    val busy: Boolean = true
+    val busy: Boolean = true,
+    val session: String = java.util.UUID.randomUUID().toString()
 ) {
     val route get() = routes.getOrNull(selected)
 }

@@ -40,7 +40,8 @@ internal class PlannerMap(
     private val onPoint: (GeoPoint) -> Unit,
     private val onStop: (Long) -> Unit,
     private val onGesture: () -> Unit,
-    private val onAlternative: (Int) -> Unit
+    private val onAlternative: (Int) -> Unit,
+    private val onZonePoint: (GeoPoint)->Unit
 ) {
     companion object {
         private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
@@ -60,6 +61,12 @@ internal class PlannerMap(
     private var startPoint: GeoPoint? = null
     private var endPoint: GeoPoint? = null
     private var lastFollowFix = 0L
+    private var zones:List<List<GeoPoint>> = emptyList()
+    private var drawing:List<GeoPoint>? = null
+    private val _satellite=MutableStateFlow(false)
+    val satellite=_satellite.asStateFlow()
+    private val _flat=MutableStateFlow(true)
+    val flat=_flat.asStateFlow()
     private var deferredCenter: GeoPoint? = null
     private var generation = 0
     private val _status = MutableStateFlow(MapStatus.LOADING)
@@ -82,7 +89,7 @@ internal class PlannerMap(
             if (destroyed) return@getMapAsync
             map = m
             m.setMaxZoomPreference(19.0)
-            m.setMaxPitchPreference(0.0)
+            m.setMaxPitchPreference(45.0)
             val lat = restored?.getDouble("lat", 48.58) ?: 48.58
             val lon = restored?.getDouble("lon", -3.83) ?: -3.83
             val zoom = restored?.getDouble("zoom", 11.5) ?: 11.5
@@ -93,6 +100,7 @@ internal class PlannerMap(
             m.addOnCameraMoveListener { overlay.frame() }
             m.addOnCameraIdleListener { overlay.invalidate() }
             m.addOnMapClickListener { p ->
+                if(drawing!=null){onZonePoint(GeoPoint(p.latitude,p.longitude));return@addOnMapClickListener true}
                 val pixel = m.projection.toScreenLocation(p)
                 val index = overlay.hit(pixel.x, pixel.y)
                 val stop = index?.let { stopList.getOrNull(it) }
@@ -108,7 +116,7 @@ internal class PlannerMap(
             }
             m.addOnMapLongClickListener { p ->
                 val point = GeoPoint(p.latitude, p.longitude)
-                if (point.valid && _status.value == MapStatus.READY) { onPoint(point); true } else false
+                if (drawing!=null&&point.valid){onZonePoint(point);true}else if (point.valid && _status.value == MapStatus.READY) { onPoint(point); true } else false
             }
             loadStyle()
             deferredCenter?.let { center(it); deferredCenter = null }
@@ -120,7 +128,8 @@ internal class PlannerMap(
         val token = ++generation
         style = null
         _status.value = MapStatus.LOADING
-        m.setStyle(Style.Builder().fromUri(STYLE_URL)) { s ->
+        val builder=if(_satellite.value)Style.Builder().fromJson(orthophotoStyle())else Style.Builder().fromUri(STYLE_URL)
+        m.setStyle(builder) { s ->
             if (destroyed || generation != token) return@setStyle
             try {
                 for (layer in s.layers.filterIsInstance<SymbolLayer>()) {
@@ -133,6 +142,9 @@ internal class PlannerMap(
                 s.getLayer("building")?.setProperties(fillColor("#C5C9CA"), fillOutlineColor("#9DA7AB"))
                 s.getLayer("water")?.setProperties(fillColor("#AFD5E5"))
                 // MapLibre owns tile rendering, not a browser.
+                s.addSource(GeoJsonSource("hent-beta-zones", EMPTY))
+                s.addLayer(org.maplibre.android.style.layers.FillLayer("hent-beta-zones-fill","hent-beta-zones").withProperties(fillColor("#168D5C"),fillOpacity(.16f)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-zones-line","hent-beta-zones").withProperties(lineColor("#168D5C"),lineWidth(3f)))
                 s.addSource(GeoJsonSource("hent-beta-route", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-alt", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-anchors", EMPTY))
@@ -149,6 +161,7 @@ internal class PlannerMap(
                 style = s
                 drawPoints()
                 drawRoutes()
+                drawZones()
                 drawAnchors()
                 overlay.invalidate()
             } catch (_: Exception) { _status.value = MapStatus.FAILED }
@@ -156,6 +169,22 @@ internal class PlannerMap(
         handler.postDelayed({ if (!destroyed && generation == token && _status.value == MapStatus.LOADING) _status.value = MapStatus.FAILED }, 16000)
     }
 
+    private fun orthophotoStyle() = """{"version":8,"sources":{"ign":{"type":"raster","tiles":["https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg"],"tileSize":256,"minzoom":0,"maxzoom":19,"attribution":"© IGN"}},"layers":[{"id":"ign-image","type":"raster","source":"ign"}]}"""
+    fun toggleSatellite(){_satellite.value=!_satellite.value;loadStyle()}
+    fun toggleFlat(){_flat.value=!_flat.value;val m=map?:return;val current=m.cameraPosition;m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(if(_flat.value)0.0 else 35.0).build()),300)}
+    private fun drawZones(){
+        val features=JSONArray()
+        fun add(poly:List<GeoPoint>,closed:Boolean){
+            if(poly.size<2)return
+            val coords=JSONArray();poly.forEach{coords.put(JSONArray().put(it.longitude).put(it.latitude))}
+            val type=if(closed&&poly.size>=3)"Polygon"else"LineString"
+            val geometry=if(type=="Polygon"){coords.put(JSONArray().put(poly.first().longitude).put(poly.first().latitude));JSONArray().put(coords)}else coords
+            features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type",type).put("coordinates",geometry)))
+        }
+        zones.forEach{add(it,true)};drawing?.let{add(it,false)}
+        style?.getSourceAs<GeoJsonSource>("hent-beta-zones")?.setGeoJson(collection(features))
+    }
+    fun setZones(value:List<List<GeoPoint>>,draft:List<GeoPoint>?){if(zones!=value||drawing!=draft){zones=value;drawing=draft;drawZones()}}
     fun retry() { if (!destroyed && map != null) loadStyle() }
     fun setStops(items: List<StopEntity>, selectedId: Long?) {
         if (items == stopList && selectedId == selected) return
@@ -216,7 +245,7 @@ internal class PlannerMap(
         val current=m.cameraPosition
         val heading=fix.bearing?.toDouble()?:current.bearing
         m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(fix.point.latitude,fix.point.longitude))
-            .zoom(17.0).bearing(heading).tilt(0.0).build()),600)
+            .zoom(17.0).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),600)
     }
     fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }
     fun center(point: GeoPoint) {
