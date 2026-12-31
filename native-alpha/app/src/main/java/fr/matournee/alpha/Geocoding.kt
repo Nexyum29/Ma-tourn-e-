@@ -1,57 +1,176 @@
 package fr.matournee.alpha
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import android.content.Context
+import kotlinx.coroutines.*
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.*
 
+internal object SearchRank {
+    fun normalize(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"),"").replace(Regex("[^a-z0-9]+")," ").trim()
+    fun match(query: String, label: String): Double {
+        val q=normalize(query); val l=normalize(label)
+        if(q.isBlank()||l.isBlank()) return 0.0
+        if(q==l) return 1.0
+        if(l.startsWith(q)) return .95
+        if(l.contains(q)) return .86
+        val words=l.split(' ')
+        return q.split(' ').map { term ->
+            if(words.any {it==term}) 1.0 else if(term.length>=2&&words.any {it.startsWith(term)}) .88 else 0.0
+        }.average()*.80
+    }
+    fun rank(query: String, item: Candidate, center: GeoPoint?): Double {
+        val dist=if(center==null) 0.0 else distanceMeters(center,item.point)/1000.0
+        return max(match(query,item.name),match(query,item.nameOnly))*.82 + .18/(1+dist/12) - if(item.approximate) .04 else 0.0
+    }
+    fun deduplicate(query: String, rows: List<Candidate>, center: GeoPoint?): List<Candidate> {
+        val result=ArrayList<Candidate>()
+        for(item in rows.sortedByDescending {rank(query,it,center)}) {
+            if(result.any { old ->
+                val sameText=normalize(old.name)==normalize(item.name)
+                val oldName=normalize(old.nameOnly);val name=normalize(item.nameOnly)
+                val near=distanceMeters(old.point,item.point)
+                (sameText && near<150) || (old.isPro && item.isPro && oldName.isNotBlank() && name==oldName && near<90)
+            }) continue
+            result.add(item)
+        }
+        return result.take(20)
+    }
+}
 internal object Geocoding {
     private const val BASE = "https://data.geopf.fr/geocodage/"
-    private fun get(path: String): JSONObject {
-        val connection = URL(BASE + path).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 5000
-            connection.readTimeout = 6500
-            connection.instanceFollowRedirects = false
-            connection.setRequestProperty("Accept", "application/json")
-            if (connection.responseCode !in 200..299) error("Service indisponible")
-            // Bound response size; never persist query, location or response in caches.
-            return connection.inputStream.bufferedReader().use { reader ->
-                val buf = CharArray(4096); val out = StringBuilder()
-                while (true) {
-                    val n = reader.read(buf); if (n < 0) break
-                    check(out.length + n <= 1_000_000) { "Réponse trop grande" }
-                    out.append(buf, 0, n)
-                }
-                JSONObject(out.toString())
-            }
-        } finally { connection.disconnect() }
-    }
-    private fun candidates(value: JSONObject, isPro: Boolean = false): List<Candidate> {
-        val features = value.optJSONArray("features") ?: return emptyList()
-        return (0 until minOf(features.length(), 25)).mapNotNull { i ->
-            val feature = features.optJSONObject(i) ?: return@mapNotNull null
-            val coord = feature.optJSONObject("geometry")?.optJSONArray("coordinates") ?: return@mapNotNull null
-            val point = GeoPoint(coord.optDouble(1), coord.optDouble(0))
-            val p = feature.optJSONObject("properties") ?: return@mapNotNull null
-            val label = p.optString("label").ifBlank { p.optString("name") }
-            if (!point.valid || label.isBlank()) null else Candidate(point, label, isPro)
+    private const val DIRECTORY = "https://recherche-entreprises.api.gouv.fr/search"
+    private const val POSTAL_RE = "\\b\\d{5}\\b"
+    private data class Town(val name: String, val code: String, val center: GeoPoint)
+    private data class Ref(val name: String, val address: String, val keys: String)
+    private val refs = listOf(
+        Ref("SB Décoration","2 Rue de la Villeneuve 29600 Morlaix","sb decoration sophie bozec tapissier morlaix"),
+        Ref("Marionnaud","23 Grand Rue 29600 Morlaix","marionnaud morlaix parfumerie institut beauté"),
+        Ref("Exatourne Groupe","13 Rue de Paris 29600 Morlaix","exatourne groupe morlaix electromenager"),
+        Ref("Pâtisserie Traon","24 Place Cornic 29600 Morlaix","traon boulangerie pâtisserie chocolatier morlaix"),
+        Ref("Au Coin Fumeur","12 Rue des Fontaines 29410 Pleyber-Christ","au coin fumeur tabac presse pleyber christ"),
+        Ref("Super U","33 Rue des Quatre Vents 29620 Lanmeur","super u lanmeur"),
+        Ref("Super U","Zone Artisanale de la Justice 29410 Pleyber-Christ","super u pleyber christ"),
+        Ref("Gémo","Rue des Kerelisa 29600 Saint-Martin-des-Champs","gemo saint martin des champs morlaix"),
+        Ref("Servimedia","6 Domaine Artisanal de la Justice 29410 Pleyber-Christ","servimedia publicite pleyber christ")
+    )
+    @Volatile private var towns = emptyList<Town>()
+    @Volatile private var backoffUntil = 0L
+    fun initialize(context: Context) {
+        if(towns.isNotEmpty()) return
+        runCatching {
+            val a=JSONArray(context.assets.open("bretagne-postal.json").bufferedReader().use {it.readText()})
+            towns=(0 until a.length()).flatMap { i ->
+                val row=a.getJSONObject(i);val places=row.getJSONArray("places")
+                (0 until places.length()).map { j -> Town(SearchRank.normalize(places.getString(j)),row.getString("code"),GeoPoint(row.getDouble("lat"),row.getDouble("lon"))) }
+            }.sortedByDescending { it.name.length }
         }
     }
-    suspend fun search(query: String, index: String, center: GeoPoint?): List<Candidate> = withContext(Dispatchers.IO) {
-        require(index in setOf("address", "poi"))
-        val q = URLEncoder.encode(query.trim(), "UTF-8")
-        val bias = center?.takeIf { it.valid }?.let {
-            String.format(Locale.US, "&lat=%.5f&lon=%.5f", it.latitude, it.longitude)
-        }.orEmpty()
-        candidates(get("search?index=$index&autocomplete=1&limit=18&q=$q$bias"), index == "poi")
-            .distinctBy { Triple(it.name.lowercase(Locale.ROOT), (it.point.latitude * 10000).toInt(), (it.point.longitude * 10000).toInt()) }
+    private fun encode(s: String)=URLEncoder.encode(s,"UTF-8")
+    private fun get(url: String): JSONObject {
+        val c=URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout=5000;c.readTimeout=7000;c.instanceFollowRedirects=false;c.useCaches=false
+            c.setRequestProperty("Accept","application/json")
+            val status=c.responseCode
+            if (status==429 && url.startsWith(DIRECTORY)) backoffUntil=System.currentTimeMillis()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:5)*1000
+            if(status !in 200..299) error("Service indisponible")
+            return c.inputStream.bufferedReader().use { r ->
+                val buf=CharArray(4096);val out=StringBuilder()
+                while(true) { val n=r.read(buf);if(n<0)break;check(out.length+n<=2_500_000);out.append(buf,0,n) }
+                JSONObject(out.toString())
+            }
+        }finally{c.disconnect()}
     }
-    suspend fun reverse(point: GeoPoint): String? = withContext(Dispatchers.IO) {
+    private fun candidates(value: JSONObject, isPro: Boolean = false): List<Candidate> {
+        val a=value.optJSONArray("features")?:return emptyList()
+        return (0 until minOf(a.length(),25)).mapNotNull { i ->
+            val f=a.optJSONObject(i)?:return@mapNotNull null
+            val coord=f.optJSONObject("geometry")?.optJSONArray("coordinates")?:return@mapNotNull null
+            val p=f.optJSONObject("properties")?:return@mapNotNull null
+            val point=GeoPoint(coord.optDouble(1),coord.optDouble(0))
+            val label=p.optString("label").ifBlank { p.optString("name") }
+            if(!point.valid||label.isBlank()) null else Candidate(point,label,isPro,p.optString("type") in listOf("street","municipality","locality"),if(isPro)p.optString("name").ifBlank{label.substringBefore(",")}else "")
+        }
+    }
+    private fun postal(label: String) = Regex(POSTAL_RE).find(label)?.value
+    private fun geo(query: String, index: String, center: GeoPoint?, codes: Set<String> = emptySet()): List<Candidate> {
+        val bias=center?.takeIf{it.valid}?.let{String.format(Locale.US,"&lat=%.5f&lon=%.5f",it.latitude,it.longitude)}.orEmpty()
+        val filter=if(codes.size in 1..25) "&postcode="+encode(codes.joinToString(",")) else ""
+        return candidates(get(BASE+"search?index=$index&autocomplete=1&limit=18&q="+encode(query)+bias+filter),index=="poi")
+            .filter { codes.isEmpty() || postal(it.name)?.let { code -> code in codes } == true }
+    }
+    suspend fun search(query: String,index: String,center: GeoPoint?,allowedCodes: Set<String> = emptySet()): List<Candidate> = supervisorScope {
+        require(index in setOf("address","poi","all"))
+        val explicit=Regex(POSTAL_RE).findAll(query).map{it.value}.toSet()
+        if(allowedCodes.isNotEmpty()&&explicit.isNotEmpty()&&explicit.intersect(allowedCodes).isEmpty()) return@supervisorScope emptyList()
+        val text=SearchRank.normalize(query.replace(Regex(POSTAL_RE)," "))
+        val scope=towns.firstOrNull { text.endsWith(" "+it.name)&&text.length>it.name.length+2 }
+        val townCodes=scope?.let{ t->towns.filter{it.name==t.name}.map{it.code}.toSet() }.orEmpty()
+        val requested=when{explicit.isNotEmpty()->explicit;townCodes.isNotEmpty()&&index!="address"->townCodes;else->allowedCodes}
+        val codes=if(allowedCodes.isEmpty())requested else if(requested.isEmpty())allowedCodes else requested.intersect(allowedCodes)
+        if(requested.isNotEmpty()&&codes.isEmpty())return@supervisorScope emptyList()
+        val bias=scope?.center?.takeIf{it.valid}?:center
+        val brand=scope?.let{text.removeSuffix(it.name).trim()}?:query
+        val tasks=mutableListOf<Deferred<List<Candidate>?>>()
+        fun task(block:suspend ()->List<Candidate>) { tasks.add(async(Dispatchers.IO) { try{block()}catch(e:CancellationException){throw e}catch(_:Exception){null} }) }
+        if(index!="poi") task {geo(query,"address",bias,codes)}
+        if(index!="address") {
+            task {geo(query,"poi",bias,codes)}
+            if(brand!=query&&brand.length>=3)task {geo(brand,"poi",bias,codes)}
+            task {companies(brand,bias,codes,query)}
+            task {reference(query,bias,codes)}
+        }
+        val batches=tasks.awaitAll()
+        if(batches.all{it==null})error("Recherche indisponible")
+        val merged=batches.filterNotNull().flatten().filter{ item->index=="address"||!item.isPro||SearchRank.match(query,item.name)>=.4||SearchRank.match(brand,item.nameOnly)>=.62 }
+        SearchRank.deduplicate(query,merged,bias)
+    }
+    private fun companies(brand:String,center:GeoPoint?,codes:Set<String>,fullQuery:String):List<Candidate>{
+        if(System.currentTimeMillis()<backoffUntil)error("Recherche entreprises temporairement limitée")
+        val filter=if(codes.size in 1..25)"&code_postal="+encode(codes.joinToString(","))else ""
+        val a=get(DIRECTORY+"?etat_administratif=A&per_page=20&limite_matching_etablissements=40&minimal=false&q="+encode(brand)+filter).optJSONArray("results")?:return emptyList()
+        val result=ArrayList<Candidate>();var fallbackCount=0
+        for(i in 0 until a.length()){
+            val u=a.optJSONObject(i)?:continue
+            val matches=u.optJSONArray("matching_etablissements")?:JSONArray()
+            val establishments=(0 until matches.length()).mapNotNull{matches.optJSONObject(it)}+listOfNotNull(u.optJSONObject("siege"))
+            for(e in establishments){
+                if(e.optString("etat_administratif")=="F")continue
+                val address=e.optString("adresse");val pc=e.optString("code_postal").ifBlank{postal(address).orEmpty()}
+                if(address.isBlank()||codes.isNotEmpty()&&pc !in codes)continue
+                val enseignes=e.optJSONArray("liste_enseignes")?:JSONArray()
+                val names=((0 until enseignes.length()).map{enseignes.optString(it)}+listOf(e.optString("nom_commercial"),e.optString("enseigne"),e.optString("enseigne_1"),u.optString("nom_complet"),u.optString("nom_raison_sociale")))
+                    .filter{it.isNotBlank()&&it!="null"&&!it.contains("PROTÉGÉ")}
+                val name=names.maxByOrNull{SearchRank.match(brand,it)}?:continue
+                if(SearchRank.match(brand,name)<.5&&SearchRank.match(fullQuery,"$name $address")<.57)continue
+                val p=GeoPoint(e.optDouble("latitude"),e.optDouble("longitude"))
+                if(p.valid)result.add(Candidate(p,"$name, $address",true,false,name))
+                else if(fallbackCount<4&&pc.length==5) {
+                    fallbackCount++
+                    val hit=runCatching{geo(address,"address",center,setOf(pc)).firstOrNull{SearchRank.match(address,it.name)>.62}}.getOrNull()
+                    if(hit!=null)result.add(Candidate(hit.point,"$name, $address",true,true,name))
+                }
+            }
+        }
+        return result.take(40)
+    }
+    private fun reference(query:String,center:GeoPoint?,codes:Set<String>):List<Candidate>{
+        val matching=refs.filter{SearchRank.match(query,it.keys)>=.64&&(codes.isEmpty()||postal(it.address)?.let { code -> code in codes } == true)}.take(4)
+        return matching.mapNotNull{ref->
+            val code=postal(ref.address)?:return@mapNotNull null
+            val found=runCatching{geo(ref.address,"address",center,setOf(code)).firstOrNull{SearchRank.match(ref.address,it.name)>=.45}}.getOrNull()?:return@mapNotNull null
+            Candidate(found.point,"${ref.name}, ${ref.address}",true,true,ref.name)
+        }
+    }
+    suspend fun reverse(point:GeoPoint):String?=withContext(Dispatchers.IO){
         require(point.valid)
-        candidates(get(String.format(Locale.US, "reverse?limit=1&lat=%.7f&lon=%.7f", point.latitude, point.longitude))).firstOrNull()?.name
+        candidates(get(BASE+String.format(Locale.US,"reverse?limit=1&lat=%.7f&lon=%.7f",point.latitude,point.longitude))).firstOrNull()?.name
     }
 }

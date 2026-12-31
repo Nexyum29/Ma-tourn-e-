@@ -29,9 +29,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         model = ViewModelProvider(this)[PlannerViewModel::class.java]
-        planner = PlannerMap(this, savedInstanceState, { model.preview(it) }, { model.select(it) }, { waitingCenter = false })
+        planner = PlannerMap(this, savedInstanceState, { model.preview(it) }, { model.select(it) }, { waitingCenter = false; model.setFollow(false) }, { model.selectAlternative(it) })
         locator = PlannerLocation(this)
         locator.onFreshFix = { fix ->
+            model.onFix(fix)
             if (waitingCenter) {
                 waitingCenter = false
                 handler.removeCallbacks(expireCenter)
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
         setContent { HentTheme { PlannerScreen(model, planner, locator, ::recenter) } }
     }
     private fun recenter() {
+        model.setFollow(true)
         if (!locator.permitted()) {
             permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             return
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); planner.start(); if (locator.permitted()) locator.start() }
     override fun onResume() { super.onResume(); planner.resume() }
     override fun onPause() { planner.pause(); super.onPause() }
-    override fun onStop() { waitingCenter = false; handler.removeCallbacks(expireCenter); locator.stop(); planner.stop(); super.onStop() }
+    override fun onStop() { waitingCenter = false; handler.removeCallbacks(expireCenter); locator.stop(); model.gpsUnavailable(); planner.stop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); planner.lowMemory() }
     override fun onSaveInstanceState(outState: Bundle) { planner.save(outState); super.onSaveInstanceState(outState) }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); locator.stop(); planner.destroy(); super.onDestroy() }

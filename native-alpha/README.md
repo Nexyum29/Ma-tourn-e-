@@ -16,3 +16,7 @@ Comptes, synchronisation, historique, favoris, contraintes horaires, dessins d'o
 
 ## Verification
 Le workflow de branche compile et publie un artefact de test (pas une release). Le test sur appareil physique reste indispensable : carte réseau, GPS, gestes, reprise, persistance, petits écrans et thème. Pour limiter les risques, ne pas entrer de vraies adresses de clients dans ce prototype.
+
+## Bêta 1
+Le paquet Alpha reste le même pour la mise à jour, avec migration Room 1→2 sans destruction. Cette itération porte en Kotlin la matrice OSRM, l'optimisation par durée routière sous contraintes horaires et priorités, l'annulation avant enregistrement, les tracés, le guide premier plan et les alternatives sélectionnables, le contrôle d'écart de route, les statuts effectués/absents et leur annulation, l'archivage local des arrêts. Le départ fixe, l'arrivée libre/fixe, la recherche multi-source IGN/Annuaire avec dédoublonnage et références locales, les codes postaux et les horaires sont disponibles. La carte et le moteur ne dépendent pas de JavaScript.
+Le service OSRM public reste expérimental, sans garantie de disponibilité; Oracle/serveur propre reste à configurer. La Bêta n'est pas une release de production. Il manque notamment comptes et synchronisation Firebase compatibles avec V29.3, notifications/navigation en arrière-plan, voix, limites de vitesse, import, favoris, dessin des zones, satellite, mémoire clients, mode arrivée, sauvegarde hors connexion et validation terrain.

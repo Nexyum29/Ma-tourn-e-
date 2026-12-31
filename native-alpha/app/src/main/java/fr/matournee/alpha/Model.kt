@@ -1,6 +1,8 @@
 package fr.matournee.alpha
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import java.util.Locale
@@ -15,8 +17,8 @@ internal data class GeoPoint(val latitude: Double, val longitude: Double) {
     val valid get() = latitude.isFinite() && longitude.isFinite() && latitude in -85.0..85.0 && longitude in -180.0..180.0
     fun label() = String.format(Locale.FRANCE, "%.5f · %.5f", latitude, longitude)
 }
-internal data class Candidate(val point: GeoPoint, val name: String, val isPro: Boolean = false)
-internal data class GpsFix(val point: GeoPoint, val accuracy: Float, val elapsedNanos: Long)
+internal data class Candidate(val point: GeoPoint, val name: String, val isPro: Boolean = false, val approximate: Boolean = false, val nameOnly: String = "")
+internal data class GpsFix(val point: GeoPoint, val accuracy: Float, val elapsedNanos: Long, val speed: Float? = null, val bearing: Float? = null)
 internal data class CameraState(val latitude: Double, val longitude: Double, val zoom: Double)
 
 @Entity(tableName = "stops")
@@ -29,11 +31,21 @@ internal data class StopEntity(
     val kind: String = "delivery",
     val color: String = DELIVERY_GREEN,
     val priority: String = "auto",
-    val status: String = "pending"
+    val status: String = "pending",
+    val fromMinute: Int? = null,
+    val toMinute: Int? = null,
+    val serviceMinutes: Int? = null,
+    @ColumnInfo(defaultValue = "0") val lunchClosed: Boolean = false
 ) {
     @get:Ignore val point get() = GeoPoint(latitude, longitude)
     @get:Ignore val mapColor get() = if (kind == "pickup") PICKUP_COLOR else color
 }
+
+@Entity(tableName = "archives")
+internal data class TourArchive(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val createdAt: Long, val delivered: Int, val absent: Int, val remaining: Int, val details: String
+)
 
 @Dao
 internal abstract class StopDao {
@@ -50,6 +62,42 @@ internal abstract class StopDao {
     abstract suspend fun setColor(id: Long, color: String)
     @Query("UPDATE stops SET priority=:priority WHERE id=:id")
     abstract suspend fun setPriority(id: Long, priority: String)
+    @Query("UPDATE stops SET fromMinute=:from, toMinute=:to, serviceMinutes=:service, lunchClosed=:lunch WHERE id=:id")
+    abstract suspend fun constraints(id: Long, from: Int?, to: Int?, service: Int?, lunch: Boolean)
+    @Query("UPDATE stops SET status=:status WHERE id=:id AND status='pending'")
+    abstract suspend fun mark(id: Long, status: String): Int
+    @Query("UPDATE stops SET status='pending' WHERE id=:id AND status!='pending'")
+    abstract suspend fun undo(id: Long)
+    @Query("UPDATE stops SET position=:position WHERE id=:id")
+    abstract suspend fun position(id: Long, position: Int)
+    @Query("SELECT * FROM stops ORDER BY position, id")
+    abstract suspend fun snapshot(): List<StopEntity>
+    @Transaction
+    open suspend fun setOrder(expected: List<Long>, ordered: List<Long>) {
+        val current = snapshot()
+        val pending = current.filter { it.status == "pending" }.map { it.id }
+        check(pending == expected && ordered.size == expected.size && ordered.toSet() == expected.toSet())
+        val processed = current.filter { it.status != "pending" }.map { it.id }
+        (processed + ordered).forEachIndexed { index, id -> position(id, index) }
+    }
+    @Query("SELECT * FROM archives ORDER BY createdAt DESC")
+    abstract fun history(): Flow<List<TourArchive>>
+    @Insert abstract suspend fun addArchive(archive: TourArchive): Long
+    @Query("DELETE FROM stops")
+    abstract suspend fun clearStops()
+    @Transaction
+    open suspend fun archive() {
+        val all = snapshot()
+        if (all.isEmpty()) return
+        val details = org.json.JSONArray()
+        for (s in all) details.put(org.json.JSONObject().put("label",s.label).put("status",s.status)
+            .put("kind",s.kind).put("lat",s.latitude).put("lon",s.longitude))
+        addArchive(TourArchive(createdAt = System.currentTimeMillis(),
+            delivered = all.count { it.status == "delivered" },
+            absent = all.count { it.status == "absent" },
+            remaining = all.count { it.status == "pending" }, details = details.toString()))
+        clearStops()
+    }
     @Query("DELETE FROM stops WHERE id=:id")
     abstract suspend fun delete(id: Long)
     @Transaction
@@ -62,14 +110,23 @@ internal abstract class StopDao {
     }
 }
 
-@Database(entities = [StopEntity::class], version = 1, exportSchema = true)
+@Database(entities = [StopEntity::class, TourArchive::class], version = 2, exportSchema = true)
 internal abstract class HentDatabase : RoomDatabase() {
     abstract fun stops(): StopDao
     companion object {
         @Volatile private var instance: HentDatabase? = null
+        private val migrate1to2 = object : Migration(1,2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stops ADD COLUMN fromMinute INTEGER")
+                db.execSQL("ALTER TABLE stops ADD COLUMN toMinute INTEGER")
+                db.execSQL("ALTER TABLE stops ADD COLUMN serviceMinutes INTEGER")
+                db.execSQL("ALTER TABLE stops ADD COLUMN lunchClosed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS archives (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, createdAt INTEGER NOT NULL, delivered INTEGER NOT NULL, absent INTEGER NOT NULL, remaining INTEGER NOT NULL, details TEXT NOT NULL)")
+            }
+        }
         fun get(context: Context): HentDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, HentDatabase::class.java, "hent-native-alpha.db")
-                .build().also { instance = it }
+                .addMigrations(migrate1to2).build().also { instance = it }
         }
     }
 }

@@ -1,0 +1,57 @@
+package fr.matournee.alpha
+
+import kotlin.math.*
+
+internal data class Progress(val along: Double, val cross: Double, val matched: GeoPoint?, val next: Maneuver?, val toNext: Double, val remaining: Double)
+internal class RouteTracker(private val route: RoadRoute) {
+    private val coordinates = route.points
+    private val cumulative = DoubleArray(coordinates.size)
+    init { for(i in 1 until coordinates.size) cumulative[i] = cumulative[i-1]+distanceMeters(coordinates[i-1],coordinates[i]) }
+    val total get() = cumulative.lastOrNull() ?: 0.0
+    fun project(point: GeoPoint, prior: Double?, maxAhead: Double = 180.0): Progress {
+        if(coordinates.size < 2 || !point.valid) return Progress(0.0,Double.POSITIVE_INFINITY,null,null,0.0,total)
+        val rad = Math.PI/180
+        val scaleY = 6371000.0 * rad; val scaleX = scaleY * cos(point.latitude*rad)
+        var closest = Double.POSITIVE_INFINITY; var along = prior ?: 0.0; var matched: GeoPoint? = null
+        for(i in 0 until coordinates.lastIndex) {
+            if(prior != null && (cumulative[i+1] < prior-65 || cumulative[i] > prior+maxAhead)) continue
+            if(prior == null && cumulative[i] > 350.0) break
+            val a=coordinates[i];val b=coordinates[i+1]
+            val ax=(a.longitude-point.longitude)*scaleX; val ay=(a.latitude-point.latitude)*scaleY
+            val dx=(b.longitude-a.longitude)*scaleX; val dy=(b.latitude-a.latitude)*scaleY
+            val denom=dx*dx+dy*dy
+            val f=if(denom<=1e-8)0.0 else (-(ax*dx+ay*dy)/denom).coerceIn(0.0,1.0)
+            val dist=hypot(ax+f*dx,ay+f*dy)
+            if(dist<closest) { closest=dist; along=cumulative[i]+(cumulative[i+1]-cumulative[i])*f
+                matched=GeoPoint(a.latitude+(b.latitude-a.latitude)*f,a.longitude+(b.longitude-a.longitude)*f) }
+        }
+        // Never announce an apparently passed turn purely because a nearby
+        // parallel segment is slightly closer. A new leg resets the tracker.
+        if(prior!=null) along=max(prior-12,along)
+        val next=route.maneuvers.firstOrNull { it.type!="depart" && it.atMeters >= along+8.0 }
+            ?: route.maneuvers.lastOrNull { it.type=="arrive" }
+        return Progress(along,closest,matched,next,max(0.0,(next?.atMeters ?: total)-along),max(0.0,total-along))
+    }
+}
+internal fun instruction(m: Maneuver?): String = when {
+    m == null -> "Suivez la signalisation"
+    m.type == "arrive" -> "Arrivée au prochain arrêt"
+    m.type == "roundabout" || m.type == "rotary" || m.type == "roundabout turn" ->
+        m.exit?.let { "Rond-point, sortie $it" } ?: "Rond-point"
+    m.modifier == "uturn" -> "Demi-tour si autorisé"
+    m.modifier.contains("left") -> if(m.modifier.startsWith("slight")) "Serrez à gauche" else "Tournez à gauche"
+    m.modifier.contains("right") -> if(m.modifier.startsWith("slight")) "Serrez à droite" else "Tournez à droite"
+    m.type == "merge" -> "Insérez-vous"
+    else -> "Continuez tout droit"
+}
+internal data class Guidance(
+    val targetId: Long,
+    val routes: List<RoadRoute> = emptyList(),
+    val selected: Int = 0,
+    val progress: Progress? = null,
+    val message: String = "Calcul de l’itinéraire…",
+    val following: Boolean = true,
+    val busy: Boolean = true
+) {
+    val route get() = routes.getOrNull(selected)
+}

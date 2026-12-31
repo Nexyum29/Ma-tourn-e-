@@ -1,14 +1,17 @@
 package fr.matournee.alpha
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.LocalTime
+import kotlin.math.*
 
-internal data class PendingPoint(val token: Long, val candidate: Candidate, val loadingAddress: Boolean)
+internal data class PendingPoint(val token: Long, val candidate: Candidate, val loadingAddress: Boolean, val purpose: String = "stop")
 internal data class PlannerUi(
     val pending: PendingPoint? = null,
     val saving: Boolean = false,
@@ -16,84 +19,261 @@ internal data class PlannerUi(
     val notice: String? = null,
     val searching: Boolean = false,
     val results: List<Candidate> = emptyList(),
-    val searchError: String? = null
+    val searchError: String? = null,
+    val plan: PlannedTour? = null,
+    val optimizing: String? = null,
+    val committing: Boolean = false,
+    val departure: Candidate? = null,
+    val end: Candidate? = null,
+    val picking: String = "stop",
+    val defaultService: Int = 2,
+    val postcodeFilter: String = "",
+    val guidance: Guidance? = null,
+    val lastMark: Long? = null,
+    val processing: Boolean = false
 )
 internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = HentDatabase.get(app).stops()
+    private val prefs = app.getSharedPreferences("hent-alpha-preferences",0)
     val stops = dao.observe().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val _ui = MutableStateFlow(PlannerUi())
+    val history = dao.history().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private fun savedPoint(key:String):Candidate? {
+        val s=prefs.getString(key,null)?:return null
+        return runCatching { val j=org.json.JSONObject(s);val p=GeoPoint(j.getDouble("lat"),j.getDouble("lon"));if(p.valid)Candidate(p,j.optString("label",p.label()))else null }.getOrNull()
+    }
+    private fun savePoint(key:String,p:Candidate?) {
+        val e=prefs.edit()
+        if(p==null)e.remove(key)else e.putString(key,org.json.JSONObject().put("lat",p.point.latitude).put("lon",p.point.longitude).put("label",p.name).toString())
+        e.apply()
+    }
+    private val _ui = MutableStateFlow(PlannerUi(departure=savedPoint("departure"),end=savedPoint("end"),
+        defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty()))
     val ui = _ui.asStateFlow()
     private var pointToken = 0L
     private var reverseJob: Job? = null
     private var searchJob: Job? = null
     private var searchToken = 0L
+    private var optimizationJob: Job? = null
+    private var routeJob: Job? = null
+    private var routeToken=0L
+    private var revision=0L
+    private var latestFix:GpsFix?=null
+    private var tracker:RouteTracker?=null
+    private var offRoute=0
+    private var lastAlong: Double?=null
+    private var lastRequestAt=0L
     private val writes = Mutex()
-
-    fun preview(point: GeoPoint) {
-        if (!point.valid || _ui.value.saving) return
-        val token = ++pointToken
+    init { Geocoding.initialize(app) }
+    private fun invalidatePlan() {
+        revision++
+        if(!_ui.value.committing) { optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)} }
+    }
+    fun choosePoint(purpose:String) { if(purpose in listOf("stop","departure","end")) _ui.update{it.copy(picking=purpose,selectedId=null)} }
+    fun clearPoint(purpose:String) {
+        if(purpose !in listOf("departure","end")||_ui.value.committing)return
+        invalidatePlan();savePoint(purpose,null)
+        _ui.update{if(purpose=="departure")it.copy(departure=null,picking="stop")else it.copy(end=null,picking="stop")}
+    }
+    fun settings(service:Int,postcodes:String) {
+        if(service !in 0..180||_ui.value.committing)return
+        val codes=postcodes.split(',', ' ', ';').map{it.trim()}.filter{it.matches(Regex("\\d{5}"))}.distinct().take(200).joinToString(",")
+        invalidatePlan();prefs.edit().putInt("defaultService",service).putString("postcodeFilter",codes).apply()
+        _ui.update{it.copy(defaultService=service,postcodeFilter=codes)}
+    }
+    fun preview(point:GeoPoint) {
+        if(!point.valid||_ui.value.saving||_ui.value.committing)return
+        val token=++pointToken;val purpose=_ui.value.picking
         reverseJob?.cancel()
-        _ui.update { it.copy(pending = PendingPoint(token, Candidate(point, point.label()), true), selectedId = null, notice = null) }
-        reverseJob = viewModelScope.launch {
-            val label = try { Geocoding.reverse(point) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-            _ui.update {
-                val p = it.pending
-                if (p?.token == token && !it.saving) it.copy(pending = p.copy(candidate = p.candidate.copy(name = label ?: p.candidate.name), loadingAddress = false)) else it
+        _ui.update{it.copy(pending=PendingPoint(token,Candidate(point,point.label()),true,purpose),selectedId=null,notice=null)}
+        reverseJob=viewModelScope.launch{
+            val label=try{Geocoding.reverse(point)}catch(e:CancellationException){throw e}catch(_:Exception){null}
+            _ui.update{val p=it.pending;if(p?.token==token&&!it.saving)it.copy(pending=p.copy(candidate=p.candidate.copy(name=label?:p.candidate.name),loadingAddress=false))else it}
+        }
+    }
+    fun preview(candidate:Candidate){
+        if(!candidate.point.valid||_ui.value.saving||_ui.value.committing)return
+        reverseJob?.cancel()
+        _ui.update{it.copy(pending=PendingPoint(++pointToken,candidate,false,it.picking),selectedId=null,notice=null)}
+    }
+    fun cancelPoint(){if(_ui.value.saving)return;reverseJob?.cancel();_ui.update{it.copy(pending=null,picking="stop")}}
+    fun confirmPoint(){
+        val p=_ui.value.pending?:return
+        if(_ui.value.saving||_ui.value.committing)return
+        reverseJob?.cancel();invalidatePlan();_ui.update{it.copy(saving=true)}
+        viewModelScope.launch{
+            try{
+                if(p.purpose=="stop")writes.withLock{dao.add(p.candidate)}
+                else savePoint(p.purpose,p.candidate)
+                _ui.update{it.copy(pending=null,saving=false,picking="stop",notice=null,
+                    departure=if(p.purpose=="departure")p.candidate else it.departure,
+                    end=if(p.purpose=="end")p.candidate else it.end)}
+            }catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(saving=false,notice="Ajout impossible : vérifie la limite et le stockage.")}}
+        }
+    }
+    fun select(id:Long?){if(!_ui.value.saving&&!_ui.value.committing&&_ui.value.guidance==null)_ui.update{it.copy(selectedId=id)}}
+    fun kind(id:Long,kind:String){if(kind in setOf("delivery","pickup"))write(false){dao.setKind(id,kind)}}
+    fun color(id:Long,color:String){if(color in STOP_COLORS)write(false){dao.setColor(id,color)}}
+    fun priority(id:Long,priority:String){if(priority in setOf("first","auto","last"))write(true){dao.setPriority(id,priority)}}
+    fun constraints(id:Long,from:Int?,to:Int?,service:Int?,lunch:Boolean){
+        if((from!=null&&from !in 0..1439)||(to!=null&&to !in 0..1439)||(from!=null&&to!=null&&from>to)||(service!=null&&service !in 0..180)){
+            _ui.update{it.copy(notice="Vérifie les horaires et la durée.")};return
+        }
+        write(true){dao.constraints(id,from,to,service,lunch)}
+    }
+    fun delete(id:Long){if(_ui.value.guidance==null)write(true){dao.delete(id);if(_ui.value.selectedId==id)select(null)}}
+    private fun write(impact:Boolean,block:suspend ()->Unit){
+        if(_ui.value.committing||_ui.value.processing)return
+        if(impact)invalidatePlan()
+        viewModelScope.launch {try{writes.withLock{block()}}catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(notice="Modification non enregistrée.")}}}
+    }
+    fun clearNotice(){_ui.update{it.copy(notice=null)}}
+    fun search(query:String,mode:String,center:GeoPoint?){
+        val token=++searchToken;searchJob?.cancel()
+        if(query.trim().length<3){_ui.update{it.copy(results=emptyList(),searching=false,searchError=null)};return}
+        _ui.update{it.copy(results=emptyList(),searching=true,searchError=null)}
+        searchJob=viewModelScope.launch{
+            delay(350)
+            try{
+                val allowed=_ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet()
+                val found=Geocoding.search(query,mode,center,allowed)
+                if(token==searchToken)_ui.update{it.copy(results=found,searching=false)}
+            }catch(e:CancellationException){throw e}catch(_:Exception){if(token==searchToken)_ui.update{it.copy(searching=false,searchError="Recherche indisponible. Réessaie.")}}
+        }
+    }
+    fun closeSearch(){++searchToken;searchJob?.cancel();_ui.update{it.copy(results=emptyList(),searching=false,searchError=null)}}
+    private fun recent(fix:GpsFix?):GpsFix?=fix?.takeIf{it.accuracy<=65f&&FixPolicy.accepts((SystemClock.elapsedRealtimeNanos()-it.elapsedNanos)/1_000_000L,it.accuracy)}
+    fun optimize(fix:GpsFix?,fromCurrent:Boolean=false){
+        val state=_ui.value
+        if(state.optimizing!=null||state.processing||state.saving)return
+        val origin=if(!fromCurrent)state.departure?.point?:recent(fix)?.point else recent(fix)?.point
+        if(origin==null){_ui.update{it.copy(notice="Position GPS précise indisponible. Choisis un départ fixe ou réessaie.")};return}
+        val token=++revision;val end=state.end?.point;val defaultService=state.defaultService
+        _ui.update{it.copy(optimizing="Préparation de la tournée…",selectedId=null)}
+        optimizationJob=viewModelScope.launch{
+            try{
+                val pending=writes.withLock{dao.snapshot().filter{it.status=="pending"}}
+                check(pending.isNotEmpty()){ "Aucun arrêt restant" }
+                val points=listOf(origin)+pending.map{it.point}+listOfNotNull(end)
+                val depart=LocalTime.now().let{it.hour*60.0+it.minute+it.second/60.0}
+                val matrix=Routing.matrix(points){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                val work=pending.map{WorkStop(it.point,it.fromMinute,it.toMinute,it.serviceMinutes?:defaultService,it.lunchClosed,it.priority)}
+                val returnIndex=if(end!=null)points.lastIndex else null
+                val ordered=withContext(Dispatchers.Default){
+                    val context=currentCoroutineContext()
+                    TourEngine.optimize(matrix.minutes,work,depart,returnIndex){context.ensureActive()}
+                }
+                val schedule=TourEngine.evaluate(ordered,matrix.minutes,work,depart,returnIndex)
+                val original=TourEngine.evaluate(work.indices.toList(),matrix.minutes,work,depart,returnIndex)
+                val route=Routing.tour(listOf(origin)+ordered.map{pending[it].point}+listOfNotNull(end)){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                currentCoroutineContext().ensureActive()
+                val ids=ordered.map{pending[it].id}
+                writes.withLock{
+                    check(revision==token){"Tournée modifiée"}
+                    _ui.update{it.copy(committing=true,optimizing="Enregistrement de la tournée")}
+                    dao.setOrder(pending.map{it.id},ids)
+                }
+                _ui.update{it.copy(plan=PlannedTour(ids,route,schedule,original.drive,origin,end),optimizing=null,committing=false)}
+                if(_ui.value.guidance!=null)restartNavigation()
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(revision==token)_ui.update{it.copy(optimizing=null,committing=false,notice=e.message?.takeIf{it.length<140}?:"Optimisation impossible. Les arrêts sont conservés.")}
+            }finally{if(revision==token)_ui.update{it.copy(optimizing=null,committing=false)}}
+        }
+    }
+    fun cancelOptimization(){if(_ui.value.committing)return;++revision;optimizationJob?.cancel();_ui.update{it.copy(optimizing=null,committing=false)}}
+    fun startNavigation(fix:GpsFix?){
+        if(_ui.value.optimizing!=null||_ui.value.processing)return
+        val f=recent(fix)
+        if(f==null){_ui.update{it.copy(notice="Attends une position GPS précise avant de lancer le guidage.")};return}
+        latestFix=f
+        viewModelScope.launch{restartNavigation()}
+    }
+    private suspend fun restartNavigation(){
+        val target=writes.withLock{dao.snapshot().firstOrNull{it.status=="pending"}}
+        if(target==null){stopNavigation();_ui.update{it.copy(notice="Tous les arrêts sont traités. Tu peux archiver la tournée.")};return}
+        _ui.update{it.copy(guidance=Guidance(target.id),selectedId=null)}
+        val f=recent(latestFix)
+        if(f==null){_ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message="Recherche GPS…"))};return}
+        loadLeg(target,f)
+    }
+    private fun loadLeg(target:StopEntity,fix:GpsFix){
+        val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;lastRequestAt=SystemClock.elapsedRealtime()
+        val follow=_ui.value.guidance?.following?:true
+        _ui.update{it.copy(guidance=Guidance(target.id,message="Calcul du parcours…",following=follow))}
+        routeJob=viewModelScope.launch{
+            try{
+                val routes=Routing.leg(fix.point,target.point)
+                if(routeToken!=token||_ui.value.guidance?.targetId!=target.id)return@launch
+                tracker=RouteTracker(routes[0]);_ui.update{it.copy(guidance=it.guidance?.copy(routes=routes,selected=0,busy=false,message="GPS actif"))}
+                recent(latestFix)?.let{onFix(it)}
+            }catch(e:CancellationException){throw e}catch(_:Exception){
+                if(routeToken==token)_ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message="Itinéraire indisponible. Réessaie."))}
             }
         }
     }
-    fun preview(candidate: Candidate) {
-        if (!candidate.point.valid || _ui.value.saving) return
-        reverseJob?.cancel()
-        _ui.update { it.copy(pending = PendingPoint(++pointToken, candidate, false), selectedId = null, notice = null) }
+    fun selectAlternative(index:Int){
+        val g=_ui.value.guidance?:return
+        val route=g.routes.getOrNull(index)?:return
+        if(g.selected==index)return
+        tracker=RouteTracker(route);offRoute=0;lastAlong=null
+        _ui.update{it.copy(guidance=g.copy(selected=index,progress=null))}
+        recent(latestFix)?.let{onFix(it)}
     }
-    fun cancelPoint() {
-        if (_ui.value.saving) return
-        reverseJob?.cancel()
-        _ui.update { it.copy(pending = null) }
-    }
-    fun confirmPoint() {
-        val current = _ui.value
-        val p = current.pending ?: return
-        if (current.saving) return
-        reverseJob?.cancel()
-        _ui.update { it.copy(saving = true) }
-        viewModelScope.launch {
-            try {
-                writes.withLock { dao.add(p.candidate) }
-                _ui.update { it.copy(pending = null, saving = false, notice = null) }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { _ui.update { it.copy(saving = false, notice = "Ajout impossible : vérifie la limite et le stockage.") } }
+    fun setFollow(follow:Boolean){_ui.update{it.copy(guidance=it.guidance?.copy(following=follow))}}
+    fun retryNavigation(){val g=_ui.value.guidance?:return;val f=recent(latestFix)?:return
+        val stop=stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?:return;loadLeg(stop,f)}
+    fun onFix(fix:GpsFix){
+        latestFix=fix
+        val g=_ui.value.guidance?:return
+        if(recent(fix)==null){_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Précision GPS insuffisante"))};return}
+        if(g.busy)return
+        if(g.route==null){
+            if(SystemClock.elapsedRealtime()-lastRequestAt>10000){
+                stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
+            }
+            return
+        }
+        val progress=tracker?.project(fix.point,lastAlong,max(180.0,(fix.speed?:0f)*6.0+70))?:return
+        if(progress.cross>max(35.0,fix.accuracy*1.6)){
+            offRoute++
+            _ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Vérification de la route…"))}
+            if(offRoute>=3&&SystemClock.elapsedRealtime()-lastRequestAt>8000){
+                stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
+            }
+        }else{
+            offRoute=0;lastAlong=progress.along
+            _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,message="GPS actif"))}
         }
     }
-    fun select(id: Long?) { if (!_ui.value.saving) _ui.update { it.copy(selectedId = id) } }
-    fun kind(id: Long, kind: String) { if (kind in setOf("delivery", "pickup")) write { dao.setKind(id, kind) } }
-    fun color(id: Long, color: String) { if (color in STOP_COLORS) write { dao.setColor(id, color) } }
-    fun priority(id: Long, priority: String) { if (priority in setOf("first", "auto", "last")) write { dao.setPriority(id, priority) } }
-    fun delete(id: Long) { write { dao.delete(id); if (_ui.value.selectedId == id) select(null) } }
-    private fun write(block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try { writes.withLock { block() } } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { _ui.update { it.copy(notice = "Modification non enregistrée.") } }
+    fun gpsUnavailable(){latestFix=null;_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Actualisation GPS…"))}}
+    fun mark(status:String){
+        val g=_ui.value.guidance?:return
+        if(status !in listOf("delivered","absent")||_ui.value.processing||_ui.value.committing)return
+        _ui.update{it.copy(processing=true)}
+        viewModelScope.launch{
+            try{
+                val count=writes.withLock{dao.mark(g.targetId,status)}
+                check(count==1)
+                invalidatePlan();_ui.update{it.copy(lastMark=g.targetId,processing=false)}
+                restartNavigation()
+            }catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Statut non enregistré.")}}
         }
     }
-    fun clearNotice() { _ui.update { it.copy(notice = null) } }
-    fun search(query: String, pro: Boolean, center: GeoPoint?) {
-        val token = ++searchToken
-        searchJob?.cancel()
-        if (query.trim().length < 3) { _ui.update { it.copy(results = emptyList(), searching = false, searchError = null) }; return }
-        _ui.update { it.copy(results = emptyList(), searching = true, searchError = null) }
-        searchJob = viewModelScope.launch {
-            delay(300)
-            try {
-                val found = Geocoding.search(query, if (pro) "poi" else "address", center)
-                if (token == searchToken) _ui.update { it.copy(results = found, searching = false) }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (token == searchToken) _ui.update { it.copy(searching = false, searchError = "Recherche indisponible. Réessaie.") } }
+    fun undo(){
+        val id=_ui.value.lastMark?:return
+        if(_ui.value.processing)return
+        _ui.update{it.copy(processing=true)}
+        viewModelScope.launch{
+            try{writes.withLock{dao.undo(id)};invalidatePlan();_ui.update{it.copy(lastMark=null,processing=false)};if(_ui.value.guidance!=null)restartNavigation()}
+            catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Annulation non enregistrée.")}}
         }
     }
-    fun closeSearch() {
-        ++searchToken; searchJob?.cancel()
-        _ui.update { it.copy(results = emptyList(), searching = false, searchError = null) }
+    fun stopNavigation(){++routeToken;routeJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null)}}
+    fun archive(){
+        if(_ui.value.processing||_ui.value.committing)return
+        stopNavigation();invalidatePlan();_ui.update{it.copy(processing=true)}
+        viewModelScope.launch{
+            try{writes.withLock{dao.archive()};_ui.update{it.copy(processing=false,lastMark=null,selectedId=null)}}
+            catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Archivage impossible, la tournée est conservée.")}}
+        }
     }
 }

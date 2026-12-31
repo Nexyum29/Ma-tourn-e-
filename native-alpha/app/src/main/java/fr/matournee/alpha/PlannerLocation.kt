@@ -48,7 +48,10 @@ internal class PlannerLocation(private val activity: Activity) {
         val age = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000L
         val point = GeoPoint(location.latitude, location.longitude)
         if (!point.valid || !location.hasAccuracy() || !FixPolicy.accepts(age, location.accuracy)) return
-        val sample = GpsFix(point, location.accuracy, location.elapsedRealtimeNanos)
+        val sample = GpsFix(point, location.accuracy, location.elapsedRealtimeNanos,
+            location.speed.takeIf { location.hasSpeed() && it.isFinite() && it >= 0f },
+            location.bearing.takeIf { location.hasBearing() && it.isFinite() && location.speed >= 2f &&
+                (!location.hasBearingAccuracy() || location.bearingAccuracyDegrees <= 30f) })
         if (!FixPolicy.preferred(_fix.value, sample)) return
         _fix.value = sample
         _message.value = if (sample.accuracy <= 100f) "GPS ±${sample.accuracy.toInt()} m" else "Position approximative"

@@ -39,7 +39,8 @@ internal class PlannerMap(
     restored: Bundle?,
     private val onPoint: (GeoPoint) -> Unit,
     private val onStop: (Long) -> Unit,
-    private val onGesture: () -> Unit
+    private val onGesture: () -> Unit,
+    private val onAlternative: (Int) -> Unit
 ) {
     companion object {
         private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
@@ -53,6 +54,12 @@ internal class PlannerMap(
     private var selected: Long? = null
     private var pending: GeoPoint? = null
     private var fix: GpsFix? = null
+    private var activeRoute: RoadRoute? = null
+    private var navigationRoutes: List<RoadRoute> = emptyList()
+    private var activeIndex = -1
+    private var startPoint: GeoPoint? = null
+    private var endPoint: GeoPoint? = null
+    private var lastFollowFix = 0L
     private var deferredCenter: GeoPoint? = null
     private var generation = 0
     private val _status = MutableStateFlow(MapStatus.LOADING)
@@ -89,7 +96,15 @@ internal class PlannerMap(
                 val pixel = m.projection.toScreenLocation(p)
                 val index = overlay.hit(pixel.x, pixel.y)
                 val stop = index?.let { stopList.getOrNull(it) }
-                if (stop == null) false else { onStop(stop.id); true }
+                if (stop != null) { onStop(stop.id); true }
+                else if (navigationRoutes.isNotEmpty()) {
+                    if (m.queryRenderedFeatures(pixel, "hent-beta-active-line").isNotEmpty()) false
+                    else {
+                        val hit=m.queryRenderedFeatures(pixel,"hent-beta-alt-line").firstOrNull()
+                        val idx=hit?.getNumberProperty("idx")?.toInt()
+                        if(idx!=null){onAlternative(idx);true}else false
+                    }
+                } else false
             }
             m.addOnMapLongClickListener { p ->
                 val point = GeoPoint(p.latitude, p.longitude)
@@ -118,6 +133,13 @@ internal class PlannerMap(
                 s.getLayer("building")?.setProperties(fillColor("#C5C9CA"), fillOutlineColor("#9DA7AB"))
                 s.getLayer("water")?.setProperties(fillColor("#AFD5E5"))
                 // MapLibre owns tile rendering, not a browser.
+                s.addSource(GeoJsonSource("hent-beta-route", EMPTY))
+                s.addSource(GeoJsonSource("hent-beta-alt", EMPTY))
+                s.addSource(GeoJsonSource("hent-beta-anchors", EMPTY))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-alt-line", "hent-beta-alt").withProperties(lineColor("#79B8EF"),lineWidth(6f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-outline", "hent-beta-route").withProperties(lineColor("#FFFFFF"),lineWidth(9f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-line", "hent-beta-route").withProperties(lineColor("#0865C8"),lineWidth(6f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(CircleLayer("hent-beta-anchor", "hent-beta-anchors").withProperties(circleRadius(8f),circleColor(org.maplibre.android.style.expressions.Expression.get("color")),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)))
                 s.addSource(GeoJsonSource("hent-alpha-gps", EMPTY))
                 s.addSource(GeoJsonSource("hent-alpha-preview", EMPTY))
                 s.addLayer(CircleLayer("hent-alpha-gps-dot", "hent-alpha-gps").withProperties(
@@ -126,6 +148,8 @@ internal class PlannerMap(
                     circleRadius(10f), circleColor("#218556"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
                 style = s
                 drawPoints()
+                drawRoutes()
+                drawAnchors()
                 overlay.invalidate()
             } catch (_: Exception) { _status.value = MapStatus.FAILED }
         }
@@ -156,6 +180,43 @@ internal class PlannerMap(
     private fun drawPoints() {
         style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(fix?.point))
         style?.getSourceAs<GeoJsonSource>("hent-alpha-preview")?.setGeoJson(pointJson(pending))
+    }
+    private fun lineFeature(route: RoadRoute, index: Int): JSONObject {
+        val coords=JSONArray()
+        route.points.forEach{coords.put(JSONArray().put(it.longitude).put(it.latitude))}
+        return JSONObject().put("type","Feature").put("properties",JSONObject().put("idx",index))
+            .put("geometry",JSONObject().put("type","LineString").put("coordinates",coords))
+    }
+    private fun collection(features: JSONArray) = JSONObject().put("type","FeatureCollection").put("features",features).toString()
+    private fun drawRoutes(){
+        val a=JSONArray();activeRoute?.let{a.put(lineFeature(it,activeIndex))}
+        val b=JSONArray();navigationRoutes.forEachIndexed{i,r->if(i!=activeIndex)b.put(lineFeature(r,i))}
+        style?.getSourceAs<GeoJsonSource>("hent-beta-route")?.setGeoJson(collection(a))
+        style?.getSourceAs<GeoJsonSource>("hent-beta-alt")?.setGeoJson(collection(b))
+    }
+    private fun drawAnchors(){
+        val a=JSONArray()
+        for((point,color) in listOf(startPoint to "#008753",endPoint to "#D94242"))if(point!=null)a.put(JSONObject().put("type","Feature")
+            .put("properties",JSONObject().put("color",color)).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.longitude).put(point.latitude))))
+        style?.getSourceAs<GeoJsonSource>("hent-beta-anchors")?.setGeoJson(collection(a))
+    }
+    fun setRoutes(plan:PlannedTour?,guidance:Guidance?,start:GeoPoint?,end:GeoPoint?){
+        val next=if(guidance!=null)guidance.route else plan?.route
+        val alternatives=guidance?.routes.orEmpty();val idx=guidance?.selected?:-1
+        if(next!==activeRoute||alternatives!==navigationRoutes||idx!=activeIndex){
+            activeRoute=next;navigationRoutes=alternatives;activeIndex=idx;drawRoutes()
+        }
+        if(startPoint!=start||endPoint!=end){startPoint=start;endPoint=end;drawAnchors()}
+        if(guidance==null)lastFollowFix=0L
+    }
+    fun followFix(fix:GpsFix?,guidance:Guidance?){
+        if(fix==null||fix.accuracy>65||guidance?.following!=true||fix.elapsedNanos<=lastFollowFix)return
+        val m=map?:return
+        lastFollowFix=fix.elapsedNanos
+        val current=m.cameraPosition
+        val heading=fix.bearing?.toDouble()?:current.bearing
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(fix.point.latitude,fix.point.longitude))
+            .zoom(17.0).bearing(heading).tilt(0.0).build()),600)
     }
     fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }
     fun center(point: GeoPoint) {
