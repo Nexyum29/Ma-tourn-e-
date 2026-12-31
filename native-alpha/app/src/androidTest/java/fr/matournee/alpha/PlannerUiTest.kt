@@ -23,12 +23,17 @@ class PlannerUiTest {
     }
     @Test fun homeMenuSearchAndStatsAreReachable(){
         rule.waitUntil(20_000){rule.onAllNodesWithText("Ajouter une adresse").fetchSemanticsNodes().isNotEmpty()}
+        // Do not tap the deliberately masked map during the new startup veil.
+        // Wait for dismissal, not merely for the UI mounted behind it.
+        rule.waitUntil(20_000){rule.onAllNodesWithText("Préparation de ton espace").fetchSemanticsNodes().isEmpty()}
         rule.onNodeWithText("Ma tournée").assertIsDisplayed()
         // Capture the real Android screen for review; map tiles may still be loading.
         Thread.sleep(1500)
         capture("accueil.png")
         rule.onNodeWithContentDescription("Menu").performClick()
+        rule.waitUntil(10_000){rule.onAllNodesWithText("Historique").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithText("Historique").assertExists()
+        rule.onNodeWithText("Mise à jour").assertExists()
         capture("menu.png")
         rule.onNodeWithText("Statistiques").performClick()
         rule.onNodeWithText("Arrêts dans les tournées archivées").assertExists()
@@ -44,5 +49,13 @@ class PlannerUiTest {
         rule.onNodeWithContentDescription("Agrandir le panneau").performClick()
         rule.onNodeWithText("Départ de ma position").assertExists()
         capture("panneau.png")
+        // The panel remains open, use settings to reach the new zone tools.
+        rule.onNodeWithContentDescription("Configuration de la tournée").performClick()
+        rule.onNodeWithText("Paramètres").assertExists()
+        rule.onNodeWithText("Sélectionner le secteur sur la carte").performScrollTo().performClick()
+        rule.waitUntil(10_000){rule.onAllNodesWithText("Mon secteur").fetchSemanticsNodes().isNotEmpty()}
+        rule.onNodeWithText("Bretagne entière · aucun filtre personnalisé").assertExists()
+        capture("secteur.png")
+        rule.onNodeWithText("Enregistrer le secteur").performClick()
     }
 }
