@@ -271,16 +271,27 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 check(pending.isNotEmpty()){ "Aucun arrêt restant" }
                 val points=listOf(origin)+pending.map{it.point}+listOfNotNull(end)
                 val depart=LocalTime.now().let{it.hour*60.0+it.minute+it.second/60.0}
-                val matrix=Routing.matrix(points){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                val matrix=Routing.estimateMatrix(points)
                 val work=pending.map{WorkStop(it.point,it.fromMinute,it.toMinute,it.serviceMinutes?:defaultService,it.lunchClosed,it.priority,ZoneMath.group(zones,it.point))}
                 val returnIndex=if(end!=null)points.lastIndex else null
-                val ordered=withContext(Dispatchers.Default){
+                _ui.update{it.copy(optimizing="Recherche d’un ordre de passage…")}
+                val proposed=withContext(Dispatchers.Default){
                     val context=currentCoroutineContext()
                     TourEngine.optimize(matrix.minutes,work,depart,returnIndex){context.ensureActive()}
                 }
-                val schedule=TourEngine.evaluate(ordered,matrix.minutes,work,depart,returnIndex)
-                val original=TourEngine.evaluate(work.indices.toList(),matrix.minutes,work,depart,returnIndex)
-                val route=Routing.tour(listOf(origin)+ordered.map{pending[it].point}+listOfNotNull(end)){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                val baseline=work.indices.sortedBy{TourEngine.rank(work[it])}
+                suspend fun verify(order:List<Int>):Pair<RoadRoute,Schedule>{
+                    val route=Routing.tour(listOf(origin)+order.map{pending[it].point}+listOfNotNull(end)){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                    val verified=Routing.verifiedMatrix(order,route,points.size,returnIndex)
+                    return route to TourEngine.evaluate(order,verified,work,depart,returnIndex)
+                }
+                val proposal=verify(proposed)
+                val original=if(proposed==baseline)proposal else try{verify(baseline)}catch(e:CancellationException){throw e}catch(_:Exception){null}
+                val useBaseline=original!=null&&TourEngine.better(original.second,proposal.second)
+                val ordered=if(useBaseline)baseline else proposed
+                val chosen=if(useBaseline)original!! else proposal
+                val route=chosen.first;val schedule=chosen.second
+                check(schedule.feasible){"Tracé routier incomplet"}
                 currentCoroutineContext().ensureActive()
                 val ids=ordered.map{pending[it].id}
                 writes.withLock{
@@ -288,7 +299,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update{it.copy(committing=true,optimizing="Enregistrement de la tournée")}
                     dao.setOrder(pending.map{it.id},ids)
                 }
-                _ui.update{it.copy(plan=PlannedTour(ids,route,schedule,original.drive,origin,end),optimizing=null,committing=false)}
+                _ui.update{it.copy(plan=PlannedTour(ids,route,schedule,original?.second?.drive?:Double.NaN,origin,end),optimizing=null,committing=false)}
                 if(_ui.value.guidance!=null)restartNavigation()
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(revision==token)_ui.update{it.copy(optimizing=null,committing=false,notice=e.message?.takeIf{it.length<140}?:"Optimisation impossible. Les arrêts sont conservés.")}
@@ -323,8 +334,13 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 if(routeToken!=token||_ui.value.guidance?.targetId!=target.id)return@launch
                 tracker=RouteTracker(routes[0]);_ui.update{it.copy(guidance=it.guidance?.copy(routes=routes,selected=0,busy=false,message="GPS actif"))}
                 recent(latestFix)?.let{onFix(it)}
-            }catch(e:CancellationException){throw e}catch(_:Exception){
-                if(routeToken==token)_ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message="Itinéraire indisponible. Réessaie."))}
+                // The first real route is displayed before fetching an optional alternative.
+                val alternative=Routing.alternative(fix.point,target.point,routes.first())
+                if(alternative!=null&&routeToken==token&&_ui.value.guidance?.targetId==target.id)
+                    _ui.update{it.copy(guidance=it.guidance?.copy(routes=routes+alternative))}
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                val message=(e as? RoutingFailure)?.messageSafe?:"Itinéraire indisponible. Réessaie."
+                if(routeToken==token)_ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message=message))}
             }
         }
     }

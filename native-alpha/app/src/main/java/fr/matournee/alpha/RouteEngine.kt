@@ -18,7 +18,7 @@ internal data class WorkStop(
     val zone: Int = 0
 )
 internal object TourEngine {
-    private fun rank(s: WorkStop) = s.zone * 3 + when(s.priority) { "first" -> 0; "last" -> 2; else -> 1 }
+    internal fun rank(s: WorkStop) = s.zone * 3 + when(s.priority) { "first" -> 0; "last" -> 2; else -> 1 }
     private fun serviceAt(arrival: Double, stop: WorkStop): Double {
         var t = max(arrival, stop.earliest?.toDouble() ?: arrival)
         if (stop.lunchClosed) {
@@ -52,7 +52,7 @@ internal object TourEngine {
         }
         return Schedule(visits ?: emptyList(), t, drive, wait, missed, late)
     }
-    private fun better(a: Schedule, b: Schedule): Boolean {
+    internal fun better(a: Schedule, b: Schedule): Boolean {
         if (a.lateCount != b.lateCount) return a.lateCount < b.lateCount
         if (abs(a.lateMinutes - b.lateMinutes) > 1e-6) return a.lateMinutes < b.lateMinutes
         return a.end + a.drive * .1 < b.end + b.drive * .1 - 1e-6

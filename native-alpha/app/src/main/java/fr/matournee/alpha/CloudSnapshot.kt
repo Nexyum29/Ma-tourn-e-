@@ -65,10 +65,10 @@ internal data class CloudSnapshot(val stops:List<StopEntity>,val archives:List<T
     }
 }
 internal object LegacyMigration {
-    private val colors=mapOf("blue" to 0,"green" to 1,"orange" to 2,"purple" to 3,"red" to 4,"teal" to 5,"gray" to 6,"pink" to 7,"indigo" to 8,"brown" to 9,"lime" to 10,"cyan" to 11)
+    private val colors=mapOf("blue" to 0,"green" to 1,"orange" to 2,"purple" to 3,"red" to 4,"teal" to 5,"gray" to 6,"pink" to 7,"indigo" to 8,"brown" to 9,"lime" to 10,"sky" to 11,"cyan" to 11)
     private fun array(d:JSONObject,key:String):JSONArray=if(d.isNull(key)||d.optString(key).isBlank()||d.optString(key)=="null")JSONArray() else JSONArray(d.getString(key))
     private fun obj(d:JSONObject,key:String):JSONObject?=if(d.isNull(key)||d.optString(key).isBlank()||d.optString(key)=="null")null else JSONObject(d.getString(key))
-    private fun point(j:JSONObject?):GeoPoint?=j?.let{GeoPoint(it.optDouble("lat"),it.optDouble("lon"))?.takeIf{p->p.valid}}
+    private fun point(j:JSONObject?):GeoPoint?=j?.let{GeoPoint(it.optDouble("lat"),it.optDouble("lon")).takeIf{p->p.valid}}
     private fun anchor(s:JSONObject?):Candidate?=s?.let{val p=point(it.optJSONObject("point"))?:throw CloudFailure("BAD_DATA");Candidate(p,it.optString("name",p.label()).take(240))}
     private fun time(value:String):Int?{if(value.isBlank())return null;val parts=value.split(':');checkData(parts.size==2);val h=parts[0].toIntOrNull()?:throw CloudFailure("BAD_DATA");val m=parts[1].toIntOrNull()?:throw CloudFailure("BAD_DATA");checkData(h in 0..23&&m in 0..59);return h*60+m}
     private fun stop(s:JSONObject,status:String,index:Int):StopEntity{

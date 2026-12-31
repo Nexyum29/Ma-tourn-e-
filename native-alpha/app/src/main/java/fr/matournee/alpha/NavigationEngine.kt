@@ -34,7 +34,7 @@ internal class RouteTracker(private val route: RoadRoute) {
     }
 }
 internal fun instruction(m: Maneuver?): String = when {
-    m == null -> "Suivez la signalisation"
+    m == null || m.type=="unknown" -> "Suivez la signalisation"
     m.type == "arrive" -> "Arrivée au prochain arrêt"
     m.type == "roundabout" || m.type == "rotary" || m.type == "roundabout turn" ->
         m.exit?.let { "Rond-point, sortie $it" } ?: "Rond-point"
@@ -42,7 +42,8 @@ internal fun instruction(m: Maneuver?): String = when {
     m.modifier.contains("left") -> if(m.modifier.startsWith("slight")) "Serrez à gauche" else "Tournez à gauche"
     m.modifier.contains("right") -> if(m.modifier.startsWith("slight")) "Serrez à droite" else "Tournez à droite"
     m.type == "merge" -> "Insérez-vous"
-    else -> "Continuez tout droit"
+    m.modifier=="straight" || m.type=="continue" -> "Continuez tout droit"
+    else -> "Suivez la signalisation"
 }
 internal data class Guidance(
     val targetId: Long,

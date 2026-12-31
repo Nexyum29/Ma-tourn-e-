@@ -95,7 +95,7 @@ internal fun PlannerScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 4", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 Bêta 5", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { accountOpen = true },enabled=guidance==null&&ui.optimizing==null,modifier=Modifier.semantics{contentDescription="Mon compte"},contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(account.email==null)"Compte"else"☁",fontSize=if(account.email==null)13.sp else 23.sp) }
@@ -191,6 +191,7 @@ internal fun PlannerScreen(
                         }
                         if(ui.plan!=null){
                             val p=ui.plan!!
+                            if(p.estimatedOrder)Text("Ordre estimé · horaires calculés sur la route IGN",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.SpaceBetween){
                                 Text(formatKm(p.route.distance),fontWeight=FontWeight.Bold)
                                 Text(formatDuration(p.route.seconds),fontWeight=FontWeight.Bold)
@@ -254,7 +255,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 4 : carte, recherche, optimisation et guidage natifs, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("Bêta 5 : recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -414,7 +415,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     if(g.routes.size>1) Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
         g.routes.forEachIndexed{i,r2->
             val delta=((r2.seconds-g.routes.first().seconds)/60).roundToInt()
-            FilterChip(selected=g.selected==i,onClick={model.selectAlternative(i)},label={Text(if(i==0)"Rapide"else"+$delta min")})
+            FilterChip(selected=g.selected==i,onClick={model.selectAlternative(i)},label={Text(if(i==0)"Rapide"else if(delta>=0)"+$delta min"else"$delta min")})
         }
     } else if(!g.busy&&g.route==null)TextButton(onClick=model::retryNavigation){Text("Réessayer l’itinéraire")}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){

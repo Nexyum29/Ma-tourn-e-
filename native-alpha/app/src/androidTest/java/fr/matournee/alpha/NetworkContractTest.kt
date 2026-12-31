@@ -1,0 +1,43 @@
+package fr.matournee.alpha
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NetworkContractTest {
+    @Test fun poiPostalMetadataAndCompletion(){
+        val geo=JSONObject("""{"features":[{"geometry":{"type":"Point","coordinates":[-3.85,48.57]},"properties":{"name":"Test Commerce","label":"Test Commerce","postcode":"29600","city":"Morlaix","type":"poi"}}]}""")
+        val hits=Geocoding.candidates(geo,true)
+        assertEquals(1,hits.size);assertTrue(hits.first().name.contains("29600 Morlaix"));assertTrue(hits.first().isPro)
+        val completion=JSONObject("""{"results":[{"name":"Test Commerce","fulltext":"Test Commerce","zipcode":"29600","city":"Morlaix","x":-3.85,"y":48.57},{"name":"Autre","zipcode":"75001","x":2.34,"y":48.86},{"name":"Sans coordonnées","zipcode":"29600"}]}""")
+        val rows=Geocoding.completionCandidates(completion,setOf("29600"));assertEquals(1,rows.size);assertTrue(rows.first().name.contains("29600 Morlaix"))
+    }
+    @Test fun ignUnitsAndVerifiedSchedule(){
+        val json=JSONObject("""{"distanceUnit":"kilometer","timeUnit":"minute","distance":1.0,"duration":2.0,"geometry":{"type":"LineString","coordinates":[[-3.85,48.57],[-3.84,48.57],[-3.83,48.57]]},"portions":[{"distance":0.6,"duration":1.2},{"distance":0.4,"duration":0.8}]}""")
+        val route=Routing.decodeIgn(json,2,false);assertEquals(1000.0,route.distance,.01);assertEquals(120.0,route.seconds,.01)
+        val matrix=Routing.verifiedMatrix(listOf(0,1),route,3,null);assertEquals(1.2,matrix[0][1],.01);assertEquals(.8,matrix[1][2],.01);assertTrue(matrix[0][2].isInfinite())
+        try{Routing.decodeIgn(json,1,false);fail("Missing intermediate leg accepted")}catch(_:RoutingFailure){}
+    }
+    // Live, low-volume contracts using only synthetic/public places. No user
+    // account, delivery coordinates or real itinerary is sent from CI.
+    @Test fun publicBusinessSearch()=runBlocking{
+        Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
+        val center=GeoPoint(48.50,-3.87)
+        val hits=Geocoding.search("Servimedia Pleyber-Christ","poi",center,setOf("29410"))
+        assertTrue("Public professional search returned no matching business",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("servimedia")&&it.name.contains("29410")})
+        val prefix=Geocoding.search("Servimedi","poi",center,setOf("29410"))
+        assertTrue("Public business prefix returned no matching business",prefix.any{SearchRank.normalize(it.name).contains("servimedia")})
+    }
+    @Test fun publicRoadRoute()=runBlocking{
+        val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776)
+        val route=Routing.leg(a,b).first();assertTrue(route.distance>100);assertTrue(route.seconds>0&&route.points.size>2&&route.maneuvers.isNotEmpty());assertEquals(1,route.legs.size)
+        val c=GeoPoint(48.8540,2.3510)
+        val tour=Routing.tour(listOf(a,c,b)){};assertEquals(2,tour.legs.size);assertTrue(tour.distance>100)
+    }
+}
