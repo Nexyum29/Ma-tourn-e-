@@ -1,0 +1,6 @@
+HENT MAT — V29.3 — base V29.2 (build 153)
+- Appui long sur la carte : confirmation simple Ajouter à la tournée / Annuler, sans ouvrir la fiche. Adresse indicative et coordonnées exactes, confirmation utilisable même hors connexion.
+- Panneau Ma tournée : centre et zoom conservés pendant la manipulation. Le GPS de démarrage tardif ne modifie plus une vue choisie manuellement.
+- Fluidité : réutilisation des repères GPS, repères visibles stables sur la carte web de secours, rafraîchissement du tracé d’optimisation limité pendant l’animation.
+- Recherche professionnelle : les réponses asynchrones ne déplacent plus un résultat pendant l’appui. Fournisseurs et classement inchangés.
+- Tests tactiles, fiche compacte, thèmes, itinéraires simulés et tournée simulée de 120 arrêts vérifiés en navigateur. Carte et GPS natifs Android inchangés ; essais sur téléphone réel nécessaires.

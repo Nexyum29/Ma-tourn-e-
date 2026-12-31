@@ -1165,3 +1165,17 @@ body.nav-arrival-focus #arrivalCard{border:1px solid var(--theme-accent,#008653)
 .archive-ermine-marker{background:none!important;border:0!important}
 .archive-ermine-body{width:24px;height:24px;box-sizing:border-box;border:1.6px solid var(--pin-color);background:#fff;border-radius:50%;display:grid;place-items:center;box-shadow:0 1px 3px #153d3029}
 .archive-ermine-body .hent-ermine-glyph{width:17px;height:17px}
+
+/* V29.3 · point choisi sur la carte, une seule validation. */
+.map-point-preview{display:flex;align-items:center;gap:12px;padding:13px;border:1px solid var(--theme-line,#d4e5db);border-radius:15px;background:var(--theme-soft,#e9f2ec);text-align:left;margin:12px 0}
+.map-point-symbol{flex:0 0 42px;width:42px;height:42px;border-radius:12px;background:#fff;border:1.6px solid var(--pin-color);display:grid;place-items:center}
+.map-point-symbol .hent-ermine-glyph{width:26px;height:26px}
+.map-point-preview>div{min-width:0;flex:1}
+.map-point-preview strong,.map-point-preview small{display:block;overflow-wrap:anywhere}
+.map-point-preview strong{font-size:15px;color:var(--theme-ink,#17382a);line-height:1.35}
+.map-point-preview small{font-size:12px;color:var(--theme-muted,#5e786b);margin-top:5px}
+#featureDialog.map-point-confirm .feature-card{animation:map-point-appear .16s ease-out both}
+@keyframes map-point-appear{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.home-grip:active span{background:var(--theme-accent,#218556)}
+@media(prefers-reduced-motion:reduce){#featureDialog.map-point-confirm .feature-card{animation:none}}
+#featureDialog.map-point-confirm #featureText:empty{display:none}

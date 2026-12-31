@@ -230,7 +230,7 @@
         this.player=new MotionPlayer(p=>this.paintCar(p),(p,d,force,initial)=>this.moveCamera(p,d,force,initial));
         this.ready=true;toggleOrtho(this.map,this.satellite);this.map.resize();
         const credits=this.container.querySelector('.maplibregl-ctrl-attrib');if(credits){credits.classList.add('maplibregl-compact-show');const button=credits.querySelector('summary');button?.setAttribute('aria-label','Sources de la carte');if(button)button.title='Sources de la carte';let touched=false;button?.addEventListener('click',()=>{touched=true},{once:true});this.creditsTimer=setTimeout(()=>{if(!touched){credits.classList.remove('maplibregl-compact-show');credits.setAttribute('open','')}},5000)}
-        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);this.map.on("moveend",()=>{this.renderStops();this.drawArrivalFocus()});this.map.on("idle",()=>{if(this.arrivalPoint&&!this.arrivalBuilding)this.drawArrivalFocus()});this.drawArrivalFocus();this.map.on("zoom",()=>this.scaleVehicle());this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
+        this.setRoute(this.route);this.setFuture(this.future);this.setPast(this.past);this.setAlternatives(this.alternatives);this.setStops(this.positions);this.map.on("moveend",()=>{this.renderStops();this.drawArrivalFocus()});this.map.on("resize",()=>this.renderStops());this.map.on("idle",()=>{if(this.arrivalPoint&&!this.arrivalBuilding)this.drawArrivalFocus()});this.drawArrivalFocus();this.map.on("zoom",()=>this.scaleVehicle());this.onReady(true);if(this.pos)this.update(this.pos,this.bearing,this.follow);this.resolveInitial?.();});
     }catch(e){this.fail()}}
     fail(){if(this.dead)return;this.destroy();this.onReady(false)}
     setSatellite(on){this.satellite=!!on;if(this.ready)toggleOrtho(this.map,this.satellite)}
@@ -258,23 +258,44 @@
     scaleVehicle(){if(this.car)this.car.getElement().style.setProperty('--vehicle-scale',root.HentNav.vehicleScale(this.map.getZoom()))}
     setStops(stops){this.positions=stops;this.stopRenderKey=null;this.renderStops()}
     renderStops(){
-      if(!this.ready||this.dead)return;const c=this.map.getCenter(),key=[c.lng,c.lat,this.map.getZoom(),this.map.getBearing(),this.map.getPitch(),this.container.clientWidth,this.container.clientHeight].map(x=>Number(x).toFixed(6)).join('|');if(this.stopRenderKey===key)return;this.stopRenderKey=key;this.markers.forEach(m=>m.remove());this.markers=[];
-      const mode=root.HentStopLabels||'auto',zoom=this.map.getZoom(),show=mode!=='numbers-only'&&zoom>=(mode==='names'?15:16);
+      if(!this.ready||this.dead)return;
+      const c=this.map.getCenter(),zoom=this.map.getZoom(),top=document.getElementById('navHud')?.offsetHeight||0,bottom=this.container.clientHeight-(document.getElementById('tour')?.offsetHeight||0),width=this.container.clientWidth;
+      const mode=root.HentStopLabels||'auto',key=[c.lng,c.lat,zoom,this.map.getBearing(),this.map.getPitch(),width,this.container.clientHeight,top,bottom].map(x=>Number(x).toFixed(6)).join('|')+'|'+mode;
+      if(this.stopRenderKey===key)return;this.stopRenderKey=key;
+      const show=mode!=='numbers-only'&&zoom>=(mode==='names'?15:16);
       const short=s=>String(root.HentStopTitle?.(s)||s.address||'').slice(0,60);
-      const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]);const label=short(s);return {x:p.x,y:p.y,s,i,status:s._processed,active:i===0&&!s._processed,label,labelWidth:Math.min(188,18+label.length*6)}}).filter(Boolean);
-      const top=document.getElementById('navHud')?.offsetHeight||0,bottom=this.container.clientHeight-(document.getElementById('tour')?.offsetHeight||0);
-      for(const pin of root.HentNav.plannerPins(items,zoom,{left:0,right:this.container.clientWidth,top,bottom},show)){
-        const {s,i,dx,dy,size,height}=pin,color=s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556';
-        const el=document.createElement('div');el.className='hent-nav-stop-wrap';
-        const visual=document.createElement('span');visual.className='hent-plan-pin'+(s._processed?' processed':'');visual.dataset.priority=s._processed?'auto':s.priority||'auto';visual.dataset.active=String(pin.active);const rgb=/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4):[0,0,0];visual.style.setProperty('--pin-ink',.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?'#101b19':'#fff');
-        for(const [k,v] of Object.entries({'--pin-color':color,'--pin-size':size+'px','--pin-height':height+'px','--pin-x':dx+'px','--pin-y':dy+'px','--pin-length':Math.hypot(dx,dy)+'px','--pin-angle':Math.atan2(dy,dx)+'rad'}))visual.style.setProperty(k,v);
-        const line=document.createElement('span');line.className='hent-pin-line';const anchor=document.createElement('span');anchor.className='hent-pin-anchor';
-        const body=document.createElement('span');body.className='hent-pin-body';const badge=document.createElement('button');badge.type='button';badge.className='hent-pin-badge';badge.setAttribute('aria-label',short(s)+(s._processed?' · Traité':s.priority==='first'?' · Premier':s.priority==='last'?' · Dernier':''));const glyph=document.createElement('span');glyph.className='hent-ermine-glyph';glyph.setAttribute('aria-hidden','true');badge.append(glyph);badge.style.padding=visual.dataset.priority==='first'?'4px 0 0':visual.dataset.priority==='last'?'0 0 4px':'0';body.append(badge);
-        if(pin.label){const text=document.createElement('span');text.className='hent-pin-label shown';text.textContent=short(s);text.style.setProperty('--label-shift',pin.label.dx+'px');body.append(text)}
-        visual.append(line,anchor,body);el.append(visual);
-        body.addEventListener('click',e=>{e.stopPropagation();root.HentOpenPoint?.(s._ref||s,s._processed||null)});
-        this.markers.push(new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map));
+      const items=this.positions.slice(0,300).map((s,i)=>{if(!s.point)return null;const p=this.map.project([s.point.lon,s.point.lat]),label=short(s);return {x:p.x,y:p.y,s,i,status:s._processed,active:i===0&&!s._processed,label,labelWidth:Math.min(188,18+label.length*6)}}).filter(Boolean);
+      // Keep badges outside the viewport-mounted boundary out of the DOM; the
+      // margin avoids flickering and the underlying stop list is never filtered.
+      const old=this.stopMarkersCache||new Map(),next=new Map();
+      for(const pin of root.HentNav.plannerPins(items,zoom,{left:0,right:width,top,bottom},show)){
+        if(!pin.visible)continue;
+        const {s,dx,dy,size,height}=pin,color=s._processed?'#8d969b':root.HentStopColor?.(s)||'#218556',priority=s._processed?'auto':s.priority||'auto',id=s._ref||s;
+        let e=old.get(id);
+        if(!e){
+          const el=document.createElement('div');el.className='hent-nav-stop-wrap';
+          const visual=document.createElement('span');visual.className='hent-plan-pin';
+          const line=document.createElement('span');line.className='hent-pin-line';const anchor=document.createElement('span');anchor.className='hent-pin-anchor';
+          const body=document.createElement('span');body.className='hent-pin-body';const badge=document.createElement('button');badge.type='button';badge.className='hent-pin-badge';
+          const glyph=document.createElement('span');glyph.className='hent-ermine-glyph';glyph.setAttribute('aria-hidden','true');badge.append(glyph);body.append(badge);
+          const label=document.createElement('span');label.className='hent-pin-label';body.append(label);
+          visual.append(line,anchor,body);el.append(visual);
+          e={visual,badge,label,s,marker:new this.lib.Marker({element:el,anchor:'center'}).setLngLat([s.point.lon,s.point.lat]).addTo(this.map)};
+          const entry=e;body.addEventListener('click',event=>{event.stopPropagation();root.HentOpenPoint?.(entry.s._ref||entry.s,entry.s._processed||null)});
+        }
+        // Keep the real DOM marker across camera moves to avoid churn and lost taps.
+        e.s=s;const n=s.point,prev=e.marker.getLngLat();if(prev.lng!==n.lon||prev.lat!==n.lat)e.marker.setLngLat([n.lon,n.lat]);
+        const label=short(s),labelShift=pin.label?.dx??0,sig=JSON.stringify([color,priority,!!s._processed,!!pin.active,dx,dy,size,height,label,!!pin.label,labelShift]);
+        if(e.sig!==sig){
+          e.sig=sig;e.visual.classList.toggle('processed',!!s._processed);e.visual.dataset.priority=priority;e.visual.dataset.active=String(pin.active);
+          for(const [k,v] of Object.entries({'--pin-color':color,'--pin-size':size+'px','--pin-height':height+'px','--pin-x':dx+'px','--pin-y':dy+'px','--pin-length':Math.hypot(dx,dy)+'px','--pin-angle':Math.atan2(dy,dx)+'rad'}))e.visual.style.setProperty(k,v);
+          e.badge.setAttribute('aria-label',label+(s._processed?' · Traité':priority==='first'?' · Premier':priority==='last'?' · Dernier':''));e.badge.style.padding=priority==='first'?'4px 0 0':priority==='last'?'0 0 4px':'0';
+          e.label.textContent=label;e.label.classList.toggle('shown',!!pin.label);e.label.style.setProperty('--label-shift',labelShift+'px');
+        }
+        next.set(id,e);
       }
+      for(const [id,e] of old)if(!next.has(id))e.marker.remove();
+      this.stopMarkersCache=next;this.markers=[...next.values()].map(e=>e.marker)
     }
     paintCar(p){if(!this.ready)return;
       if(!this.car){const el=document.createElement('div');el.className='nav-car';el.dataset.vehicle=this.vehicle;el.innerHTML=root.HentVehicleSVG(this.vehicle);this.car=new this.lib.Marker({element:el,rotationAlignment:'map',pitchAlignment:'viewport',anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(this.map)}
@@ -298,7 +319,7 @@
     async refreshTheme(){if(!this.ready||this.dead)return;const seq=(this.themeSeq||0)+1;this.themeSeq=seq;try{const style=await getStyle('nav');if(this.dead||!this.ready||seq!==this.themeSeq)return;for(const layer of style.layers){if(!this.map.getLayer(layer.id))continue;for(const [k,v] of Object.entries(layer.paint||{}))this.map.setPaintProperty(layer.id,k,v);for(const [k,v] of Object.entries(layer.layout||{}))if(k==='visibility')this.map.setLayoutProperty(layer.id,k,v)}}catch(e){/* Retain current map and route on style error. */}}
     setFlat(flat){this.flat=flat;if(!this.ready)return;if(this.follow&&this.pos)this.update(this.pos,this.bearing,true,true);
       else this.map.easeTo({pitch:flat?0:30,bearing:flat?0:this.map.getBearing(),duration:350})}
-    destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);clearTimeout(this.initialTimer);clearTimeout(this.creditsTimer);this.resolveInitial?.();if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.container.style.display='none'}
+    destroy(){this.dead=true;this.ready=false;this.player?.destroy();clearTimeout(this.timer);clearTimeout(this.initialTimer);clearTimeout(this.creditsTimer);this.resolveInitial?.();if(this.map){try{this.map.remove()}catch(e){}this.map=null}this.stopMarkersCache?.clear();this.markers=[];this.container.style.display='none'}
   }
   // V28.4 pilot: MapLibre Native is a renderer, never a second route/validation engine.
   // The existing WebView renderer stays available instantly if Android cannot open the native map.
