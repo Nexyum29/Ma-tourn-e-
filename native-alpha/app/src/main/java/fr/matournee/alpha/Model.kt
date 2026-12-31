@@ -31,8 +31,8 @@ internal data class StopEntity(
     val priority: String = "auto",
     val status: String = "pending"
 ) {
-    val point get() = GeoPoint(latitude, longitude)
-    val mapColor get() = if (kind == "pickup") PICKUP_COLOR else color
+    @get:Ignore val point get() = GeoPoint(latitude, longitude)
+    @get:Ignore val mapColor get() = if (kind == "pickup") PICKUP_COLOR else color
 }
 
 @Dao

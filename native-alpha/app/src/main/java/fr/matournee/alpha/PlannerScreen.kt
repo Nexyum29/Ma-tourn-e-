@@ -99,7 +99,7 @@ internal fun PlannerScreen(
                     MapButton("⛶", "Vue d’ensemble", enabled = stops.isNotEmpty(), onClick = map::overview)
                     MapButton("⌖", "Ma position", onClick = recenter)
                 }
-                Surface(Modifier.align(Alignment.BottomStart).padding(5.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
+                Surface(Modifier.align(Alignment.BottomCenter).padding(start = 36.dp, end = 36.dp, bottom = 5.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
                     shape = RoundedCornerShape(5.dp)) {
                     Text("© OpenFreeMap · © OpenMapTiles · © OpenStreetMap", Modifier.padding(4.dp), fontSize = 9.sp)
                 }

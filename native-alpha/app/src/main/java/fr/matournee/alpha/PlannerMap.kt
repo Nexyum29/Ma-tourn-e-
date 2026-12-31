@@ -68,6 +68,9 @@ internal class PlannerMap(
         view.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         mapView.onCreate(restored?.getBundle("map"))
         mapView.addOnDidFailLoadingMapListener { if (_status.value == MapStatus.LOADING) _status.value = MapStatus.FAILED }
+        mapView.addOnDidFinishRenderingMapListener { fully ->
+            if (fully && style != null && !destroyed && _status.value == MapStatus.LOADING) _status.value = MapStatus.READY
+        }
         mapView.getMapAsync { m ->
             if (destroyed) return@getMapAsync
             map = m
@@ -108,7 +111,13 @@ internal class PlannerMap(
                 for (layer in s.layers.filterIsInstance<SymbolLayer>()) {
                     if (DeliveryStyle.hideSymbol(layer.id, layer.sourceLayer ?: "")) layer.setProperties(visibility(Property.NONE))
                 }
-                // Alpha 1 uses the established OpenFreeMap vector style without recreating the web map.
+                // Retain the delivery-oriented pale Hent Mat palette on known Liberty layers.
+                s.getLayer("background")?.setProperties(backgroundColor("#F4F3EF"))
+                s.getLayer("landcover_wood")?.setProperties(fillColor("#D8E2D4"), fillOpacity(.86f))
+                s.getLayer("landcover_grass")?.setProperties(fillColor("#EEEFE9"), fillOpacity(.82f))
+                s.getLayer("building")?.setProperties(fillColor("#C5C9CA"), fillOutlineColor("#9DA7AB"))
+                s.getLayer("water")?.setProperties(fillColor("#AFD5E5"))
+                // MapLibre owns tile rendering, not a browser.
                 s.addSource(GeoJsonSource("hent-alpha-gps", EMPTY))
                 s.addSource(GeoJsonSource("hent-alpha-preview", EMPTY))
                 s.addLayer(CircleLayer("hent-alpha-gps-dot", "hent-alpha-gps").withProperties(
@@ -117,7 +126,6 @@ internal class PlannerMap(
                     circleRadius(10f), circleColor("#218556"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
                 style = s
                 drawPoints()
-                _status.value = MapStatus.READY
                 overlay.invalidate()
             } catch (_: Exception) { _status.value = MapStatus.FAILED }
         }

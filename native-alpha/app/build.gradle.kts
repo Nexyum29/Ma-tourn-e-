@@ -18,6 +18,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // The test package is distinct. Reuse the repository’s fixed development
+    // certificate in CI so future alpha APKs can update in place.
+    System.getenv("HENT_ALPHA_KEYSTORE")?.let { path ->
+        signingConfigs.getByName("debug") {
+            storeFile = file(path)
+            storeType = "pkcs12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildFeatures { compose = true }
     testOptions { unitTests.isReturnDefaultValues = false }
 }

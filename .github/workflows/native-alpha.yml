@@ -20,6 +20,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Fixed development signature
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "Development signing key missing"; exit 1; }
+          echo "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/hent-alpha.p12"
+          chmod 600 "$RUNNER_TEMP/hent-alpha.p12"
+          echo "HENT_ALPHA_KEYSTORE=$RUNNER_TEMP/hent-alpha.p12" >> "$GITHUB_ENV"
       - name: Unit tests and Android APK
         working-directory: native-alpha
         run: gradle --no-daemon testDebugUnitTest assembleDebug
@@ -28,7 +36,11 @@ jobs:
           mkdir -p dist
           cp native-alpha/app/build/outputs/apk/debug/app-debug.apk dist/HentMat-V30-Alpha1.apk
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs dist/HentMat-V30-Alpha1.apk
+          "$APKSIGNER" verify --print-certs dist/HentMat-V30-Alpha1.apk | tee certs.txt
+          grep -qi 0cc3f5785ca5aa4f7023316153f74b38508fff53ca8c2fac0e21853ff461d9b9 certs.txt
+      - name: Remove temporary key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/hent-alpha.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: HentMat-V30-Alpha1
