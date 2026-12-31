@@ -175,12 +175,14 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private var limitJob:Job?=null
     private var limitCandidate:Int?=null
     private var limitHits=0
+    private var limitPoint:GeoPoint?=null
     private fun clearLimit(){
-        limitJob?.cancel();limitJob=null;limitCandidate=null;limitHits=0
+        limitJob?.cancel();limitJob=null;limitCandidate=null;limitHits=0;limitPoint=null
         if(_ui.value.guidance?.speedLimit!=null)_ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=null))}
     }
     private fun updateLimit(fix:GpsFix,p:Progress,g:Guidance){
         if(!_display.value.speedLimit||fix.accuracy>18||fix.bearing==null||p.cross>12||p.routeBearing==null){clearLimit();return}
+        if(limitPoint?.let{distanceMeters(it,fix.point)>25}!=false&&_ui.value.guidance?.speedLimit!=null)_ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=null))}
         if(limitJob?.isActive==true)return
         limitJob=viewModelScope.launch{
             val found=limits.lookup(fix,p)
@@ -188,6 +190,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             if(current?.session!=g.session||current.selected!=g.selected||current.progress==null||!_display.value.speedLimit||fresh==null||distanceMeters(fix.point,fresh.point)>35){limitCandidate=null;limitHits=0;_ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=null))};return@launch}
             if(found==null){limitCandidate=null;limitHits=0}
             else if(limitCandidate==found)limitHits++ else{limitCandidate=found;limitHits=1}
+            limitPoint=if(found!=null&&limitHits>=2)fix.point else null
             _ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=found?.takeIf{limitHits>=2}))}
         }
     }

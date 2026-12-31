@@ -144,6 +144,7 @@ internal class PlannerMap(
                     android.view.MotionEvent.ACTION_DOWN->{
                         gestureLast=pos;gestureMoved=false
                         gestureVertex=draft.indices.minByOrNull{i->val p=m.projection.toScreenLocation(LatLng(draft[i].latitude,draft[i].longitude));kotlin.math.hypot(p.x-pos.x,p.y-pos.y)}?.takeIf{i->val p=m.projection.toScreenLocation(LatLng(draft[i].latitude,draft[i].longitude));kotlin.math.hypot(p.x-pos.x,p.y-pos.y)<20*density}?:-1
+                        if(gestureVertex<0)onZonePoint(point)
                     }
                     android.view.MotionEvent.ACTION_MOVE->{
                         val last=gestureLast
@@ -154,7 +155,7 @@ internal class PlannerMap(
                     }
                     android.view.MotionEvent.ACTION_UP->{
                         if(gestureVertex>=0&&gestureMoved)onZoneMove(gestureVertex,point)
-                        else if(gestureVertex<0)onZonePoint(point)
+                        else if(gestureVertex<0&&gestureMoved)onZonePoint(point)
                         gestureLast=null;gestureVertex=-1
                     }
                     android.view.MotionEvent.ACTION_CANCEL->{gestureLast=null;gestureVertex=-1}

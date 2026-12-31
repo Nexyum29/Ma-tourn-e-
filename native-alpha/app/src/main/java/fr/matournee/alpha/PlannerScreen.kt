@@ -127,7 +127,7 @@ internal fun PlannerScreen(
                     map.setZones(ui.zones,ui.drawing)
                     map.followFix(fix,guidance)
                 })
-                AnimatedVisibility(guidance==null,Modifier.align(Alignment.TopCenter),enter=fadeIn()+slideInVertically{ -it/3 },exit=fadeOut()+slideOutVertically{ -it/3 }){
+                androidx.compose.animation.AnimatedVisibility(guidance==null,Modifier.align(Alignment.TopCenter),enter=fadeIn()+slideInVertically{ -it/3 },exit=fadeOut()+slideOutVertically{ -it/3 }){
                     HomeHeader(account,{menuOpen=true},{accountOpen=true})
                 }
                 if(guidance!=null) {

@@ -46,6 +46,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import android.graphics.Color.parseColor
 import kotlin.math.*
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun HentGlyph(name:String,modifier:Modifier=Modifier,color:Color=MaterialTheme.colorScheme.onSurface){
@@ -294,13 +295,20 @@ internal fun MetricCell(label:String,value:String,modifier:Modifier=Modifier){
 @Composable
 internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSettings:()->Unit,onHistory:()->Unit,onStats:()->Unit,onNew:()->Unit,onAbout:()->Unit,onUpdate:()->Unit){
     val slide=remember{Animatable(-1f)}
+    val scope=rememberCoroutineScope()
+    var closing by remember{mutableStateOf(false)}
+    fun dismiss(action:()->Unit){
+        if(closing)return
+        closing=true
+        scope.launch{slide.animateTo(-1f,tween(180,easing=FastOutSlowInEasing));action()}
+    }
     LaunchedEffect(Unit){slide.animateTo(0f,spring(dampingRatio=.9f,stiffness=Spring.StiffnessMediumLow))}
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+    Dialog(onDismissRequest={dismiss(close)},properties=DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.CenterStart){
             Surface(Modifier.fillMaxHeight().fillMaxWidth(.86f).graphicsLayer{translationX=size.width*slide.value},shape=RoundedCornerShape(topEnd=22.dp,bottomEnd=22.dp)){
                 Column(Modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        HentIconButton("back","Retour à la carte",close)
+                        HentIconButton("back","Retour à la carte",{dismiss(close)})
                         Spacer(Modifier.weight(1f));Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
                     }
                     Spacer(Modifier.height(6.dp))
@@ -309,7 +317,7 @@ internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSett
                     HorizontalDivider()
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
                     listOf("Mon compte" to onAccount,"Paramètres" to onSettings,"Historique" to onHistory,"Statistiques" to onStats,"Mise à jour" to onUpdate,"À propos" to onAbout).forEach{(label,action)->
-                        Surface(onClick=action,modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(11.dp)){
+                        Surface(onClick={dismiss(action)},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(11.dp)){
                             Row(Modifier.padding(vertical=14.dp,horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
                                 Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
                                 HentGlyph("chevron",Modifier.size(18.dp))
@@ -317,11 +325,11 @@ internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSett
                         }
                     }
                     }
-                    Button(onClick=onNew,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("+  Créer une tournée")}
+                    Button(onClick={dismiss(onNew)},modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("+  Créer une tournée")}
                 }
             }
             // Outside the drawer dismisses it without changing route state.
-            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.14f).clickable{close()})
+            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.14f).clickable{dismiss(close)})
         }
     }
 }
