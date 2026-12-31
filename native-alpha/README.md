@@ -39,3 +39,7 @@ Le guidage et les tracés passent désormais par l’API publique de calcul d’
 
 ## Bêta 6 – récupération de la Bêta 5 et recherche partielle
 Le précédent test Android a validé le guidage IGN et un circuit à trois points, mais la construction de l'APK a échoué et le test de recherche par préfixe a échoué. Les noms locaux connus sont développés seulement si le préfixe est suffisamment long et non ambigu dans le secteur sélectionné. Les coordonnées restent obtenues auprès du géocodage ou de l'annuaire officiel, jamais inventées. L'annuaire demande uniquement les établissements et sièges nécessaires, accepte les coordonnées textuelles documentées et complète le libellé avec le code postal connu. Le test de préfixe passe avant la requête complète pour contrôler le démarrage sans cache. La signature et le package Android sont conservés. Version de test isolée de main.
+
+
+## Bêta 7 – Super U et départ GPS
+Recherche : ajout du SIRET public vérifié de Super U Pleyber-Christ (33864748000049), résolution dans l'annuaire officiel, sans inventer de coordonnées. Les établissements inactifs et hors code postal sont exclus. Un test réseau dédié vérifie le résultat dans la recherche normale. GPS : actualisation de la mesure jusqu'à 12 secondes si la position n'est pas fraîche, et, pour préparer une tournée à l'arrêt, proposition explicite d'un départ approximatif jusqu'à 250 m (mesure de moins de 30 secondes). La navigation reste limitée à une mesure récente et précise de 65 m. Tests des deux politiques. Aucun changement de compte, de données ni de signature.

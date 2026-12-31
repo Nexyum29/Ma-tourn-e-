@@ -49,7 +49,7 @@ internal object Geocoding {
     private const val DIRECTORY = "https://recherche-entreprises.api.gouv.fr/search"
     private const val POSTAL_RE = "\\b\\d{5}\\b"
     private data class Town(val name: String, val code: String, val center: GeoPoint)
-    private data class Ref(val name: String, val address: String, val keys: String)
+    private data class Ref(val name: String, val address: String, val keys: String, val siret:String?=null)
     private val refs = listOf(
         Ref("SB Décoration","2 Rue de la Villeneuve 29600 Morlaix","sb decoration sophie bozec tapissier morlaix"),
         Ref("Marionnaud","23 Grand Rue 29600 Morlaix","marionnaud morlaix parfumerie institut beauté"),
@@ -57,7 +57,10 @@ internal object Geocoding {
         Ref("Pâtisserie Traon","24 Place Cornic 29600 Morlaix","traon boulangerie pâtisserie chocolatier morlaix"),
         Ref("Au Coin Fumeur","12 Rue des Fontaines 29410 Pleyber-Christ","au coin fumeur tabac presse pleyber christ"),
         Ref("Super U","33 Rue des Quatre Vents 29620 Lanmeur","super u lanmeur"),
-        Ref("Super U","Zone Artisanale de la Justice 29410 Pleyber-Christ","super u pleyber christ"),
+        // Official store address and public SIRET:
+        // https://www.magasins-u.com/magasin/superu-pleyberchrist
+        // https://annuaire-entreprises.data.gouv.fr/etablissement/33864748000049
+        Ref("Super U","Zone Artisanale de la Justice 29410 Pleyber-Christ","super u pleyber christ pleyberienne distribution","33864748000049"),
         Ref("Gémo","Rue des Kerelisa 29600 Saint-Martin-des-Champs","gemo saint martin des champs morlaix"),
         Ref("Servimedia","6 Domaine Artisanal de la Justice 29410 Pleyber-Christ","servimedia publicite pleyber christ")
     )
@@ -90,7 +93,7 @@ internal object Geocoding {
         val c=URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout=7000;c.readTimeout=10000;c.instanceFollowRedirects=false;c.useCaches=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-beta6")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-beta7")
             val status=c.responseCode
             if (status==429 && url.startsWith(DIRECTORY)) backoffUntil=System.currentTimeMillis()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:5)*1000
             if(status !in 200..299) error("Service indisponible")
@@ -215,12 +218,7 @@ internal object Geocoding {
                     .filter{it.isNotBlank()&&it!="null"&&!it.contains("PROTÉGÉ")}
                 val name=names.maxByOrNull{SearchRank.match(brand,it)}?:continue
                 if(SearchRank.match(brand,name)<.5&&SearchRank.match(fullQuery,"$name $address")<.57)continue
-                val p=GeoPoint(e.optDouble("latitude"),e.optDouble("longitude")).let{point->
-                    if(point.valid)point else {
-                        val xy=cleanValue(e.optString("coordonnees")).split(',')
-                        GeoPoint(xy.getOrNull(0)?.trim()?.toDoubleOrNull()?:Double.NaN,xy.getOrNull(1)?.trim()?.toDoubleOrNull()?:Double.NaN)
-                    }
-                }
+                val p=registryPoint(e)
                 if(p.valid)result.add(Candidate(p,"$name, $address",true,false,name))
                 else if(fallbackCount<4&&pc.length==5) {
                     fallbackCount++
@@ -231,6 +229,29 @@ internal object Geocoding {
         }
         return result.take(40)
     }
+    private fun registryPoint(e:JSONObject):GeoPoint {
+        val point=GeoPoint(e.optDouble("latitude"),e.optDouble("longitude"))
+        if(point.valid && point!=GeoPoint(0.0,0.0))return point
+        val xy=cleanValue(e.optString("coordonnees")).split(',')
+        val fallback=GeoPoint(xy.getOrNull(0)?.trim()?.toDoubleOrNull()?:Double.NaN,xy.getOrNull(1)?.trim()?.toDoubleOrNull()?:Double.NaN)
+        return if(fallback==GeoPoint(0.0,0.0))GeoPoint(Double.NaN,Double.NaN)else fallback
+    }
+    // A verified alias may use a SIRET rather than its trading name. Never
+    // use an inactive establishment or a different branch of the chain.
+    internal fun registeredAlias(data:JSONObject,siret:String,code:String,name:String,address:String):Candidate?{
+        val rows=data.optJSONArray("results")?:return null
+        for(i in 0 until rows.length()){
+            val row=rows.optJSONObject(i)?:continue
+            val matches=row.optJSONArray("matching_etablissements")?:JSONArray()
+            val establishments=(0 until matches.length()).mapNotNull{matches.optJSONObject(it)}+listOfNotNull(row.optJSONObject("siege"))
+            for(e in establishments){
+                if(e.optString("siret")!=siret||e.optString("etat_administratif")!="A"||e.optString("code_postal")!=code)continue
+                val point=registryPoint(e)
+                if(point.valid)return Candidate(point,"$name, $address",true,true,name)
+            }
+        }
+        return null
+    }
     private fun addressNumberMatches(requested:String,result:String):Boolean{
         val number=Regex("^\\d+(?:\\s+(?:bis|ter))?\\b").find(SearchRank.normalize(requested))?.value?:return true
         return SearchRank.normalize(result).startsWith("$number ")
@@ -239,6 +260,11 @@ internal object Geocoding {
         val matching=refs.filter{SearchRank.match(query.replace(Regex(POSTAL_RE)," "),it.keys)>=.64&&(codes.isEmpty()||postal(it.address)?.let { code -> code in codes } == true)}.take(4)
         return matching.mapNotNull{ref->
             val code=postal(ref.address)?:return@mapNotNull null
+            if(ref.siret!=null&&System.currentTimeMillis()>=backoffUntil){
+                val data=runCatching{get(DIRECTORY+"?minimal=true&include=siege,matching_etablissements&q="+ref.siret)}.getOrNull()
+                val hit=data?.let{registeredAlias(it,ref.siret,code,ref.name,ref.address)}
+                if(hit!=null)return@mapNotNull hit
+            }
             val found=runCatching{geo(ref.address,"address",center,setOf(code)).firstOrNull{SearchRank.match(ref.address,it.name)>=.65&&addressNumberMatches(ref.address,it.name)}}.getOrNull()?:return@mapNotNull null
             Candidate(found.point,"${ref.name}, ${ref.address}",true,true,ref.name)
         }

@@ -95,7 +95,7 @@ internal fun PlannerScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 6", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 Bêta 7", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { accountOpen = true },enabled=guidance==null&&ui.optimizing==null,modifier=Modifier.semantics{contentDescription="Mon compte"},contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(account.email==null)"Compte"else"☁",fontSize=if(account.email==null)13.sp else 23.sp) }
@@ -168,7 +168,7 @@ internal fun PlannerScreen(
                     if(guidance!=null){
                         NavigationPanel(guidance,stops,fix,ui,model,
                             add={model.choosePoint("stop");searchOpen=true},
-                            optimize={model.optimize(fix,true)})
+                            optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
                     } else if (selected != null) {
                         Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
                             DetailPanel(selected, stops.indexOf(selected) + 1, model, ui.favorites.any{LocalPlaces.same(it,Candidate(selected.point,selected.label))},
@@ -201,8 +201,8 @@ internal fun PlannerScreen(
                         }
                         if(remaining>0){
                             Row(Modifier.fillMaxWidth().padding(top=7.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                                FilledTonalButton(onClick={model.optimize(fix)},enabled=ui.optimizing==null,modifier=Modifier.weight(1f)){Text(if(ui.plan==null)"Optimiser"else"Réoptimiser")}
-                                Button(onClick={model.startNavigation(fix)},enabled=ui.optimizing==null,modifier=Modifier.weight(1f)){Text("Lancer GPS")}
+                                FilledTonalButton(onClick={if(ui.departure==null&&location.fresh()==null)recenter();model.optimize(location.fresh())},enabled=ui.optimizing==null,modifier=Modifier.weight(1f)){Text(if(ui.plan==null)"Optimiser"else"Réoptimiser")}
+                                Button(onClick={model.startNavigation(location.fresh())},enabled=ui.optimizing==null,modifier=Modifier.weight(1f)){Text("Lancer GPS")}
                             }
                         } else if(stops.isNotEmpty())Button(onClick={archiveOpen=true},modifier=Modifier.fillMaxWidth().padding(top=6.dp)){Text("Archiver la tournée")}
                         AnimatedVisibility(expanded) {
@@ -237,6 +237,15 @@ internal fun PlannerScreen(
     }
     if (searchOpen) SearchDialog(model, ui, center = map::camera, close = { searchOpen = false; model.closeSearch() },
         select = { result -> searchOpen = false; model.closeSearch(); map.center(result.point); model.preview(result) })
+    ui.planningOrigin?.let{origin->
+        AlertDialog(
+            onDismissRequest=model::cancelPlanningOrigin,
+            title={Text("Position de départ approximative")},
+            text={Text("Précision GPS ±${origin.accuracy.toInt()} m. Tu peux préparer la tournée depuis cette position ou choisir un départ exact sur la carte. Pour le guidage, une meilleure précision sera nécessaire.")},
+            confirmButton={Button(onClick=model::confirmPlanningOrigin){Text("Utiliser ce départ")}},
+            dismissButton={TextButton(onClick={model.cancelPlanningOrigin();model.choosePoint("departure")}){Text("Choisir sur la carte")}}
+        )
+    }
     if (ui.optimizing!=null) AlertDialog(onDismissRequest={if(!ui.committing)model.cancelOptimization()},
         title={Text("Préparation de la tournée")},text={Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
             CircularProgressIndicator(Modifier.size(58.dp),strokeWidth=5.dp)
@@ -255,7 +264,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 6 : recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("Bêta 7 : recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -337,7 +346,8 @@ private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, f
 private fun SearchDialog(model: PlannerViewModel, ui: PlannerUi, center: () -> GeoPoint?, close: () -> Unit, select: (Candidate) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("all") }
-    LaunchedEffect(query, mode) { model.search(query, mode, center()) }
+    var extendZone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(query, mode, extendZone) { model.search(query, mode, center(),extendZone) }
     Dialog(onDismissRequest = close) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -351,6 +361,11 @@ private fun SearchDialog(model: PlannerViewModel, ui: PlannerUi, center: () -> G
                     FilterChip(selected = mode=="all", onClick = { mode="all" }, label = { Text("Tout") })
                     FilterChip(selected = mode=="address", onClick = { mode="address" }, label = { Text("Adresses") })
                     FilterChip(selected = mode=="poi", onClick = { mode="poi" }, label = { Text("Pros") })
+                }
+                if(ui.postcodeFilter.isNotBlank()){
+                    TextButton(onClick={extendZone=!extendZone},contentPadding=PaddingValues(horizontal=4.dp)){
+                        Text(if(extendZone)"France entière · Revenir à ma zone"else"Zone limitée · Étendre à toute la France")
+                    }
                 }
                 if (ui.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 ui.searchError?.let { Text(it, color = MaterialTheme.colorScheme.error) }

@@ -17,6 +17,10 @@ import kotlinx.coroutines.flow.asStateFlow
 internal object FixPolicy {
     fun accepts(ageMillis: Long, accuracy: Float, maxAge: Long = 15000L): Boolean =
         ageMillis in 0..maxAge && accuracy.isFinite() && accuracy in 0.1f..10000f
+    // Preparing a stationary tour can use a confirmed coarse origin; live
+    // guidance still requires a recent precise fix.
+    fun precise(ageMillis:Long,accuracy:Float)=accepts(ageMillis,accuracy)&&accuracy<=65f
+    fun planning(ageMillis:Long,accuracy:Float)=accepts(ageMillis,accuracy,30_000L)&&accuracy<=250f
     fun preferred(previous: GpsFix?, candidate: GpsFix): Boolean {
         if (previous == null) return true
         val gap = candidate.elapsedNanos - previous.elapsedNanos

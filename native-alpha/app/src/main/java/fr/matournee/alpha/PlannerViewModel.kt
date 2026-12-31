@@ -22,6 +22,7 @@ internal data class PlannerUi(
     val searchError: String? = null,
     val plan: PlannedTour? = null,
     val optimizing: String? = null,
+    val planningOrigin: GpsFix? = null,
     val committing: Boolean = false,
     val departure: Candidate? = null,
     val end: Candidate? = null,
@@ -239,11 +240,11 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("favorites",LocalPlaces.encode(next)).apply();_ui.update{it.copy(favorites=next)}
     }
     fun clearNotice(){_ui.update{it.copy(notice=null)}}
-    fun search(query:String,mode:String,center:GeoPoint?){
+    fun search(query:String,mode:String,center:GeoPoint?,extendZone:Boolean=false){
         val token=++searchToken;searchJob?.cancel()
         _ui.update{it.copy(results=emptyList(),searching=query.trim().length>=3,searchError=null)}
         searchJob=viewModelScope.launch{
-            val allowed=_ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet()
+            val allowed=if(extendZone)emptySet() else _ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet()
             val bias=stops.value.lastOrNull{it.status=="pending"}?.point?:center
             val local=withContext(Dispatchers.Default){LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)}
             if(token!=searchToken)return@launch
@@ -257,12 +258,44 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun closeSearch(){++searchToken;searchJob?.cancel();_ui.update{it.copy(results=emptyList(),searching=false,searchError=null)}}
-    private fun recent(fix:GpsFix?):GpsFix?=fix?.takeIf{it.accuracy<=65f&&FixPolicy.accepts((SystemClock.elapsedRealtimeNanos()-it.elapsedNanos)/1_000_000L,it.accuracy)}
-    fun optimize(fix:GpsFix?,fromCurrent:Boolean=false){
+    private fun fixAge(fix:GpsFix)=(SystemClock.elapsedRealtimeNanos()-fix.elapsedNanos)/1_000_000L
+    private fun recent(fix:GpsFix?):GpsFix?=fix?.takeIf{FixPolicy.precise(fixAge(it),it.accuracy)}
+    private fun forPlanning(fix:GpsFix?):GpsFix?=fix?.takeIf{FixPolicy.planning(fixAge(it),it.accuracy)}
+    fun cancelPlanningOrigin(){_ui.update{it.copy(planningOrigin=null)}}
+    fun confirmPlanningOrigin(){
+        val chosen=_ui.value.planningOrigin?:return
+        cancelPlanningOrigin()
+        optimize(chosen,approvedPlanning=true)
+    }
+    fun optimize(fix:GpsFix?,fromCurrent:Boolean=false,approvedPlanning:Boolean=false,waitForGps:Boolean=true){
         val state=_ui.value
         if(state.optimizing!=null||state.processing||state.saving)return
-        val origin=if(!fromCurrent)state.departure?.point?:recent(fix)?.point else recent(fix)?.point
-        if(origin==null){_ui.update{it.copy(notice="Position GPS précise indisponible. Choisis un départ fixe ou réessaie.")};return}
+        val precise=recent(latestFix)?:recent(fix)
+        val coarse=forPlanning(latestFix)?:forPlanning(fix)
+        val confirmed=if(approvedPlanning)forPlanning(fix)?.point else null
+        val origin=if(!fromCurrent) (state.departure?.point?:precise?.point?:confirmed) else precise?.point
+        if(origin==null){
+            if(!fromCurrent&&state.guidance==null&&coarse!=null){
+                _ui.update{it.copy(planningOrigin=coarse)};return
+            }
+            if(waitForGps){
+                val token=++revision
+                _ui.update{it.copy(optimizing="Actualisation de la position GPS…",selectedId=null)}
+                optimizationJob=viewModelScope.launch{
+                    val refreshed=withTimeoutOrNull(12_000L){
+                        while(recent(latestFix)==null){delay(250L)}
+                        recent(latestFix)
+                    }
+                    if(revision==token){
+                        _ui.update{it.copy(optimizing=null)}
+                        optimize(refreshed?:latestFix?:fix,fromCurrent,waitForGps=false)
+                    }
+                }
+                return
+            }
+            val detail=if(fix!=null)" (±${fix.accuracy.toInt()} m)"else""
+            _ui.update{it.copy(notice=if(fromCurrent)"GPS précis indisponible$detail. Arrête-toi en sécurité et attends une meilleure position."else"Position GPS indisponible ou trop approximative$detail. Choisis un départ fixe sur la carte ou réessaie à l’extérieur.")};return
+        }
         val token=++revision;val end=state.end?.point;val defaultService=state.defaultService;val zones=state.zones
         _ui.update{it.copy(optimizing="Préparation de la tournée…",selectedId=null)}
         optimizationJob=viewModelScope.launch{

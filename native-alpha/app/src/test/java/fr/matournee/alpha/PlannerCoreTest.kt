@@ -30,6 +30,15 @@ class PlannerCoreTest {
         assertTrue(FixPolicy.preferred(previous, previous.copy(accuracy=7f, elapsedNanos=11_000_000_000)))
         assertTrue(FixPolicy.preferred(previous, previous.copy(accuracy=70f, elapsedNanos=16_000_000_000)))
     }
+    @Test fun planningAndGuidanceUseDifferentAccuracyPolicies() {
+        assertTrue(FixPolicy.precise(1000L,13f))
+        assertFalse(FixPolicy.precise(16000L,13f))
+        assertFalse(FixPolicy.precise(1000L,100f))
+        assertTrue(FixPolicy.planning(1000L,100f))
+        assertTrue(FixPolicy.planning(20000L,13f))
+        assertFalse(FixPolicy.planning(31000L,13f))
+        assertFalse(FixPolicy.planning(1000L,251f))
+    }
     @Test fun removeClutterButKeepRoadNames() {
         assertTrue(DeliveryStyle.hideSymbol("poi_shop", "poi"))
         assertTrue(DeliveryStyle.hideSymbol("bus_stop", "transportation"))

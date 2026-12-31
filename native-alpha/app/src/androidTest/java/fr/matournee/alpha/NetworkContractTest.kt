@@ -40,6 +40,18 @@ class NetworkContractTest {
         val hits=Geocoding.search("Servimedia Pleyber-Christ","poi",center,setOf("29410"))
         assertTrue("Public professional search returned no matching business",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("servimedia")&&it.name.contains("29410")})
     }
+    @Test fun verifiedRegistryAliasRejectsWrongBranches(){
+        val json=JSONObject("""{"results":[{"matching_etablissements":[{"siret":"99999999900001","etat_administratif":"A","code_postal":"29410","latitude":"48.50","longitude":"-3.87"},{"siret":"33864748000049","etat_administratif":"F","code_postal":"29410","latitude":"48.50","longitude":"-3.87"}],"siege":{"siret":"33864748000049","etat_administratif":"A","code_postal":"29410","coordonnees":"48.51,-3.86"}}]}""")
+        val hit=Geocoding.registeredAlias(json,"33864748000049","29410","Super U","ZA de la Justice 29410 Pleyber-Christ")
+        assertNotNull(hit);assertEquals(48.51,hit!!.point.latitude,.00001);assertTrue(hit.isPro&&hit.approximate)
+        assertNull(Geocoding.registeredAlias(json,"33864748000049","75001","Super U","Wrong postal code"))
+    }
+    @Test fun publicSuperUPleyber()=runBlocking{
+        Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
+        val center=GeoPoint(48.50,-3.87)
+        val hits=Geocoding.search("Super U Pleyber-Christ","all",center,setOf("29410"))
+        assertTrue("Super U Pleyber-Christ missing from normal search",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("super u")&&it.name.contains("29410")})
+    }
     @Test fun publicRoadRoute()=runBlocking{
         val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776)
         val route=Routing.leg(a,b).first();assertTrue(route.distance>100);assertTrue(route.seconds>0&&route.points.size>2&&route.maneuvers.isNotEmpty());assertEquals(1,route.legs.size)
