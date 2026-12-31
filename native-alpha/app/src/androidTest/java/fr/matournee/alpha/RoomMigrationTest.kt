@@ -38,6 +38,11 @@ class RoomMigrationTest {
             assertEquals(4,reused.last().serviceMinutes)
             assertTrue(reused.last().lunchClosed)
             assertEquals(1,dao.history().first().size)
+            try{dao.reuseArchive(archive.id);fail("Current tour should require confirmation")}catch(_:IllegalStateException){}
+            assertEquals(reused.map{it.id},dao.snapshot().map{it.id})
+            dao.reuseArchive(archive.id,archiveCurrent=true)
+            assertEquals(listOf("C","B","A"),dao.snapshot().map{it.label})
+            assertEquals(2,dao.history().first().size)
         }finally{db.close()}
     }
     @Test fun v1StopsSurviveAndOperationsAreAtomic() = runBlocking {

@@ -1,6 +1,7 @@
 package fr.matournee.alpha
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -68,6 +69,17 @@ class RouteEngineTest {
         assertEquals(points,route.points)
         assertEquals(600.0,route.seconds,.001)
         assertTrue(attempts in 25..240)
+    }
+    @Test fun parallelBatchesRetainOrderAndBoundConcurrency()=runBlocking{
+        val points=List(21){i->point.copy(latitude=point.latitude+i*.0001)}
+        var active=0;var peak=0
+        val route=Routing.assembleTour(points,{},parallelism=2){batch->
+            active++;peak=maxOf(peak,active)
+            try{delay(if(batch.first()==points.first())30L else 5L);testRoute(batch)}finally{active--}
+        }
+        assertEquals(2,peak)
+        assertEquals(points,route.points)
+        assertEquals(20,route.legs.size)
     }
     @Test fun identicalStopsKeepZeroTravelLeg()=runBlocking{
         val b=point.copy(latitude=point.latitude+.01)

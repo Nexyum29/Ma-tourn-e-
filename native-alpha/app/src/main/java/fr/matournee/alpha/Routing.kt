@@ -46,7 +46,7 @@ internal object Routing {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=6000;c.readTimeout=16000;c.useCaches=false;c.instanceFollowRedirects=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc3")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc4")
             if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}}
             val status=c.responseCode
             if(status==429){requestLock.withLock{rateUntil=android.os.SystemClock.elapsedRealtime()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:10)*1000};throw RoutingFailure("Service routier temporairement limité. Réessaie dans quelques instants.",status)}
@@ -125,13 +125,13 @@ internal object Routing {
         return RouteMatrix(Array(n){i->DoubleArray(n){j->meters[i][j]/(42_000.0/60)}},meters)
     }
     suspend fun tour(points:List<GeoPoint>,progress:(String)->Unit):RoadRoute =
-        assembleTour(points,progress){ batch -> route(batch,false) }
+        assembleTour(points,progress,parallelism=2){ batch -> route(batch,false) }
 
     // A real batch may contain an inaccessible point or exceed an engine's
     // request limits. Use bounded bisection and report the exact failing leg.
     // The injected fetch is the same routing implementation in production;
     // tests may inject a simulated provider without using the public quota.
-    internal suspend fun assembleTour(points:List<GeoPoint>,progress:(String)->Unit,fetch:suspend(List<GeoPoint>)->RoadRoute):RoadRoute{
+    internal suspend fun assembleTour(points:List<GeoPoint>,progress:(String)->Unit,parallelism:Int=1,fetch:suspend(List<GeoPoint>)->RoadRoute):RoadRoute{
         require(points.size in 2..MAX_STOPS+2&&points.all{it.valid})
         val line=mutableListOf<GeoPoint>();val legs=mutableListOf<RoadLeg>();var distance=0.0;var seconds=0.0
         fun report(){progress("Tracé IGN · ${legs.size}/${points.lastIndex} portions")}
@@ -141,36 +141,40 @@ internal object Routing {
         }
         // Limit attempts even in a worst-case provider rejection scenario.
         // A quota response always stops immediately, regardless of batch size.
-        var attempts=0
+        val attempts=java.util.concurrent.atomic.AtomicInteger()
         val attemptLimit=points.lastIndex*2
-        suspend fun collect(start:Int,end:Int){
+        suspend fun collect(start:Int,end:Int):List<RoadRoute>{
             currentCoroutineContext().ensureActive()
-            if(start==end)return
+            if(start==end)return emptyList()
             val duplicate=(start until end).firstOrNull{coordinate(points[it])==coordinate(points[it+1])}
             if(duplicate!=null){
-                // Same coordinate: no driving leg exists; retain both stops
-                // and do not invent a road or submit duplicate waypoints.
-                collect(start,duplicate)
-                legs.add(RoadLeg(0.0,0.0));report()
-                collect(duplicate+1,end)
-                return
+                // Retain zero-length portions in order, without sending duplicate waypoints.
+                val zero=RoadRoute(listOf(points[duplicate],points[duplicate+1]),0.0,0.0,legs=listOf(RoadLeg(0.0,0.0)))
+                return collect(start,duplicate)+listOf(zero)+collect(duplicate+1,end)
             }
-            if(++attempts>attemptLimit)throw RoutingFailure("Trop de tentatives de calcul. Réessaie dans quelques instants.")
+            if(attempts.incrementAndGet()>attemptLimit)throw RoutingFailure("Trop de tentatives de calcul. Réessaie dans quelques instants.")
             val batch=points.subList(start,end+1)
             try{
                 val result=fetch(batch)
                 if(result.legs.size!=end-start||result.points.size<2)throw RoutingFailure("Tracé IGN incomplet.",canSplit=true)
-                add(result)
+                return listOf(result)
             }catch(e:CancellationException){throw e}catch(e:RoutingFailure){
                 val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
                 if(e.status==429||!splittable)throw e
                 if(end-start==1)throw RoutingFailure(e.messageSafe,e.status,e.canSplit,start)
                 val mid=start+(end-start)/2
-                collect(start,mid);collect(mid,end)
+                return collect(start,mid)+collect(mid,end)
             }
         }
         report()
-        for(start in 0 until points.lastIndex step BATCH_LEGS)collect(start,minOf(start+BATCH_LEGS,points.lastIndex))
+        // Two independent batches at most, under the same global 300 ms
+        // request spacing. Merge by their original order, never arrival order.
+        val starts=(0 until points.lastIndex step BATCH_LEGS).toList()
+        for(window in starts.chunked(parallelism.coerceIn(1,2))){
+            val results=if(window.size==1)listOf(collect(window.first(),minOf(window.first()+BATCH_LEGS,points.lastIndex)))
+                else coroutineScope{window.map{start->async{collect(start,minOf(start+BATCH_LEGS,points.lastIndex))}}.awaitAll()}
+            results.flatten().forEach(::add)
+        }
         if(legs.size!=points.size-1)throw RoutingFailure("Tracé IGN incomplet. Les arrêts sont conservés.")
         if(line.isEmpty())line.addAll(listOf(points.first(),points.first()))
         return RoadRoute(line,distance,seconds,legs=legs)

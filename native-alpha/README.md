@@ -56,3 +56,11 @@ Navigation principale à partir du menu flottant, identité et commandes cartogr
 
 ## V30 RC3 — animations et retour des outils
 Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès), orbite d'optimisation et étapes réelles IGN, transition GPS, déplacement animé de lignes, panneau et fenêtres, palette animée et indicateur de synchronisation. Bulles : création libre/tap, déplacement des sommets, ordre et suppression individuels; catalogue Etalab des 323 codes postaux bretons avec sélection par carte/liste/département + saisie manuelle. Les repères ne délimitent pas les territoires. Avis de vitesse OSM facultatif uniquement sur limites numériques non conditionnelles et géométrie non ambiguë, jamais une vitesse estimée; signalisation prioritaire. Mode arrivée paramétrable. Préférences visuelles synchronisables (champ optionnel pour lecture des anciennes sauvegardes); les éditions RC2 ne doivent pas être utilisées simultanément avec RC3 après cette extension. Reconstitution historique des portions traitées à la demande (pas d'enregistrement GPS exact). Mise à jour native proposée à partir des seules préreleases taguées native-v30-buildN; ouverture du téléchargement Android puis installation manuelle. La V29.3 reste séparée et sa release latest est conservée. Aucun changement de Firebase ni du paquet/signature. Validation sur téléphone, qualité OSM locale, 3D, fluidité et parité exhaustive encore nécessaires.
+
+### RC4 — retours terrain
+- Recherche directement dans le panneau, alias Super U de Plestin-les-Grèves.
+- Panneau superposé à une carte de dimensions stables, glissement suivi du doigt.
+- Palette sur une ligne, fiche compacte et clôture illustrée.
+- Reprise explicite depuis l'historique, avec archivage de la tournée actuelle après confirmation.
+- Calcul routier par deux lots indépendants au maximum, vérification du tracé conservée ; le trajet initial n'est plus vérifié systématiquement uniquement pour afficher un gain.
+- La durée réelle reste fonction du réseau, du nombre d'arrêts et du service IGN.

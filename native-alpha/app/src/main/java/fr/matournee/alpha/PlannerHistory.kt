@@ -49,8 +49,9 @@ internal fun HistoryPanel(history:List<TourArchive>,close:()->Unit,canReuse:Bool
                     if(history.isEmpty())Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Text("Aucune tournée archivée")}
                     else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)){
                         itemsIndexed(history,key={_,h->h.id}){_,h->
-                            Surface(onClick={selected=h.id},color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(13.dp)){
-                                Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+                            Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(13.dp)){
+                                Column(Modifier.fillMaxWidth().padding(12.dp)){
+                                Row(Modifier.fillMaxWidth().clickable{selected=h.id},verticalAlignment=Alignment.CenterVertically){
                                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
                                         Text(dateLabel(h.createdAt).replaceFirstChar{it.uppercase()},fontWeight=FontWeight.SemiBold,fontSize=14.sp)
                                         Text("${h.delivered+h.absent+h.remaining} arrêts",fontSize=22.sp,fontWeight=FontWeight.Bold)
@@ -58,6 +59,8 @@ internal fun HistoryPanel(history:List<TourArchive>,close:()->Unit,canReuse:Bool
                                         LinearProgressIndicator(progress={val total=h.delivered+h.absent+h.remaining;if(total>0)(h.delivered+h.absent).toFloat()/total else 0f},modifier=Modifier.fillMaxWidth())
                                     }
                                     HentGlyph("chevron",Modifier.size(20.dp))
+                                }
+                                TextButton(onClick={reuse(h.id)},modifier=Modifier.align(Alignment.End)){Text("Reprendre")}
                                 }
                             }
                         }
@@ -104,8 +107,8 @@ internal fun HistoryPanel(history:List<TourArchive>,close:()->Unit,canReuse:Bool
                             }
                         }
                     }
-                    Button(onClick={reuse(detail.id)},enabled=canReuse&&valid!=null,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("Reprendre cette tournée")}
-                    if(!canReuse)Text("Archive d’abord la tournée en cours.",style=MaterialTheme.typography.labelSmall)
+                    Button(onClick={reuse(detail.id)},enabled=valid!=null,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("Reprendre cette tournée")}
+                    if(!canReuse)Text("Ta tournée en cours sera archivée avant la reprise.",style=MaterialTheme.typography.labelSmall)
                     if(valid==null)Text("Certaines positions ne sont plus disponibles.",style=MaterialTheme.typography.labelSmall)
                 }
             }

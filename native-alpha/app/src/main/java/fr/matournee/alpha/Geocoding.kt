@@ -57,6 +57,10 @@ internal object Geocoding {
         Ref("Pâtisserie Traon","24 Place Cornic 29600 Morlaix","traon boulangerie pâtisserie chocolatier morlaix"),
         Ref("Au Coin Fumeur","12 Rue des Fontaines 29410 Pleyber-Christ","au coin fumeur tabac presse pleyber christ"),
         Ref("Super U","33 Rue des Quatre Vents 29620 Lanmeur","super u lanmeur"),
+        // Verified public trading name and establishment, live coordinates only.
+        // https://www.magasins-u.com/magasin/superu-plestinlesgreves
+        // https://annuaire-entreprises.data.gouv.fr/entreprise/393954730
+        Ref("Super U","Rue des Clos 22310 Plestin-les-Grèves","super u plestin les greves plesdis","39395473000015"),
         // Official store address and public SIRET:
         // https://www.magasins-u.com/magasin/superu-pleyberchrist
         // https://annuaire-entreprises.data.gouv.fr/etablissement/33864748000049
@@ -93,7 +97,7 @@ internal object Geocoding {
         val c=URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout=7000;c.readTimeout=10000;c.instanceFollowRedirects=false;c.useCaches=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc3")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc4")
             val status=c.responseCode
             if (status==429 && url.startsWith(DIRECTORY)) backoffUntil=System.currentTimeMillis()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:5)*1000
             if(status !in 200..299) error("Service indisponible")

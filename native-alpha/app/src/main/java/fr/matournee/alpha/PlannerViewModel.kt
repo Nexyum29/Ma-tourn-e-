@@ -149,9 +149,16 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             finally{_ui.update{it.copy(processing=false)}}
         }
     }
-    fun reuseArchive(id:Long){
+    fun reuseArchive(id:Long,archiveCurrent:Boolean=false){
         if(_ui.value.guidance!=null||_ui.value.optimizing!=null||_ui.value.committing)return
-        write(true){dao.reuseArchive(id);_ui.update{it.copy(zones=emptyList(),lastMark=null)};saveZones(emptyList())}
+        if(_ui.value.processing)return
+        invalidatePlan();_ui.update{it.copy(processing=true)}
+        viewModelScope.launch{
+            try{writes.withLock{dao.reuseArchive(id,archiveCurrent)};saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null,editingZone=null,lastMark=null,selectedId=null,notice=null)}}
+            catch(e:CancellationException){throw e}
+            catch(e:Exception){_ui.update{it.copy(notice=e.message?.takeIf{it.length<150}?:"Impossible de reprendre cette tournée. Les données sont conservées.")}}
+            finally{_ui.update{it.copy(processing=false)}}
+        }
     }
     fun changeStopStatus(id:Long,status:String){
         if(_ui.value.guidance!=null||_ui.value.optimizing!=null||status !in listOf("pending","delivered","absent"))return
@@ -454,7 +461,10 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 // A failed individual leg in the proposed order can sometimes
                 // be avoided by a different legal order. Never drop an arrêt.
-                val original=if(proposed==baseline)proposal else try{verify(baseline)}catch(e:CancellationException){throw e}catch(e:Exception){if(proposal==null&&e is RoutingFailure&&e.status==429)throw e;null}
+                // Do not calculate a second complete tour merely to show a time saving.
+                // Keep the alternate legal order as a fallback for inaccessible portions
+                // or an actual missed appointment; no fake comparison of estimated vs real.
+                val original=if(proposed==baseline)proposal else if(proposal!=null&&proposal.second.lateCount==0)null else try{verify(baseline)}catch(e:CancellationException){throw e}catch(e:Exception){if(proposal==null&&e is RoutingFailure&&e.status==429)throw e;null}
                 val useBaseline=original!=null&&(proposal==null||TourEngine.better(original.second,proposal.second))
                 val ordered=if(useBaseline)baseline else proposed
                 val chosen=if(useBaseline)original!! else proposal?:throw(proposalFailure?:RoutingFailure("Aucun ordre routier complet disponible."))

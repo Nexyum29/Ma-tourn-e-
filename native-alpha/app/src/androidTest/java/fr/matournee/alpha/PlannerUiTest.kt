@@ -22,7 +22,7 @@ class PlannerUiTest {
         }
     }
     @Test fun homeMenuSearchAndStatsAreReachable(){
-        rule.waitUntil(20_000){rule.onAllNodesWithText("Ajouter une adresse").fetchSemanticsNodes().isNotEmpty()}
+        rule.waitUntil(20_000){rule.onAllNodesWithTag("inline-address").fetchSemanticsNodes().isNotEmpty()}
         // Do not tap the deliberately masked map during the new startup veil.
         // Wait for dismissal, not merely for the UI mounted behind it.
         rule.waitUntil(20_000){rule.onAllNodesWithText("Préparation de ton espace").fetchSemanticsNodes().isEmpty()}
@@ -40,13 +40,13 @@ class PlannerUiTest {
         rule.onNodeWithText("Mois").performClick()
         capture("statistiques.png")
         rule.onNodeWithContentDescription("Retour").performClick()
-        rule.onNodeWithText("Ajouter une adresse").performClick()
-        rule.onNodeWithText("Ajouter des arrêts").assertExists()
+        rule.onNodeWithTag("inline-address").performClick()
+        rule.onNodeWithText("Ma tournée").assertExists()
         rule.onNodeWithText("Professionnels").performClick()
         rule.onNodeWithText("Bretagne · Étendre à toute la France").assertExists()
         capture("recherche.png")
         rule.onNodeWithContentDescription("Fermer la recherche").performClick()
-        rule.onNodeWithContentDescription("Agrandir le panneau").performClick()
+        rule.onNodeWithContentDescription("Agrandir ou réduire le panneau").performClick()
         rule.onNodeWithText("Départ de ma position").assertExists()
         capture("panneau.png")
         // The panel remains open, use settings to reach the new zone tools.

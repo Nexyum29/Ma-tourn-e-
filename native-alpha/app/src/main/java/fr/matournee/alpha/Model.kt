@@ -128,10 +128,11 @@ internal abstract class StopDao {
         clearStops()
     }
     @Transaction
-    open suspend fun reuseArchive(id:Long){
-        check(count()==0){"Archive la tournée en cours avant de reprendre une ancienne tournée."}
+    open suspend fun reuseArchive(id:Long,archiveCurrent:Boolean=false){
         val row=archiveSnapshot().firstOrNull{it.id==id}?:error("Tournée introuvable")
+        // Validate the entire target before moving the current tour.
         val restored=ArchiveReuse.parse(row.details)
+        if(count()>0){check(archiveCurrent){"Confirme la clôture de la tournée en cours."};archive()}
         restored.forEachIndexed{i,stop->insert(stop.copy(id=0,position=i,status="pending"))}
     }
     @Query("DELETE FROM stops WHERE id=:id")

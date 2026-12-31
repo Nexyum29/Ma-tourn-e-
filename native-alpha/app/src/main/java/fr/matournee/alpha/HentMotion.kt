@@ -73,17 +73,8 @@ internal fun RoutingAnimation(message:String,remaining:Int,canCancel:Boolean,can
             contentColor=MaterialTheme.colorScheme.inverseOnSurface,shape=RoundedCornerShape(25.dp),shadowElevation=8.dp){
             Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)){
                 HentOrbit(color=MaterialTheme.colorScheme.inversePrimary)
-                Text("Optimisation de la tournée",fontSize=23.sp,fontWeight=FontWeight.Bold)
-                Crossfade(message,animationSpec=tween(220),label="étape calcul"){phase->
-                    Text(phase,fontSize=14.sp,modifier=Modifier.heightIn(min=38.dp))
-                }
-                // Provider portions are real; other phases remain indeterminate.
-                val portions=Regex("([0-9]+)/([0-9]+) portions").find(message)
-                val a=portions?.groupValues?.get(1)?.toFloatOrNull();val b=portions?.groupValues?.get(2)?.toFloatOrNull()
-                if(a!=null&&b!=null&&b>0){
-                    val value by animateFloatAsState((a/b).coerceIn(0f,1f),tween(250),label="portions")
-                    LinearProgressIndicator(progress={value},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.inversePrimary)
-                }else LinearProgressIndicator(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.inversePrimary)
+                Text("Optimisation en cours",fontSize=23.sp,fontWeight=FontWeight.Bold)
+                LinearProgressIndicator(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.inversePrimary)
                 Text("$remaining arrêts",style=MaterialTheme.typography.labelLarge)
                 TextButton(onClick=cancel,enabled=canCancel,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.inverseOnSurface)){Text("Annuler")}
             }

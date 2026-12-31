@@ -7,6 +7,9 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -106,20 +110,39 @@ internal fun PlannerScreen(
         if(now-prefs.getLong("last",0)>12*60*60*1000L){kotlinx.coroutines.delay(1800);prefs.edit().putLong("last",now).apply();checkUpdate(true)}
     }
 
+    val keyboard=LocalSoftwareKeyboardController.current
+    val focusManager=LocalFocusManager.current
+    fun openSearch(){model.choosePoint("stop");searchOpen=true;sheetLevel=2;navLevel=2}
+    fun closeSearch(){searchOpen=false;searchFrance=false;model.closeSearch();focusManager.clearFocus();keyboard?.hide();if(sheetLevel==2)sheetLevel=1;if(navLevel==2)navLevel=0}
     LaunchedEffect(display.flat){map.setFlat(display.flat)}
-    BackHandler(enabled = selected != null || sheetLevel>0 || guidance!=null || ui.picking!="stop" || ui.drawing!=null) {
-        if(ui.drawing!=null)model.cancelZone() else if(guidance!=null){if(navLevel>0)navLevel=0 else model.stopNavigation()}
+    BackHandler(enabled = searchOpen || selected != null || sheetLevel>0 || guidance!=null || ui.picking!="stop" || ui.drawing!=null) {
+        if(searchOpen)closeSearch() else if(ui.drawing!=null)model.cancelZone() else if(guidance!=null){if(navLevel>0)navLevel=0 else model.stopNavigation()}
         else if(ui.picking!="stop")model.choosePoint("stop") else if(selected!=null)model.select(null) else sheetLevel=0
     }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
           val budget=maxHeight
-          val listMax=if(ui.plan==null)budget-440.dp else budget-590.dp
-          val listHeight by animateDpAsState(
-              targetValue=(if(sheetLevel==2)listMax else minOf(132.dp,listMax)).coerceAtLeast(60.dp),animationSpec=spring(dampingRatio=.86f,stiffness=Spring.StiffnessMediumLow),label="panneau")
-          Column(Modifier.fillMaxSize()){
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(factory = { map.view }, modifier = Modifier.fillMaxSize(), update = {
+          val density=LocalDensity.current
+          val maxPanel=(budget-76.dp).coerceAtLeast(120.dp)
+          val basePanel=(when{ui.plan!=null->318.dp;stops.isNotEmpty()->208.dp;else->146.dp}).coerceAtMost(maxPanel)
+          val middlePanel=(basePanel+160.dp).coerceAtMost(maxPanel)
+          val anchor=if(selected!=null)minOf(430.dp,maxPanel)else if(searchOpen)maxPanel
+            else if(guidance!=null)when(navLevel){0->minOf(326.dp,maxPanel);1->minOf(460.dp,maxPanel);else->maxPanel}
+            else when(sheetLevel){0->basePanel;1->middlePanel;else->maxPanel}
+          var dragHeight by remember{mutableStateOf<androidx.compose.ui.unit.Dp?>(null)}
+          var dragBase by remember{mutableStateOf(0.dp)}
+          val panelHeight by animateDpAsState((dragHeight?:anchor).coerceIn(minOf(basePanel,maxPanel),maxPanel),
+              animationSpec=if(dragHeight!=null)snap()else tween(230,easing=FastOutSlowInEasing),label="panneau unique")
+          val drag:(Float?)->Unit={dy->
+              if(dy==null)dragHeight=null else{
+                  if(dragHeight==null)dragBase=panelHeight
+                  dragHeight=(dragBase-with(density){dy.toDp()}).coerceIn(minOf(basePanel,maxPanel),maxPanel)
+              }
+          }
+          val listHeight=(panelHeight-when{ui.plan!=null->355.dp;else->220.dp}).coerceAtLeast(65.dp)
+          // MapLibre retains one stable full-size texture. Moving the sheet
+          // only moves the overlay; it does not remeasure the native renderer.
+          AndroidView(factory = { map.view }, modifier = Modifier.fillMaxSize(), update = {
                     map.setStops(stops, selected?.id,display.showProcessed,display.labels)
                     map.setPreview(ui.pending?.candidate?.point)
                     map.setFix(fix,guidance)
@@ -127,6 +150,10 @@ internal fun PlannerScreen(
                     map.setZones(ui.zones,ui.drawing)
                     map.followFix(fix,guidance)
                 })
+          LaunchedEffect(anchor,dragHeight==null){
+              if(dragHeight==null){kotlinx.coroutines.delay(240);map.setViewportPadding(with(density){anchor.roundToPx()})}
+          }
+          BoxWithConstraints(Modifier.fillMaxWidth().height((budget-panelHeight).coerceAtLeast(70.dp))) {
                 androidx.compose.animation.AnimatedVisibility(guidance==null,Modifier.align(Alignment.TopCenter),enter=fadeIn()+slideInVertically{ -it/3 },exit=fadeOut()+slideOutVertically{ -it/3 }){
                     HomeHeader(account,{menuOpen=true},{accountOpen=true})
                 }
@@ -151,7 +178,7 @@ internal fun PlannerScreen(
                             TextButton(onClick={model.choosePoint("stop")}){Text("Annuler")}
                         }
                     }
-                } else Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+                } else if(maxHeight>116.dp) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp, modifier = Modifier.align(Alignment.TopStart).padding(top=64.dp,start=10.dp)) {
                     Text(gpsText, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
                 }
@@ -184,7 +211,7 @@ internal fun PlannerScreen(
                         }
                     }
                 }
-                Surface(Modifier.align(Alignment.BottomCenter).padding(start = 22.dp, end = 22.dp, bottom = 3.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
+                if(maxHeight>95.dp)Surface(Modifier.align(Alignment.BottomCenter).padding(start = 22.dp, end = 22.dp, bottom = 3.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
                     shape = RoundedCornerShape(5.dp)) {
                     Text(if(satellite)"© IGN · Orthophotographies"else"© OpenFreeMap · © OpenMapTiles · © OpenStreetMap", Modifier.padding(4.dp), fontSize = 9.sp)
                 }
@@ -206,30 +233,35 @@ internal fun PlannerScreen(
                 }
             }
             Surface(shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=7.dp,
-                modifier=Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio=.88f,stiffness=Spring.StiffnessMediumLow)).heightIn(max=(budget-100.dp).coerceAtLeast(170.dp))){
+                modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(panelHeight)){
                 if(guidance!=null){
                     Column(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(bottom=6.dp).verticalScroll(rememberScrollState())){
-                        SheetGrip(navLevel,{navLevel=it})
-                        NavigationPanel(guidance,stops,fix,ui,model,display.arrivalMode,
-                            add={model.choosePoint("stop");searchOpen=true},
-                            optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
-                        if(navLevel>0)StopList(stops.filter{it.status=="pending"},minOf(if(navLevel==2)210.dp else 108.dp,(budget-530.dp).coerceAtLeast(60.dp)),
-                            {jumpId=it.id},active=guidance.targetId)
+                        SheetGrip(navLevel,{navLevel=it},onDrag=drag)
+                        if(searchOpen)InlineAddressSearch(model,ui,searchOpen,searchMode,{searchMode=it},searchFrance,{searchFrance=it},map::camera,::openSearch,::closeSearch,
+                            resultHeight=(panelHeight-180.dp).coerceIn(65.dp,350.dp))
+                        else {
+                            NavigationPanel(guidance,stops,fix,ui,model,display.arrivalMode,add=::openSearch,
+                                optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
+                            if(navLevel>0)StopList(stops.filter{it.status=="pending"},minOf(if(navLevel==2)210.dp else 108.dp,(budget-350.dp).coerceAtLeast(60.dp)),
+                                {jumpId=it.id},active=guidance.targetId)
+                        }
                     }
                 }else if(selected!=null){
-                    Column(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(bottom=8.dp)
-                        .heightIn(max=minOf(390.dp,(budget-120.dp).coerceAtLeast(160.dp))).verticalScroll(rememberScrollState())){
-                        SheetGrip(sheetLevel,{if(it==0)model.select(null)else sheetLevel=it})
+                    Column(Modifier.fillMaxWidth().padding(horizontal=12.dp).padding(bottom=5.dp)
+                        .then(if(panelHeight<398.dp)Modifier.verticalScroll(rememberScrollState())else Modifier),verticalArrangement=Arrangement.spacedBy(3.dp)){
                         DetailPanel(selected,stops.indexOf(selected)+1,model,ui.favorites.any{LocalPlaces.same(it,Candidate(selected.point,selected.label))},
                             close={model.select(null)},remove={deleteId=selected.id},constraints={constraintId=selected.id},jump={jumpId=selected.id})
                     }
                 }else HomeTourSheet(stops,ui,sheetLevel,{sheetLevel=it},listHeight,
-                    onSearch={model.choosePoint("stop");searchOpen=true},onConfig={settingsOpen=true},onHistory={historyOpen=true},
+                    onSearch=::openSearch,onConfig={closeSearch();settingsOpen=true},onHistory={historyOpen=true},
                     onOptimize={if(ui.departure==null&&location.fresh()==null)recenter();model.optimize(location.fresh())},
                     onLaunch={if(location.fresh()==null)recenter();model.startNavigation(location.fresh())},
-                    onArchive={archiveOpen=true},onSelect={model.select(it.id);map.center(it.point)},onMove=model::moveStopTo)
+                    onArchive={archiveOpen=true},onSelect={closeSearch();model.select(it.id);map.center(it.point)},onMove=model::moveStopTo,
+                    onDrag=drag,addressEntry={
+                        InlineAddressSearch(model,ui,searchOpen,searchMode,{searchMode=it},searchFrance,{searchFrance=it},map::camera,::openSearch,::closeSearch,
+                            resultHeight=(panelHeight-245.dp).coerceIn(65.dp,380.dp))
+                    },searching=searchOpen)
             }
-          }
         }
     }
     if (ui.pending != null) {
@@ -246,11 +278,6 @@ internal fun PlannerScreen(
             confirmButton = { Button(onClick = model::confirmPoint, enabled = !ui.saving) { Text(if (ui.saving) "Ajout…" else if(p.purpose=="stop")"Ajouter à la tournée"else"Valider") } },
             dismissButton = { TextButton(onClick = model::cancelPoint, enabled = !ui.saving) { Text("Annuler") } })
     }
-    if(searchOpen&&ui.pending==null&&ui.notice==null)SearchDialog(model,ui,stops,searchMode,{searchMode=it},searchFrance,{searchFrance=it},center=map::camera,close={searchOpen=false;searchFrance=false;model.closeSearch()},
-        select={result,quick->
-            model.closeSearch();map.center(result.point);model.preview(result)
-            if(quick&&!result.approximate&&!stops.any{it.status=="pending"&&LocalPlaces.same(Candidate(it.point,it.label),result)})model.confirmPoint()
-        })
     ui.planningOrigin?.let{origin->
         AlertDialog(
             onDismissRequest=model::cancelPlanningOrigin,
@@ -262,7 +289,7 @@ internal fun PlannerScreen(
     }
     ui.optimizing?.let{RoutingAnimation(it,remaining,!ui.committing,model::cancelOptimization)}
     if(menuOpen)HentMenu(account,close={menuOpen=false},onAccount={menuOpen=false;accountOpen=true},onSettings={menuOpen=false;settingsOpen=true},
-        onHistory={menuOpen=false;historyOpen=true},onStats={menuOpen=false;statsOpen=true},onNew={menuOpen=false;if(stops.isEmpty())searchOpen=true else archiveOpen=true},
+        onHistory={menuOpen=false;historyOpen=true},onStats={menuOpen=false;statsOpen=true},onNew={menuOpen=false;if(stops.isEmpty())openSearch() else archiveOpen=true},
         onAbout={menuOpen=false;infoOpen=true},onUpdate={menuOpen=false;updateOpen=true;scope.launch{checkUpdate(false)}})
     if(updateOpen)UpdatePanel(update,updateMessage,updateChecking,{scope.launch{checkUpdate(false)}},{updateOpen=false})
     if(statsOpen)StatsPanel(history,close={statsOpen=false})
@@ -273,8 +300,8 @@ internal fun PlannerScreen(
             dismissButton={TextButton(onClick={jumpId=null}){Text("Annuler")}})
     }
     reuseId?.let{id->AlertDialog(onDismissRequest={reuseId=null},title={Text("Reprendre cette tournée ?")},
-        text={Text("Les adresses seront copiées dans une nouvelle tournée. L’historique d’origine sera conservé.")},
-        confirmButton={Button(onClick={reuseId=null;historyOpen=false;model.reuseArchive(id);sheetLevel=1}){Text("Reprendre")}},
+        text={Text(if(stops.isEmpty())"Les adresses seront copiées dans une nouvelle tournée. L’historique d’origine reste intact."else"La tournée en cours sera d’abord archivée, puis les adresses de la tournée choisie seront copiées. Rien ne sera supprimé.")},
+        confirmButton={Button(onClick={reuseId=null;historyOpen=false;model.reuseArchive(id,archiveCurrent=stops.isNotEmpty());sheetLevel=1}){Text("Reprendre")}},
         dismissButton={TextButton(onClick={reuseId=null}){Text("Annuler")}})}
     if(accountOpen)AccountPanel(model,close={accountOpen=false},restart=restart,google=google)
     if(settingsOpen) SettingsPanel(ui,model,display,close={settingsOpen=false},pick={purpose->model.choosePoint(purpose);settingsOpen=false},
@@ -283,15 +310,12 @@ internal fun PlannerScreen(
     if(zoneOpen) ZonePanel(ui.zones,close={zoneOpen=false},create={zoneOpen=false;model.startZone()},edit={zoneOpen=false;model.editZone(it)},move=model::reorderZone,remove=model::deleteZone)
     if(appearanceOpen) AppearancePanel(appearance,onTheme={model.appearance(it)},close={appearanceOpen=false})
     if(historyOpen) HistoryPanel(history,close={historyOpen=false},canReuse=stops.isEmpty(),reuse={reuseId=it},palette=palette)
-    if(archiveOpen)AlertDialog(onDismissRequest={archiveOpen=false},title={Text("Archiver la tournée ?")},
-        text={Text("La tournée sera conservée dans l’historique local, y compris les arrêts non traités.")},
-        confirmButton={Button(onClick={archiveOpen=false;model.archive()}){Text("Archiver")}},
-        dismissButton={TextButton(onClick={archiveOpen=false}){Text("Annuler")}})
+    if(archiveOpen) TourCloseDialog(stops,close={archiveOpen=false},confirm={archiveOpen=false;closeSearch();model.archive();sheetLevel=0})
     val editing=stops.firstOrNull{it.id==constraintId}
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC3 : animations, bulles modifiables, secteur cartographique, thèmes, guidage routier IGN natif. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC4 : recherche intégrée, panneau tactile et optimisation accélérée. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -332,7 +356,7 @@ private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, f
     // All field updates are direct, targeted Room writes; there is no save button.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Arrêt $index", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        TextButton(onClick = {model.toggleFavorite(stop)}) { Text(if(favorite)"★ Favori"else"☆ Favori") }
+        TextButton(onClick = {model.toggleFavorite(stop)},modifier=Modifier.height(36.dp),contentPadding=PaddingValues(horizontal=5.dp)) { Text(if(favorite)"★ Favori"else"☆ Favori") }
         HentIconButton("close","Fermer la fiche",close,modifier=Modifier.size(39.dp))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -351,69 +375,49 @@ private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, f
             FilterChip(selected = stop.priority == key, onClick = { model.priority(stop.id, key) }, label = { Text(label) }, modifier = Modifier.weight(1f))
         }
     }
-    if (stop.kind == "delivery") {
-        STOP_COLORS.chunked(6).forEach { colors ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                colors.forEach { color ->
-                    val chosen = stop.color == color
-                    val names = listOf("Bleu","Vert","Orange","Violet","Rouge","Sarcelle","Gris","Rose","Indigo","Brun","Olive","Cyan")
-                    val name = names[STOP_COLORS.indexOf(color)]
-                    Box(Modifier.size(39.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(if (chosen) 2.dp else 0.dp, if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(9.dp))
-                        .semantics { contentDescription = name + if (chosen) ", sélectionnée" else "" }
-                        .clickable(role = Role.Button) { model.color(stop.id, color) }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(Color(parseColor(color))), contentAlignment = Alignment.Center) {
-                            if (chosen) Text("✓", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Text("Couleur ramasse : dorée", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    FilledTonalButton(onClick=constraints,modifier=Modifier.fillMaxWidth()){Text("Horaires et durée  ›")}
+    ColorStrip(stop.color,if(stop.kind=="pickup"&&stop.color==PICKUP_COLOR)STOP_COLORS+PICKUP_COLOR else STOP_COLORS){model.color(stop.id,it)}
+    FilledTonalButton(onClick=constraints,modifier=Modifier.fillMaxWidth().height(36.dp),contentPadding=PaddingValues(vertical=0.dp)){Text("Horaires et durée  ›")}
     if(stop.status=="pending"){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            FilledTonalButton(onClick={model.putFirst(stop.id);close()},modifier=Modifier.weight(1f)){Text("Mettre en premier",fontSize=12.sp,maxLines=1)}
-            Button(onClick=jump,modifier=Modifier.weight(1f)){Text("➤ Aller maintenant",fontSize=12.sp,maxLines=1)}
+            FilledTonalButton(onClick={model.putFirst(stop.id);close()},modifier=Modifier.weight(1f).height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text("Mettre en premier",fontSize=12.sp,maxLines=1)}
+            Button(onClick=jump,modifier=Modifier.weight(1f).height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text("➤ Aller maintenant",fontSize=12.sp,maxLines=1)}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={model.moveStop(stop.id,-1)},modifier=Modifier.weight(1f)){Text("↑ Monter")}
-            OutlinedButton(onClick={model.moveStop(stop.id,1)},modifier=Modifier.weight(1f)){Text("↓ Descendre")}
+            OutlinedButton(onClick={model.moveStop(stop.id,-1)},modifier=Modifier.weight(1f).height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text("↑ Monter")}
+            OutlinedButton(onClick={model.moveStop(stop.id,1)},modifier=Modifier.weight(1f).height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text("↓ Descendre")}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            FilledTonalButton(onClick={model.changeStopStatus(stop.id,"absent");close()},modifier=Modifier.weight(1f)){Text("Absent")}
-            Button(onClick={model.changeStopStatus(stop.id,"delivered");close()},modifier=Modifier.weight(1f)){Text("✓ Effectué")}
+            FilledTonalButton(onClick={model.changeStopStatus(stop.id,"absent");close()},modifier=Modifier.weight(1f).height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text("Absent")}
+            Button(onClick={model.changeStopStatus(stop.id,"delivered");close()},modifier=Modifier.weight(1f).height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){Text("✓ Effectué")}
         }
     }else Button(onClick={model.changeStopStatus(stop.id,"pending");close()},modifier=Modifier.fillMaxWidth()){Text("Rouvrir l’arrêt")}
 
-    TextButton(onClick = remove, modifier = Modifier.fillMaxWidth()) { Text("Supprimer l’arrêt", color = MaterialTheme.colorScheme.error) }
+    TextButton(onClick = remove, modifier = Modifier.fillMaxWidth().height(32.dp),contentPadding=PaddingValues(0.dp)) { Text("Supprimer l’arrêt", color = MaterialTheme.colorScheme.error) }
 }
 
 @Composable
-private fun SearchDialog(model:PlannerViewModel,ui:PlannerUi,stops:List<StopEntity>,mode:String,onMode:(String)->Unit,
-                         extendZone:Boolean,onZone:(Boolean)->Unit,center:()->GeoPoint?,close:()->Unit,select:(Candidate,Boolean)->Unit){
+private fun InlineAddressSearch(model:PlannerViewModel,ui:PlannerUi,active:Boolean,mode:String,onMode:(String)->Unit,
+                         extendZone:Boolean,onZone:(Boolean)->Unit,center:()->GeoPoint?,open:()->Unit,close:()->Unit,resultHeight:androidx.compose.ui.unit.Dp){
     var query by rememberSaveable{mutableStateOf("")}
     val focus=remember{FocusRequester()}
-    LaunchedEffect(query,mode,extendZone){model.search(query,mode,center(),extendZone)}
-    MotionDialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface,
-            modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp)){
-            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.size(37.dp).clip(RoundedCornerShape(9.dp)))
-                    Column(Modifier.weight(1f)){
-                        Text("Ajouter des arrêts",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-                        Text("${stops.size} dans la tournée",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    HentIconButton("close","Fermer la recherche",close)
-                }
-                OutlinedTextField(query,{query=it.take(160)},placeholder={Text("Adresse ou professionnel")},
-                    singleLine=true,modifier=Modifier.fillMaxWidth().focusRequester(focus),
-                    leadingIcon={HentGlyph("search",Modifier.size(21.dp))},
-                    trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){HentGlyph("close")}},
-                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),shape=RoundedCornerShape(13.dp))
+    val focusManager=LocalFocusManager.current
+    val keyboard=LocalSoftwareKeyboardController.current
+    LaunchedEffect(active,query,mode,extendZone){if(active)model.search(query,mode,center(),extendZone)}
+    LaunchedEffect(active){if(active){kotlinx.coroutines.delay(80);runCatching{focus.requestFocus()}}else if(query.isNotEmpty())query=""}
+    fun select(result:Candidate){
+        if(ui.saving||ui.committing)return
+        model.closeSearch();model.preview(result)
+        val duplicate=model.stops.value.any{it.status=="pending"&&LocalPlaces.same(Candidate(it.point,it.label),result)}
+        if(!result.approximate&&!duplicate)model.confirmPoint()
+        query=""
+    }
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
+        OutlinedTextField(query,{query=it.take(160);if(!active)open()},placeholder={Text("Ajouter une adresse",fontSize=14.sp)},
+            singleLine=true,modifier=Modifier.fillMaxWidth().testTag("inline-address").focusRequester(focus).onFocusChanged{if(it.isFocused&&!active)open()},
+            enabled=!ui.committing,leadingIcon={HentGlyph("search",Modifier.size(21.dp))},
+            trailingIcon={if(active)IconButton(onClick={query="";focusManager.clearFocus();keyboard?.hide();close()},modifier=Modifier.semantics{contentDescription="Fermer la recherche"}){HentGlyph("close")}},
+            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),shape=RoundedCornerShape(13.dp))
+        if(active){
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
                     horizontalArrangement=Arrangement.spacedBy(3.dp)){
                     listOf("all" to "Tout","address" to "Adresses","poi" to "Professionnels").forEach{(key,label)->
@@ -431,11 +435,11 @@ private fun SearchDialog(model:PlannerViewModel,ui:PlannerUi,stops:List<StopEnti
                 ui.searchError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
                 if(!ui.searching&&ui.searchError==null&&query.length>=3&&ui.results.isEmpty())Text("Aucun résultat",style=MaterialTheme.typography.bodySmall)
                 if(query.isBlank()&&ui.results.isNotEmpty())Text("Favoris et adresses habituelles",fontWeight=FontWeight.SemiBold,fontSize=13.sp)
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max=300.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max=resultHeight),verticalArrangement=Arrangement.spacedBy(5.dp)){
                     itemsIndexed(ui.results){_,result->
                         Surface(shape=RoundedCornerShape(11.dp),color=MaterialTheme.colorScheme.surfaceVariant){
                             Row(Modifier.fillMaxWidth().padding(horizontal=5.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
-                                Row(Modifier.weight(1f).clickable{select(result,false)}.padding(7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                Row(Modifier.weight(1f).clickable{select(result)}.padding(7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                     Box(Modifier.size(31.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surface),contentAlignment=Alignment.Center){
                                         Text(if(result.localLabel.startsWith("Favori"))"★"else if(result.isPro)"P"else"⌖",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
                                     }
@@ -445,17 +449,13 @@ private fun SearchDialog(model:PlannerViewModel,ui:PlannerUi,stops:List<StopEnti
                                         Text(subtitle+(if(result.approximate)" · Position indicative"else""),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                                HentIconButton("plus","Ajouter ${result.name}",{select(result,true)},modifier=Modifier.size(40.dp),enabled=!ui.saving)
+                                HentIconButton("plus","Ajouter ${result.name}",{select(result)},modifier=Modifier.size(40.dp),enabled=!ui.saving)
                             }
                         }
                     }
                 }
                 if(ui.results.isEmpty()&&query.isBlank())Text("Saisis une adresse ou le nom d’une entreprise.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick=close,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Text("Terminé")}
-            }
         }
-        // Every successful addition returns to an empty field, without leaving the series.
-        LaunchedEffect(Unit){kotlinx.coroutines.delay(120);runCatching{focus.requestFocus()}}
     }
 }
 
@@ -584,11 +584,7 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                 OutlinedTextField(value=codes,onValueChange={codes=it.take(25000)},label={Text("Codes postaux du secteur")},supportingText={Text("Vide : Bretagne. Ex. 29600, 29410.")},maxLines=2)
                 FilledTonalButton(onClick=postal,modifier=Modifier.fillMaxWidth()){Text("Sélectionner le secteur sur la carte")}
                 Text("Couleur des nouveaux arrêts",style=MaterialTheme.typography.labelMedium)
-                STOP_COLORS.chunked(6).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){row.forEach{color->
-                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(parseColor(color)))
-                        .border(if(display.defaultColor==color)3.dp else 0.dp,MaterialTheme.colorScheme.onSurface,RoundedCornerShape(8.dp))
-                        .clickable{model.display(display.copy(defaultColor=color))},contentAlignment=Alignment.Center){if(display.defaultColor==color)Text("✓",color=Color.White,fontWeight=FontWeight.Bold)}
-                }}}
+                ColorStrip(display.defaultColor){model.display(display.copy(defaultColor=it))}
                 Button(onClick={model.settings(service.toIntOrNull()?:2,codes);close()},enabled=(service.toIntOrNull()?:-1) in 0..180,modifier=Modifier.fillMaxWidth()){Text("Appliquer")}
                 TextButton(onClick=zones,modifier=Modifier.fillMaxWidth()){Text("Gérer les bulles d’optimisation")}
                 if(ui.zones.isNotEmpty()){

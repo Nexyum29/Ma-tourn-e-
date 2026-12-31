@@ -115,26 +115,45 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
             }
         }
         Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f),shape=RoundedCornerShape(9.dp)){
-            Text("v30 RC3",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
+            Text("v30 RC4",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
         }
     }
 }
 
 @Composable
-internal fun SheetGrip(level:Int,onLevel:(Int)->Unit,modifier:Modifier=Modifier){
+internal fun SheetGrip(level:Int,onLevel:(Int)->Unit,modifier:Modifier=Modifier,onDrag:((Float?)->Unit)?=null){
     val latest by rememberUpdatedState(level)
     val choose by rememberUpdatedState(onLevel)
+    val drag by rememberUpdatedState(onDrag)
     var distance by remember{mutableFloatStateOf(0f)}
     val threshold=with(LocalDensity.current){26.dp.toPx()}
     Box(modifier.fillMaxWidth().height(29.dp)
         .semantics{contentDescription=if(level==0)"Agrandir le panneau"else "Agrandir ou réduire le panneau"}
         .clickable(role=Role.Button){onLevel((level+1)%3)}
         .pointerInput(threshold){
-            detectVerticalDragGestures(onDragStart={distance=0f},onVerticalDrag={change,dy->change.consume();distance+=dy},
-                onDragEnd={if(abs(distance)>threshold)choose((latest+if(distance<0)1 else -1).coerceIn(0,2));distance=0f},
-                onDragCancel={distance=0f})
+            detectVerticalDragGestures(onDragStart={distance=0f;drag?.invoke(0f)},onVerticalDrag={change,dy->change.consume();distance+=dy;drag?.invoke(distance)},
+                onDragEnd={if(abs(distance)>threshold)choose((latest+if(distance<0)1 else -1).coerceIn(0,2));drag?.invoke(null);distance=0f},
+                onDragCancel={drag?.invoke(null);distance=0f})
         },contentAlignment=Alignment.Center){
-        Box(Modifier.size(38.dp,5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
+        Box(Modifier.size(42.dp,5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
+    }
+}
+@Composable
+internal fun ColorStrip(selected:String,colors:List<String> = STOP_COLORS,onColor:(String)->Unit){
+    val names=listOf("Bleu","Vert","Orange","Violet","Rouge","Sarcelle","Gris","Rose","Indigo","Brun","Olive","Cyan")
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically){
+        colors.forEach{color->
+            val chosen=selected==color
+            val name=names.getOrNull(STOP_COLORS.indexOf(color))?:"Doré"
+            Box(Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(5.dp))
+                .clickable(role=Role.Button){onColor(color)}.semantics{contentDescription=name+if(chosen)", sélectionnée"else""}
+                .border(if(chosen)2.dp else 0.dp,if(chosen)MaterialTheme.colorScheme.onSurface else Color.Transparent,RoundedCornerShape(5.dp))
+                .padding(2.dp),contentAlignment=Alignment.Center){
+                Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(4.dp)).background(Color(parseColor(color))),contentAlignment=Alignment.Center){
+                    if(chosen)Text("✓",color=Color.White,fontWeight=FontWeight.Bold,fontSize=11.sp)
+                }
+            }
+        }
     }
 }
 @Composable
@@ -221,11 +240,12 @@ internal fun StopList(
 internal fun HomeTourSheet(
     stops:List<StopEntity>,ui:PlannerUi,level:Int,onLevel:(Int)->Unit,listHeight:androidx.compose.ui.unit.Dp,
     onSearch:()->Unit,onConfig:()->Unit,onHistory:()->Unit,onOptimize:()->Unit,onLaunch:()->Unit,onArchive:()->Unit,
-    onSelect:(StopEntity)->Unit,onMove:(Long,Long)->Unit
+    onSelect:(StopEntity)->Unit,onMove:(Long,Long)->Unit,
+    onDrag:((Float?)->Unit)?=null,addressEntry:@Composable ()->Unit,searching:Boolean=false
 ){
     val remaining=stops.count{it.status=="pending"}
     Column(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(bottom=8.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
-        SheetGrip(level,onLevel)
+        SheetGrip(level,onLevel,onDrag=onDrag)
         Row(verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f).clickable{onLevel((level+1)%3)}){
                 Text("Ma tournée",fontSize=22.sp,fontWeight=FontWeight.Bold)
@@ -233,8 +253,10 @@ internal fun HomeTourSheet(
             }
             HentIconButton("settings","Configuration de la tournée",onConfig,modifier=Modifier.size(40.dp))
         }
-        SearchEntry(onSearch,!ui.committing)
-        AnimatedVisibility(level>0,enter=fadeIn(tween(180))+expandVertically(spring(dampingRatio=.9f,stiffness=Spring.StiffnessMediumLow)),exit=fadeOut(tween(130))+shrinkVertically(tween(220))){
+        addressEntry()
+        if(!searching){
+        if(level>0){
+
             Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
             Surface(onClick=onConfig,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant,
                 modifier=Modifier.fillMaxWidth()){
@@ -283,6 +305,7 @@ internal fun HomeTourSheet(
             }
             if(level>0)TextButton(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(35.dp)){Text("Lancer le GPS sans optimiser")}
         }else if(stops.isNotEmpty())Button(onClick=onArchive,modifier=Modifier.fillMaxWidth().height(48.dp)){Text("Clôturer la tournée")}
+        }
     }
 }
 @Composable

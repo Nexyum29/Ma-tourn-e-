@@ -52,6 +52,11 @@ class NetworkContractTest {
         val hits=Geocoding.search("Super U Pleyber-Christ","all",center,setOf("29410"))
         assertTrue("Super U Pleyber-Christ missing from normal search",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("super u")&&it.name.contains("29410")})
     }
+    @Test fun publicSuperUPlestin()=runBlocking{
+        Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
+        val hits=Geocoding.search("Super U Plestin les grèves","all",GeoPoint(48.65,-3.63),setOf("22310"))
+        assertTrue("Super U Plestin-les-Grèves missing from normal search",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("super u")&&it.name.contains("22310")})
+    }
     @Test fun publicTwentyEightStopRoadTour()=runBlocking{
         // Already verified public points, repeated to exercise a genuine
         // multi-batch request with the same number of stops as the report.

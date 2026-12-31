@@ -71,7 +71,7 @@ internal class RoadLimits {
         val con=URL("https://overpass-api.de/api/interpreter?data="+URLEncoder.encode(query,"UTF-8")).openConnection() as HttpURLConnection
         return try{
             con.connectTimeout=6000;con.readTimeout=15000;con.instanceFollowRedirects=false
-            con.setRequestProperty("User-Agent","HentMat-Android/30.0-rc3");con.setRequestProperty("Accept","application/json")
+            con.setRequestProperty("User-Agent","HentMat-Android/30.0-rc4");con.setRequestProperty("Accept","application/json")
             if(con.responseCode!=200)return null
             val raw=con.inputStream.bufferedReader().use{r->val b=StringBuilder();val buf=CharArray(8192);while(true){val n=r.read(buf);if(n<0)break;if(b.length+n>4_000_000)return null;b.append(buf,0,n)};b.toString()}
             val response=JSONObject(raw);if(response.has("remark"))return null

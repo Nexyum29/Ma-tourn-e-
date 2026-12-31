@@ -101,6 +101,7 @@ internal class PlannerMap(
         mapView.getMapAsync { m ->
             if (destroyed) return@getMapAsync
             map = m
+            if(viewportBottom>0)m.setPadding(0,0,0,viewportBottom)
             m.setMaxZoomPreference(19.0)
             m.setMaxPitchPreference(45.0)
             val lat = restored?.getDouble("lat", 48.58) ?: 48.58
@@ -371,6 +372,12 @@ internal class PlannerMap(
         val point=DisplayLocation.roadPoint(fix,guidance.progress)
         m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.latitude,point.longitude))
             .zoom(17.0).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),600)
+    }
+    private var viewportBottom=0
+    fun setViewportPadding(bottom:Int){
+        if(viewportBottom==bottom)return
+        viewportBottom=bottom.coerceAtLeast(0)
+        map?.setPadding(0,0,0,viewportBottom)
     }
     fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }
     fun center(point: GeoPoint) {
