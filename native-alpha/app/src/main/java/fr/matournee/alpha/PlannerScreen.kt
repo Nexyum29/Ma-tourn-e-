@@ -76,8 +76,9 @@ internal fun PlannerScreen(
     var arrivedSession by rememberSaveable{mutableStateOf("")}
     var arrivalVisible by remember{mutableStateOf(false)}
     val arrivalTarget=stops.firstOrNull{it.id==guidance?.targetId}
+    val arrivalFix=fix
     val nearArrival=display.arrivalMode&&guidance?.progress?.let{it.remaining<50&&it.cross<35}==true&&
-        fix!=null&&fix.accuracy<40&&(fix.speed?:0f)<8f&&arrivalTarget!=null&&distanceMeters(fix.point,arrivalTarget.point)<65
+        arrivalFix!=null&&arrivalFix.accuracy<40&&(arrivalFix.speed?:0f)<8f&&arrivalTarget!=null&&distanceMeters(arrivalFix.point,arrivalTarget.point)<65
     LaunchedEffect(guidance?.session,nearArrival){
         if(guidance==null)arrivalVisible=false
         else if(nearArrival&&arrivedSession!=guidance.session){arrivedSession=guidance.session;arrivalVisible=true}

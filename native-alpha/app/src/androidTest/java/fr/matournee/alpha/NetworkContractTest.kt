@@ -43,6 +43,11 @@ class NetworkContractTest {
         val hits=Geocoding.search("Servimedia Pleyber-Christ","poi",center,setOf("29410"))
         assertTrue("Public professional search returned no matching business",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("servimedia")&&it.name.contains("29410")})
     }
+    @Test fun partialBrandAndTownSearch()=runBlocking{
+        Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
+        val hits=Geocoding.search("decath st martin","all",GeoPoint(48.57,-3.86),setOf("29600"))
+        assertTrue("Décathlon Saint-Martin-des-Champs missing from prefix search",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("decathlon")&&it.name.contains("29600")&&SearchRank.normalize(it.name).contains("saint martin des champs")})
+    }
     @Test fun verifiedRegistryAliasRejectsWrongBranches(){
         val json=JSONObject("""{"results":[{"matching_etablissements":[{"siret":"99999999900001","etat_administratif":"A","code_postal":"29410","latitude":"48.50","longitude":"-3.87"},{"siret":"33864748000049","etat_administratif":"F","code_postal":"29410","latitude":"48.50","longitude":"-3.87"}],"siege":{"siret":"33864748000049","etat_administratif":"A","code_postal":"29410","coordonnees":"48.51,-3.86"}}]}""")
         val hit=Geocoding.registeredAlias(json,"33864748000049","29410","Super U","ZA de la Justice 29410 Pleyber-Christ")
