@@ -38,7 +38,7 @@ internal data class StopEntity(
     @ColumnInfo(defaultValue = "0") val lunchClosed: Boolean = false
 ) {
     @get:Ignore val point get() = GeoPoint(latitude, longitude)
-    @get:Ignore val mapColor get() = if (kind == "pickup") PICKUP_COLOR else color
+    @get:Ignore val mapColor get() = color
 }
 
 @Entity(tableName = "archives")

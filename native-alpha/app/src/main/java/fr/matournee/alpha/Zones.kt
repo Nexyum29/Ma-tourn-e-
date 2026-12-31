@@ -26,3 +26,4 @@ internal object ZoneMath {
     }
     fun group(zones:List<List<GeoPoint>>,point:GeoPoint):Int=zones.indexOfFirst{contains(it,point)}.let{if(it<0)zones.size else it}
 }
+

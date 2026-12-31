@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,7 +37,7 @@ private fun dateLabel(timestamp:Long)=SimpleDateFormat("EEEE d MMMM yyyy · HH:m
 internal fun HistoryPanel(history:List<TourArchive>,close:()->Unit,canReuse:Boolean,reuse:(Long)->Unit,palette:HentPalette=HentPalette.HENT){
     var selected by rememberSaveable{mutableStateOf<Long?>(null)}
     val detail=history.firstOrNull{it.id==selected}
-    Dialog(onDismissRequest={if(detail!=null)selected=null else close()},properties=DialogProperties(usePlatformDefaultWidth=false)){
+    MotionDialog(onDismissRequest={if(detail!=null)selected=null else close()},properties=DialogProperties(usePlatformDefaultWidth=false)){
         Surface(Modifier.fillMaxSize().padding(10.dp),shape=RoundedCornerShape(22.dp)){
             Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -72,9 +73,23 @@ internal fun HistoryPanel(history:List<TourArchive>,close:()->Unit,canReuse:Bool
                     }
                     val rows=remember(detail.id){runCatching{JSONArray(detail.details).let{a->(0 until a.length()).map{a.getJSONObject(it)}}}.getOrDefault(emptyList())}
                     val valid=remember(detail.id){runCatching{ArchiveReuse.parse(detail.details)}.getOrNull()}
+                    var route by remember(detail.id){mutableStateOf<RoadRoute?>(null)}
+                    var rebuilding by remember(detail.id){mutableStateOf(false)}
+                    var routeNotice by remember(detail.id){mutableStateOf("")}
+                    val scope=rememberCoroutineScope()
+                    val processed=remember(detail.id){rows.filter{it.optString("status")!="pending"}.mapNotNull{row->GeoPoint(row.optDouble("lat"),row.optDouble("lon")).takeIf{it.valid}}}
+                    
                     if(valid!=null){
-                        ArchiveMap(valid,palette,Modifier.fillMaxWidth().height(218.dp).clip(RoundedCornerShape(13.dp)))
-                        Text("Positions des arrêts archivés · pas de tracé historique enregistré",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        ArchiveMap(valid,palette,Modifier.fillMaxWidth().height(218.dp).clip(RoundedCornerShape(13.dp)),route)
+                        Text(if(route!=null)"Tracé routier reconstitué · pas le parcours GPS réellement suivi"else"Positions des arrêts archivés",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(processed.size in 2..MAX_STOPS&&route==null)TextButton(onClick={scope.launch{
+                            rebuilding=true;routeNotice="Calcul IGN…"
+                            try{route=Routing.tour(processed){routeNotice=it};routeNotice=""}
+                            catch(e:kotlinx.coroutines.CancellationException){throw e}
+                            catch(_:Exception){routeNotice="Tracé indisponible. Les arrêts restent visibles."}
+                            finally{rebuilding=false}
+                        }},enabled=!rebuilding){Text(if(rebuilding)"Reconstitution en cours…"else"Afficher le tracé reconstitué")}
+                        if(routeNotice.isNotBlank())Text(routeNotice,style=MaterialTheme.typography.labelSmall)
                     }
                     LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
                         itemsIndexed(rows){i,row->
@@ -97,10 +112,10 @@ internal fun HistoryPanel(history:List<TourArchive>,close:()->Unit,canReuse:Bool
         }
     }
 }
-private tailrec fun Context.activity():Activity?=when(this){is Activity->this;is ContextWrapper->baseContext.activity();else->null}
+internal tailrec fun Context.activity():Activity?=when(this){is Activity->this;is ContextWrapper->baseContext.activity();else->null}
 
 @Composable
-private fun ArchiveMap(stops:List<StopEntity>,palette:HentPalette,modifier:Modifier=Modifier){
+private fun ArchiveMap(stops:List<StopEntity>,palette:HentPalette,modifier:Modifier=Modifier,route:RoadRoute?=null){
     val activity=LocalContext.current.activity()?:return
     val map=remember(stops,activity){PlannerMap(activity,null,{},{},{},{},{})}
     val status by map.status.collectAsState()
@@ -108,7 +123,7 @@ private fun ArchiveMap(stops:List<StopEntity>,palette:HentPalette,modifier:Modif
     LaunchedEffect(palette){map.setPalette(palette)}
     LaunchedEffect(status){if(status==MapStatus.READY)map.overview()}
     Box(modifier){
-        AndroidView(factory={map.view},modifier=Modifier.fillMaxSize(),update={map.setStops(stops,null,true,"numbers-only")})
+        AndroidView(factory={map.view},modifier=Modifier.fillMaxSize(),update={map.setStops(stops,null,true,"numbers-only");map.setArchiveRoute(route)})
         if(status!=MapStatus.READY)Surface(Modifier.align(Alignment.Center),shape=RoundedCornerShape(12.dp),shadowElevation=3.dp){
             if(status==MapStatus.LOADING)CircularProgressIndicator(Modifier.padding(12.dp).size(28.dp))
             else TextButton(onClick=map::retry){Text("Réessayer la carte")}
@@ -125,7 +140,7 @@ internal fun StatsPanel(history:List<TourArchive>,close:()->Unit){
     val now=LocalDate.now()
     val rows=remember(history,period,now){DeliveryStats.archived(history,period,now)}
     val total=rows.sumOf{it.delivered+it.absent+it.remaining}
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+    MotionDialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Surface(Modifier.fillMaxSize().padding(10.dp),shape=RoundedCornerShape(22.dp)){
             Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){

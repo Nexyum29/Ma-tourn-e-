@@ -18,7 +18,7 @@ internal fun AccountPanel(model:PlannerViewModel,close:()->Unit,restart:()->Unit
     var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};var create by remember{mutableStateOf(false)}
     var name by remember(state.firstName){mutableStateOf(state.firstName)}
     var confirm by remember{mutableStateOf<String?>(null)}
-    Dialog(onDismissRequest={if(!state.busy){password="";close()}}){
+    MotionDialog(onDismissRequest={if(!state.busy){password="";close()}}){
         Surface(shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface){
             Column(Modifier.fillMaxWidth().padding(18.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("Mon compte",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)

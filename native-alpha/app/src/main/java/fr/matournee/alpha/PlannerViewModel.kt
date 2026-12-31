@@ -35,6 +35,7 @@ internal data class PlannerUi(
     val muted: Boolean = true,
     val zones: List<List<GeoPoint>> = emptyList(),
     val drawing: List<GeoPoint>? = null,
+    val editingZone:Int?=null,
     val favorites: List<Candidate> = emptyList()
 )
 internal data class AccountUi(val email:String?=null,val verifiedPending:String?=null,val busy:Boolean=false,val ready:Boolean=false,val message:String="",val checkedAt:Long=0,val auto:Boolean=false,val firstName:String="")
@@ -80,20 +81,24 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         showProcessed=prefs.getBoolean("showProcessed",true),
         labels=prefs.getString("mapLabels","auto")?.takeIf{it in listOf("auto","names","numbers-only")}?: "auto",
         defaultColor=prefs.getString("defaultColor",DELIVERY_GREEN)?.takeIf{it in STOP_COLORS}?:DELIVERY_GREEN,
-        flat=prefs.getBoolean("mapFlat",true)
+        flat=prefs.getBoolean("mapFlat",true),speedLimit=prefs.getBoolean("speedLimit",false),arrivalMode=prefs.getBoolean("arrivalMode",true)
     ))
     val display=_display.asStateFlow()
     fun display(value:DeliveryPrefs){
         if(value.labels !in listOf("auto","names","numbers-only")||value.defaultColor !in STOP_COLORS)return
         prefs.edit().putBoolean("showProcessed",value.showProcessed).putString("mapLabels",value.labels)
-            .putString("defaultColor",value.defaultColor).putBoolean("mapFlat",value.flat).apply()
+            .putString("defaultColor",value.defaultColor).putBoolean("mapFlat",value.flat).putBoolean("speedLimit",value.speedLimit).putBoolean("arrivalMode",value.arrivalMode).apply()
         _display.value=value
+        saveVisual()
+        if(!value.speedLimit)clearLimit()
     }
     fun appearance(key:String){
         val value=HentPalette.normalize(key)
         prefs.edit().putString("appearanceTheme",value).apply()
         _appearance.value=value
+        saveVisual()
     }
+    private fun saveVisual(){prefs.edit().putString("visualSettings",VisualSettings(_appearance.value,_display.value).encode().toString()).apply()}
     fun moveStop(id:Long,delta:Int){
         if(_ui.value.guidance!=null||_ui.value.optimizing!=null||delta !in listOf(-1,1))return
         write(true){
@@ -166,6 +171,26 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private var offRoute=0
     private var lastAlong: Double?=null
     private var lastRequestAt=0L
+    private val limits=RoadLimits()
+    private var limitJob:Job?=null
+    private var limitCandidate:Int?=null
+    private var limitHits=0
+    private fun clearLimit(){
+        limitJob?.cancel();limitJob=null;limitCandidate=null;limitHits=0
+        if(_ui.value.guidance?.speedLimit!=null)_ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=null))}
+    }
+    private fun updateLimit(fix:GpsFix,p:Progress,g:Guidance){
+        if(!_display.value.speedLimit||fix.accuracy>18||fix.bearing==null||p.cross>12||p.routeBearing==null){clearLimit();return}
+        if(limitJob?.isActive==true)return
+        limitJob=viewModelScope.launch{
+            val found=limits.lookup(fix,p)
+            val current=_ui.value.guidance;val fresh=recent(latestFix)
+            if(current?.session!=g.session||current.selected!=g.selected||current.progress==null||!_display.value.speedLimit||fresh==null||distanceMeters(fix.point,fresh.point)>35){limitCandidate=null;limitHits=0;_ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=null))};return@launch}
+            if(found==null){limitCandidate=null;limitHits=0}
+            else if(limitCandidate==found)limitHits++ else{limitCandidate=found;limitHits=1}
+            _ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=found?.takeIf{limitHits>=2}))}
+        }
+    }
     private val writes = Mutex()
     init {
         Geocoding.initialize(app)
@@ -177,6 +202,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshCloudSettings(s:CloudSettings){
         invalidatePlan();_ui.update{it.copy(departure=s.departure,end=s.end,defaultService=s.service,postcodeFilter=s.postcodes,muted=s.muted,zones=s.zones,favorites=s.favorites,selectedId=null,lastMark=null,pending=null,drawing=null)}
         _account.update{it.copy(firstName=s.firstName)}
+        s.visual?.let{_appearance.value=it.theme;_display.value=it.display}
     }
     private suspend fun recoverCloudSettings(){
         val record=dao.cloudRecord()?:return;val pending=record.pendingSettings?:return
@@ -243,16 +269,22 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         revision++
         if(!_ui.value.committing) { optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)} }
     }
-    fun startZone(){if(_ui.value.zones.size<12&&_ui.value.guidance==null&&!_ui.value.committing)_ui.update{it.copy(drawing=emptyList(),selectedId=null,picking="stop")}}
+    fun startZone(){if(_ui.value.zones.size<12&&_ui.value.guidance==null&&!_ui.value.committing)_ui.update{it.copy(drawing=emptyList(),editingZone=null,selectedId=null,picking="stop")}}
     fun zoneVertex(point:GeoPoint){if(point.valid)_ui.update{it.copy(drawing=it.drawing?.let{v->if(v.size<160)v+point else v})}}
+    fun zoneMove(index:Int,point:GeoPoint){if(!point.valid)return;_ui.update{state->state.copy(drawing=state.drawing?.mapIndexed{i,p->if(i==index)point else p})}}
+    fun editZone(index:Int){val state=_ui.value;if(state.guidance!=null||state.committing||index !in state.zones.indices)return;_ui.update{it.copy(drawing=state.zones[index],editingZone=index,selectedId=null,picking="stop")}}
+    fun reorderZone(index:Int,delta:Int){val state=_ui.value;if(state.committing||state.drawing!=null||index !in state.zones.indices||index+delta !in state.zones.indices)return;val zones=state.zones.toMutableList().apply{add(index+delta,removeAt(index))};invalidatePlan();saveZones(zones);_ui.update{it.copy(zones=zones)}}
+    fun deleteZone(index:Int){if(_ui.value.committing||index !in _ui.value.zones.indices)return;val zones=_ui.value.zones.filterIndexed{i,_->i!=index};invalidatePlan();saveZones(zones);_ui.update{it.copy(zones=zones,drawing=null,editingZone=null)}}
     fun undoVertex(){_ui.update{it.copy(drawing=it.drawing?.dropLast(1))}}
-    fun cancelZone(){_ui.update{it.copy(drawing=null)}}
+    fun cancelZone(){_ui.update{it.copy(drawing=null,editingZone=null)}}
     fun finishZone(){
         val polygon=_ui.value.drawing?:return
         if(!ZoneMath.valid(polygon)){_ui.update{it.copy(notice="Choisis au moins trois points distincts.")};return}
-        invalidatePlan();val zones=_ui.value.zones+listOf(polygon);saveZones(zones);_ui.update{it.copy(zones=zones,drawing=null)}
+        val index=_ui.value.editingZone
+        invalidatePlan();val zones=if(index!=null&&index in _ui.value.zones.indices)_ui.value.zones.mapIndexed{i,p->if(i==index)polygon else p}else _ui.value.zones+listOf(polygon)
+        saveZones(zones);_ui.update{it.copy(zones=zones,drawing=null,editingZone=null)}
     }
-    fun clearZones(){if(_ui.value.committing)return;invalidatePlan();saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null)}}
+    fun clearZones(){if(_ui.value.committing)return;invalidatePlan();saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null,editingZone=null)}}
     fun removeLastZone(){if(_ui.value.committing)return;invalidatePlan();val zones=_ui.value.zones.dropLast(1);saveZones(zones);_ui.update{it.copy(zones=zones)}}
     fun choosePoint(purpose:String) { if(purpose in listOf("stop","departure","end")) _ui.update{it.copy(picking=purpose,selectedId=null)} }
     fun clearPoint(purpose:String) {
@@ -297,7 +329,14 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun select(id:Long?){if(!_ui.value.saving&&!_ui.value.committing&&_ui.value.guidance==null)_ui.update{it.copy(selectedId=id)}}
-    fun kind(id:Long,kind:String){if(kind in setOf("delivery","pickup"))write(false){dao.setKind(id,kind)}}
+    fun kind(id:Long,kind:String){if(kind in setOf("delivery","pickup"))write(false){
+        val s=dao.snapshot().firstOrNull{it.id==id}
+        if(s!=null&&s.kind!=kind){
+            dao.setKind(id,kind)
+            if(kind=="pickup"&&s.color==_display.value.defaultColor)dao.setColor(id,PICKUP_COLOR)
+            else if(kind=="delivery"&&s.color==PICKUP_COLOR)dao.setColor(id,_display.value.defaultColor)
+        }
+    }}
     fun color(id:Long,color:String){if(color in STOP_COLORS)write(false){dao.setColor(id,color)}}
     fun priority(id:Long,priority:String){if(priority in setOf("first","auto","last"))write(true){dao.setPriority(id,priority)}}
     fun constraints(id:Long,from:Int?,to:Int?,service:Int?,lunch:Boolean){
@@ -449,7 +488,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         loadLeg(target,f)
     }
     private fun loadLeg(target:StopEntity,fix:GpsFix){
-        val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;lastRequestAt=SystemClock.elapsedRealtime()
+        val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime()
         val old=_ui.value.guidance
         val follow=old?.following?:true
         val session=old?.takeIf{it.targetId==target.id}?.session?:java.util.UUID.randomUUID().toString()
@@ -474,8 +513,8 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val g=_ui.value.guidance?:return
         val route=g.routes.getOrNull(index)?:return
         if(g.selected==index)return
-        tracker=RouteTracker(route);offRoute=0;lastAlong=null
-        _ui.update{it.copy(guidance=g.copy(selected=index,progress=null))}
+        tracker=RouteTracker(route);offRoute=0;lastAlong=null;clearLimit()
+        _ui.update{it.copy(guidance=g.copy(selected=index,progress=null,speedLimit=null))}
         recent(latestFix)?.let{onFix(it)}
     }
     fun toggleMute(){val next=!_ui.value.muted;prefs.edit().putBoolean("muted",next).apply();_ui.update{it.copy(muted=next)}}
@@ -486,7 +525,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun onFix(fix:GpsFix){
         latestFix=fix
         val g=_ui.value.guidance?:return
-        if(recent(fix)==null){_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Précision GPS insuffisante"))};return}
+        if(recent(fix)==null){clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Précision GPS insuffisante"))};return}
         if(g.busy)return
         if(g.route==null){
             if(SystemClock.elapsedRealtime()-lastRequestAt>10000){
@@ -496,17 +535,18 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         }
         val progress=tracker?.project(fix.point,lastAlong,max(180.0,(fix.speed?:0f)*6.0+70))?:return
         if(progress.cross>max(35.0,fix.accuracy*1.6)){
-            offRoute++
+            offRoute++;clearLimit()
             _ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Vérification de la route…"))}
             if(offRoute>=3&&SystemClock.elapsedRealtime()-lastRequestAt>8000){
                 stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
             }
         }else{
             offRoute=0;lastAlong=progress.along
-            _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,message="GPS actif"))}
+            _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,message="GPS actif",speedLimit=it.guidance?.speedLimit?.takeIf{_display.value.speedLimit&&fix.accuracy<=18&&progress.cross<=12}))}
+            updateLimit(fix,progress,g)
         }
     }
-    fun gpsUnavailable(){latestFix=null;_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Actualisation GPS…"))}}
+    fun gpsUnavailable(){latestFix=null;clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Actualisation GPS…"))}}
     fun mark(status:String){
         val g=_ui.value.guidance?:return
         if(status !in listOf("delivered","absent")||_ui.value.processing||_ui.value.committing)return
@@ -529,7 +569,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Annulation non enregistrée.")}}
         }
     }
-    fun stopNavigation(){++routeToken;routeJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null)}}
+    fun stopNavigation(){clearLimit();++routeToken;routeJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null)}}
     fun archive(){
         if(_ui.value.processing||_ui.value.committing)return
         stopNavigation();invalidatePlan();_ui.update{it.copy(processing=true)}

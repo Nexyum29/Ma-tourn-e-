@@ -8,7 +8,9 @@ internal data class DeliveryPrefs(
     val showProcessed:Boolean=true,
     val labels:String="auto",
     val defaultColor:String=DELIVERY_GREEN,
-    val flat:Boolean=true
+    val flat:Boolean=true,
+    val speedLimit:Boolean=false,
+    val arrivalMode:Boolean=true
 )
 internal object ManualOrder{
     fun move(order:List<Long>,id:Long,target:Long):List<Long>{
@@ -29,7 +31,7 @@ internal object ArchiveReuse{
             val from=number("from",1439);val to=number("to",1439)
             StopEntity(position=i,latitude=point.latitude,longitude=point.longitude,label=label.take(240),
                 kind=row.optString("kind").takeIf{it=="pickup"}?:"delivery",
-                color=row.optString("color").takeIf{it in STOP_COLORS}?:DELIVERY_GREEN,
+                color=row.optString("color").takeIf{it in (STOP_COLORS+PICKUP_COLOR)}?:DELIVERY_GREEN,
                 priority=row.optString("priority").takeIf{it in listOf("first","last")}?:"auto",
                 fromMinute=from?.takeIf{to==null||it<=to},toMinute=to,serviceMinutes=number("service",180),
                 lunchClosed=row.optBoolean("lunch"))

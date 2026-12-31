@@ -1,6 +1,7 @@
 package fr.matournee.alpha
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -106,12 +107,14 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
         if(account.email!=null){
             Box{
                 HentIconButton("cloud","Compte et synchronisation",onAccount)
-                if(account.auto)Box(Modifier.align(Alignment.BottomEnd).offset(x=(-3).dp,y=(-3).dp).size(9.dp).clip(CircleShape)
+                val cloudAnimation=rememberInfiniteTransition(label="synchronisation")
+                val pulse by cloudAnimation.animateFloat(.45f,1f,infiniteRepeatable(tween(600),RepeatMode.Reverse),label="nuage")
+                if(account.auto)Box(Modifier.align(Alignment.BottomEnd).graphicsLayer{alpha=if(account.busy)pulse else 1f}.offset(x=(-3).dp,y=(-3).dp).size(9.dp).clip(CircleShape)
                     .background(if(account.busy)Color(0xFFE5AD39)else if(account.checkedAt>0)Color(0xFF32A46F)else MaterialTheme.colorScheme.outline))
             }
         }
         Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f),shape=RoundedCornerShape(9.dp)){
-            Text("v30 RC2",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
+            Text("v30 RC3",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -188,7 +191,7 @@ internal fun StopList(
                 }else Modifier
                 Surface(shape=RoundedCornerShape(12.dp),color=if(isDragging||active==stop.id)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                     border=androidx.compose.foundation.BorderStroke(1.dp,if(isDragging||active==stop.id)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                    modifier=Modifier.fillMaxWidth().zIndex(if(isDragging)2f else 0f).graphicsLayer{translationY=if(isDragging)dy else 0f}){
+                    modifier=Modifier.fillMaxWidth().animateItem(fadeInSpec=tween(180),placementSpec=spring(dampingRatio=.9f,stiffness=Spring.StiffnessMediumLow),fadeOutSpec=tween(150)).zIndex(if(isDragging)2f else 0f).graphicsLayer{translationY=if(isDragging)dy else 0f}){
                     Row(Modifier.padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
                         Row(Modifier.weight(1f).clickable{onSelect(stop)}.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(if(stop.status=="pending")Color(parseColor(stop.mapColor))else Color(0xFF818B93)),contentAlignment=Alignment.Center){
@@ -230,7 +233,8 @@ internal fun HomeTourSheet(
             HentIconButton("settings","Configuration de la tournée",onConfig,modifier=Modifier.size(40.dp))
         }
         SearchEntry(onSearch,!ui.committing)
-        if(level>0){
+        AnimatedVisibility(level>0,enter=fadeIn(tween(180))+expandVertically(spring(dampingRatio=.9f,stiffness=Spring.StiffnessMediumLow)),exit=fadeOut(tween(130))+shrinkVertically(tween(220))){
+            Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
             Surface(onClick=onConfig,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant,
                 modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
@@ -248,6 +252,7 @@ internal fun HomeTourSheet(
                     TextButton(onClick=onHistory){Text("Reprendre une tournée précédente")}
                 }
             }else StopList(stops,listHeight,onSelect,onMove,plan=ui.plan)
+            }
         }
         if(ui.plan!=null){
             val plan=ui.plan
@@ -287,10 +292,12 @@ internal fun MetricCell(label:String,value:String,modifier:Modifier=Modifier){
     }
 }
 @Composable
-internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSettings:()->Unit,onHistory:()->Unit,onStats:()->Unit,onNew:()->Unit,onAbout:()->Unit){
+internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSettings:()->Unit,onHistory:()->Unit,onStats:()->Unit,onNew:()->Unit,onAbout:()->Unit,onUpdate:()->Unit){
+    val slide=remember{Animatable(-1f)}
+    LaunchedEffect(Unit){slide.animateTo(0f,spring(dampingRatio=.9f,stiffness=Spring.StiffnessMediumLow))}
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Box(Modifier.fillMaxSize(),contentAlignment=Alignment.CenterStart){
-            Surface(Modifier.fillMaxHeight().fillMaxWidth(.86f),shape=RoundedCornerShape(topEnd=22.dp,bottomEnd=22.dp)){
+            Surface(Modifier.fillMaxHeight().fillMaxWidth(.86f).graphicsLayer{translationX=size.width*slide.value},shape=RoundedCornerShape(topEnd=22.dp,bottomEnd=22.dp)){
                 Column(Modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
                         HentIconButton("back","Retour à la carte",close)
@@ -300,7 +307,8 @@ internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSett
                     Text(account.firstName.ifBlank{if(account.email!=null)"Mon compte"else"Hent Mat"},fontSize=24.sp,fontWeight=FontWeight.Bold)
                     Text(account.email?:"Connexion et sauvegarde",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     HorizontalDivider()
-                    listOf("Mon compte" to onAccount,"Paramètres" to onSettings,"Historique" to onHistory,"Statistiques" to onStats,"À propos" to onAbout).forEach{(label,action)->
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                    listOf("Mon compte" to onAccount,"Paramètres" to onSettings,"Historique" to onHistory,"Statistiques" to onStats,"Mise à jour" to onUpdate,"À propos" to onAbout).forEach{(label,action)->
                         Surface(onClick=action,modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(11.dp)){
                             Row(Modifier.padding(vertical=14.dp,horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
                                 Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
@@ -308,7 +316,7 @@ internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSett
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
+                    }
                     Button(onClick=onNew,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("+  Créer une tournée")}
                 }
             }

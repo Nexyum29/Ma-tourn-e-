@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState);enableEdgeToEdge()
         model=ViewModelProvider(this)[PlannerViewModel::class.java]
-        planner=PlannerMap(this,savedInstanceState,{model.preview(it)},{model.select(it)},{waitingCenter=false;model.setFollow(false)},{model.selectAlternative(it)},{model.zoneVertex(it)})
+        planner=PlannerMap(this,savedInstanceState,{model.preview(it)},{model.select(it)},{waitingCenter=false;model.setFollow(false)},{model.selectAlternative(it)},{model.zoneVertex(it)},onZoneMove=model::zoneMove)
         locator=PlannerLocation(this)
         locator.onFreshFix={fix->
             model.onFix(fix)
@@ -91,10 +91,14 @@ class MainActivity : ComponentActivity() {
             }
             HentTheme(palette){
             val account by model.accountUi.collectAsStateWithLifecycle()
+            val mapStatus by planner.status.collectAsStateWithLifecycle()
+            Box(Modifier.fillMaxSize()){
             if(account.ready)PlannerScreen(model,planner,locator,::recenter,::restartStore,::googleSignIn)
             else Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                 if(account.message.isBlank())CircularProgressIndicator()else{Text(account.message);Button(onClick=::restartStore){Text("Redémarrer Hent Mat")}}
             } }
+            StartupVeil(account.ready&&mapStatus==MapStatus.READY,account.message.isNotBlank()||mapStatus==MapStatus.FAILED,Modifier.matchParentSize())
+            }
         }}
         consume(intent)
     }

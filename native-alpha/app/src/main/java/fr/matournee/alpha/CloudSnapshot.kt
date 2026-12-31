@@ -11,10 +11,10 @@ internal fun checkData(ok:Boolean){if(!ok)throw CloudFailure("BAD_DATA")}
 internal fun bounded(s:String):String{if(s.toByteArray(Charsets.UTF_8).size>CLOUD_MAX_BYTES)throw CloudFailure("TOO_LARGE");return s}
 internal fun storedPoint(p:Candidate?)=p?.let{JSONObject().put("lat",it.point.latitude).put("lon",it.point.longitude).put("label",it.name)}
 internal fun readPoint(j:JSONObject?):Candidate?=j?.let{val p=GeoPoint(it.optDouble("lat"),it.optDouble("lon"));checkData(p.valid);Candidate(p,it.optString("label",p.label()).take(240))}
-internal data class CloudSettings(val departure:Candidate?=null,val end:Candidate?=null,val service:Int=2,val postcodes:String="",val muted:Boolean=true,val zones:List<List<GeoPoint>> = emptyList(),val favorites:List<Candidate> = emptyList(),val firstName:String=""){
+internal data class CloudSettings(val departure:Candidate?=null,val end:Candidate?=null,val service:Int=2,val postcodes:String="",val muted:Boolean=true,val zones:List<List<GeoPoint>> = emptyList(),val favorites:List<Candidate> = emptyList(),val firstName:String="",val visual:VisualSettings?=null){
     fun encode():JSONObject=JSONObject().put("departure",storedPoint(departure)?:JSONObject.NULL).put("end",storedPoint(end)?:JSONObject.NULL)
         .put("service",service).put("postcodes",postcodes).put("muted",muted).put("zones",JSONArray().apply{zones.forEach{poly->put(JSONArray().apply{poly.forEach{p->put(JSONArray().put(p.latitude).put(p.longitude))}})}})
-        .put("favorites",JSONArray(LocalPlaces.encode(favorites))).put("firstName",firstName)
+        .put("favorites",JSONArray(LocalPlaces.encode(favorites))).put("firstName",firstName).apply{visual?.let{put("visual",it.encode())}}
     companion object{
         fun prefs(c:Context,scope:String):SharedPreferences=c.getSharedPreferences(if(scope=="guest")"hent-alpha-preferences"else"hent-native-prefs-$scope",0)
         fun decode(j:JSONObject):CloudSettings{
@@ -23,16 +23,18 @@ internal data class CloudSettings(val departure:Candidate?=null,val end:Candidat
             val arr=j.getJSONArray("zones");checkData(arr.length()<=12)
             val zones=(0 until arr.length()).map{i->val poly=arr.getJSONArray(i);checkData(poly.length() in 3..160);(0 until poly.length()).map{k->val p=poly.getJSONArray(k);GeoPoint(p.getDouble(0),p.getDouble(1))}.also{checkData(it.all{p->p.valid}&&ZoneMath.valid(it))}}
             val fa=j.getJSONArray("favorites");checkData(fa.length()<=1000);val f=LocalPlaces.decode(fa);checkData(f.size==fa.length())
-            return CloudSettings(readPoint(j.optJSONObject("departure")),readPoint(j.optJSONObject("end")),svc,codes,j.getBoolean("muted"),zones,f,name)
+            return CloudSettings(readPoint(j.optJSONObject("departure")),readPoint(j.optJSONObject("end")),svc,codes,j.getBoolean("muted"),zones,f,name,j.optJSONObject("visual")?.let(VisualSettings::decode))
         }
         fun read(p:SharedPreferences):CloudSettings{
             val j=JSONObject().put("departure",p.getString("departure",null)?.let(::JSONObject)?:JSONObject.NULL).put("end",p.getString("end",null)?.let(::JSONObject)?:JSONObject.NULL)
                 .put("service",p.getInt("defaultService",2)).put("postcodes",p.getString("postcodeFilter","")).put("muted",p.getBoolean("muted",true)).put("zones",JSONArray(p.getString("zones","[]"))).put("favorites",JSONArray(p.getString("favorites","[]"))).put("firstName",p.getString("firstName",""))
+            p.getString("visualSettings",null)?.let{j.put("visual",JSONObject(it))}
             return decode(j)
         }
     }
     fun save(p:SharedPreferences){
         val e=p.edit();if(departure==null)e.remove("departure")else e.putString("departure",storedPoint(departure).toString());if(end==null)e.remove("end")else e.putString("end",storedPoint(end).toString())
+        if(visual!=null)visual.write(e)else e.remove("visualSettings")
         val j=encode();check(e.putInt("defaultService",service).putString("postcodeFilter",postcodes).putBoolean("muted",muted).putString("zones",j.getJSONArray("zones").toString()).putString("favorites",j.getJSONArray("favorites").toString()).putString("firstName",firstName).commit())
     }
     fun empty()=this==CloudSettings()
@@ -47,7 +49,7 @@ internal data class CloudSnapshot(val stops:List<StopEntity>,val archives:List<T
             val p=GeoPoint(j.getDouble("lat"),j.getDouble("lon"));val label=j.getString("label");val kind=j.getString("kind");val color=j.getString("color");val priority=j.getString("priority");val status=j.getString("status")
             fun number(k:String,max:Int):Int?=if(j.isNull(k))null else j.getInt(k).also{checkData(it in 0..max)}
             val from=number("from",1439);val to=number("to",1439);val svc=number("service",180)
-            checkData(p.valid&&label.isNotBlank()&&label.length<=240&&kind in listOf("delivery","pickup")&&color in STOP_COLORS&&priority in listOf("first","auto","last")&&status in listOf("pending","delivered","absent")&&(from==null||to==null||from<=to))
+            checkData(p.valid&&label.isNotBlank()&&label.length<=240&&kind in listOf("delivery","pickup")&&color in (STOP_COLORS+PICKUP_COLOR)&&priority in listOf("first","auto","last")&&status in listOf("pending","delivered","absent")&&(from==null||to==null||from<=to))
             return StopEntity(position=index,latitude=p.latitude,longitude=p.longitude,label=label,kind=kind,color=color,priority=priority,status=status,fromMinute=from,toMinute=to,serviceMinutes=svc,lunchClosed=j.getBoolean("lunch"))
         }
         fun archive(body:String):TourArchive{
@@ -101,7 +103,12 @@ internal object LegacyMigration {
         val fa=array(data,"mt_favorites");if(fa.length()>1000)throw CloudFailure("TOO_LARGE")
         val favorites=(0 until fa.length()).map{i->val s=fa.getJSONObject(i);val p=point(s.optJSONObject("point"))?:throw CloudFailure("BAD_DATA");val label=s.optString("address");checkData(label.isNotBlank()&&label.length<=240);Candidate(p,label,localLabel="Favori")}
         val firstName=obj(data,"mt_profile")?.optString("firstName").orEmpty().take(80)
-        val settings=CloudSettings(if(data.optString("mt_start_mode",prefs.optString("start"))=="manual")anchor(obj(data,"mt_start")?:obj(data,"mt_saved_start"))else null,if(data.optString("mt_endmode",prefs.optString("end"))=="addr")anchor(obj(data,"mt_end"))else null,service,codes,data.optString("mt_nav_mute")=="1"||!prefs.optBoolean("voice",true),zones,favorites,firstName)
+        val theme=data.optString("mt_theme",prefs.optString("theme"))
+        val visual=if(theme.isNotBlank()||prefs.has("flat")||prefs.has("speedLimit"))VisualSettings(HentPalette.normalize(theme),DeliveryPrefs(
+            showProcessed=prefs.optBoolean("showDone",true),defaultColor=colors[prefs.optString("color")]?.let{STOP_COLORS[it]}?:DELIVERY_GREEN,
+            flat=prefs.optBoolean("flat",true),speedLimit=prefs.optBoolean("speedLimit",false),arrivalMode=prefs.optBoolean("arrival",true)
+        ))else null
+        val settings=CloudSettings(if(data.optString("mt_start_mode",prefs.optString("start"))=="manual")anchor(obj(data,"mt_start")?:obj(data,"mt_saved_start"))else null,if(data.optString("mt_endmode",prefs.optString("end"))=="addr")anchor(obj(data,"mt_end"))else null,service,codes,data.optString("mt_nav_mute")=="1"||!prefs.optBoolean("voice",true),zones,favorites,firstName,visual)
         return CloudSnapshot(stops,history.map(::archive).sortedByDescending{it.createdAt},settings).also{it.fingerprint()}
     }
 }

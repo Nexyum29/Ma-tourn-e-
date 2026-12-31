@@ -2,11 +2,14 @@ package fr.matournee.alpha
 
 import android.graphics.Color.parseColor
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -81,6 +84,27 @@ internal fun PlannerScreen(
     var searchFrance by rememberSaveable { mutableStateOf(false) }
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     var deleteId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var zoneOpen by rememberSaveable{mutableStateOf(false)}
+    var postalOpen by rememberSaveable{mutableStateOf(false)}
+    var updateOpen by rememberSaveable{mutableStateOf(false)}
+    var update by remember{mutableStateOf<NativeUpdate?>(null)}
+    var updateMessage by remember{mutableStateOf("Vérifie si une version native plus récente est disponible.")}
+    var updateChecking by remember{mutableStateOf(false)}
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    suspend fun checkUpdate(auto:Boolean){
+        if(updateChecking)return
+        updateChecking=true
+        try{update=NativeUpdates.check(NativeUpdates.build(context));updateMessage=if(update==null)"Hent Mat est à jour."else "";if(auto&&update!=null&&model.ui.value.guidance==null)updateOpen=true}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){updateMessage="Vérification indisponible. Réessaie avec Internet."}
+        finally{updateChecking=false}
+    }
+    LaunchedEffect(Unit){
+        val prefs=context.getSharedPreferences("hent-update-check",0)
+        val now=System.currentTimeMillis()
+        if(now-prefs.getLong("last",0)>12*60*60*1000L){kotlinx.coroutines.delay(1800);prefs.edit().putLong("last",now).apply();checkUpdate(true)}
+    }
 
     LaunchedEffect(display.flat){map.setFlat(display.flat)}
     BackHandler(enabled = selected != null || sheetLevel>0 || guidance!=null || ui.picking!="stop" || ui.drawing!=null) {
@@ -92,7 +116,7 @@ internal fun PlannerScreen(
           val budget=maxHeight
           val listMax=if(ui.plan==null)budget-440.dp else budget-590.dp
           val listHeight by animateDpAsState(
-              targetValue=(if(sheetLevel==2)listMax else minOf(132.dp,listMax)).coerceAtLeast(60.dp),label="panneau")
+              targetValue=(if(sheetLevel==2)listMax else minOf(132.dp,listMax)).coerceAtLeast(60.dp),animationSpec=spring(dampingRatio=.86f,stiffness=Spring.StiffnessMediumLow),label="panneau")
           Column(Modifier.fillMaxSize()){
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(factory = { map.view }, modifier = Modifier.fillMaxSize(), update = {
@@ -103,13 +127,16 @@ internal fun PlannerScreen(
                     map.setZones(ui.zones,ui.drawing)
                     map.followFix(fix,guidance)
                 })
-                if(guidance==null)HomeHeader(account,{menuOpen=true},{accountOpen=true},Modifier.align(Alignment.TopCenter))
+                AnimatedVisibility(guidance==null,Modifier.align(Alignment.TopCenter),enter=fadeIn()+slideInVertically{ -it/3 },exit=fadeOut()+slideOutVertically{ -it/3 }){
+                    HomeHeader(account,{menuOpen=true},{accountOpen=true})
+                }
                 if(guidance!=null) {
                     GuidanceBanner(guidance,ui.muted,model::toggleMute,palette,Modifier.align(Alignment.TopCenter).padding(10.dp))
+                    NavigationLaunchVeil("navigation",guidance.busy,Modifier.align(Alignment.Center))
                 } else if(ui.drawing!=null) {
                     Surface(Modifier.align(Alignment.TopCenter).padding(top=64.dp,start=10.dp,end=10.dp),shape=RoundedCornerShape(15.dp),color=MaterialTheme.colorScheme.primaryContainer) {
                         Column(Modifier.padding(10.dp)){
-                            Text("Zone ${ui.zones.size+1} · touche la carte",fontWeight=FontWeight.Bold)
+                            Text("Zone ${(ui.editingZone?:ui.zones.size)+1} · dessine ou déplace les points",fontWeight=FontWeight.Bold)
                             Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
                                 TextButton(onClick=model::undoVertex){Text("Retirer")}
                                 TextButton(onClick=model::cancelZone){Text("Annuler")}
@@ -131,7 +158,7 @@ internal fun PlannerScreen(
                 // As in V29.3, map controls float over the map, not the surrounding app bar.
                 if(maxHeight>315.dp)Column(Modifier.align(Alignment.BottomEnd).padding(end=11.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                     HentIconButton("satellite","Vue satellite",map::toggleSatellite,active=satellite)
-                    if(guidance==null&&ui.drawing==null)HentIconButton("bubble","Bulles d’optimisation",model::startZone,enabled=ui.zones.size<12)
+                    if(guidance==null&&ui.drawing==null)HentIconButton("bubble","Bulles d’optimisation",{zoneOpen=true},enabled=!ui.committing)
                     if(guidance!=null)MapButton(if(flat)"3D"else"2D","Inclinaison de la carte",onClick={model.display(display.copy(flat=!flat));map.setFlat(!flat)},compact=true)
                     HentIconButton("overview","Vue d’ensemble",{model.setFollow(false);map.overview()},enabled=stops.isNotEmpty())
                     HentIconButton("locate","Ma position",recenter)
@@ -147,6 +174,14 @@ internal fun PlannerScreen(
                     Column(Modifier.padding(horizontal=13.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
                         Text(fix?.speed?.let{(it*3.6).roundToInt().toString()}?:"—",fontWeight=FontWeight.Bold,fontSize=27.sp)
                         Text("km/h",style=MaterialTheme.typography.labelSmall)
+                        if(display.speedLimit){
+                            val limit=guidance.speedLimit
+                            Box(Modifier.padding(top=6.dp).size(44.dp).clip(CircleShape).background(Color.White)
+                                .border(3.dp,if(limit==null)Color(0xFF89949A)else Color(0xFFD52B31),CircleShape),contentAlignment=Alignment.Center){
+                                Text(limit?.toString()?:"—",color=Color(0xFF20252B),fontWeight=FontWeight.Bold,fontSize=18.sp)
+                            }
+                            Text("OSM · indicatif",fontSize=9.sp)
+                        }
                     }
                 }
                 Surface(Modifier.align(Alignment.BottomCenter).padding(start = 22.dp, end = 22.dp, bottom = 3.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f),
@@ -171,11 +206,11 @@ internal fun PlannerScreen(
                 }
             }
             Surface(shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=7.dp,
-                modifier=Modifier.fillMaxWidth().heightIn(max=(budget-100.dp).coerceAtLeast(170.dp))){
+                modifier=Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio=.88f,stiffness=Spring.StiffnessMediumLow)).heightIn(max=(budget-100.dp).coerceAtLeast(170.dp))){
                 if(guidance!=null){
                     Column(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(bottom=6.dp).verticalScroll(rememberScrollState())){
                         SheetGrip(navLevel,{navLevel=it})
-                        NavigationPanel(guidance,stops,fix,ui,model,
+                        NavigationPanel(guidance,stops,fix,ui,model,display.arrivalMode,
                             add={model.choosePoint("stop");searchOpen=true},
                             optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
                         if(navLevel>0)StopList(stops.filter{it.status=="pending"},minOf(if(navLevel==2)210.dp else 108.dp,(budget-530.dp).coerceAtLeast(60.dp)),
@@ -225,15 +260,11 @@ internal fun PlannerScreen(
             dismissButton={TextButton(onClick={model.cancelPlanningOrigin();model.choosePoint("departure")}){Text("Choisir sur la carte")}}
         )
     }
-    if (ui.optimizing!=null) AlertDialog(onDismissRequest={if(!ui.committing)model.cancelOptimization()},
-        title={Text("Préparation de la tournée")},text={Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-            CircularProgressIndicator(Modifier.size(82.dp),strokeWidth=7.dp)
-            Text(ui.optimizing.orEmpty(),fontWeight=FontWeight.Medium)
-            Text("$remaining arrêts",style=MaterialTheme.typography.bodySmall)
-        }},confirmButton={TextButton(onClick=model::cancelOptimization,enabled=!ui.committing){Text("Annuler")}})
+    ui.optimizing?.let{RoutingAnimation(it,remaining,!ui.committing,model::cancelOptimization)}
     if(menuOpen)HentMenu(account,close={menuOpen=false},onAccount={menuOpen=false;accountOpen=true},onSettings={menuOpen=false;settingsOpen=true},
         onHistory={menuOpen=false;historyOpen=true},onStats={menuOpen=false;statsOpen=true},onNew={menuOpen=false;if(stops.isEmpty())searchOpen=true else archiveOpen=true},
-        onAbout={menuOpen=false;infoOpen=true})
+        onAbout={menuOpen=false;infoOpen=true},onUpdate={menuOpen=false;updateOpen=true;scope.launch{checkUpdate(false)}})
+    if(updateOpen)UpdatePanel(update,updateMessage,updateChecking,{scope.launch{checkUpdate(false)}},{updateOpen=false})
     if(statsOpen)StatsPanel(history,close={statsOpen=false})
     jumpId?.let{id->
         val stop=stops.firstOrNull{it.id==id&&it.status=="pending"}
@@ -247,7 +278,9 @@ internal fun PlannerScreen(
         dismissButton={TextButton(onClick={reuseId=null}){Text("Annuler")}})}
     if(accountOpen)AccountPanel(model,close={accountOpen=false},restart=restart,google=google)
     if(settingsOpen) SettingsPanel(ui,model,display,close={settingsOpen=false},pick={purpose->model.choosePoint(purpose);settingsOpen=false},
-        archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true},appearance={settingsOpen=false;appearanceOpen=true})
+        archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true},appearance={settingsOpen=false;appearanceOpen=true},postal={settingsOpen=false;postalOpen=true},zones={settingsOpen=false;zoneOpen=true})
+    if(postalOpen) PostalSectorPanel(ui.postcodeFilter,close={postalOpen=false},save={model.settings(ui.defaultService,it);postalOpen=false},palette=palette)
+    if(zoneOpen) ZonePanel(ui.zones,close={zoneOpen=false},create={zoneOpen=false;model.startZone()},edit={zoneOpen=false;model.editZone(it)},move=model::reorderZone,remove=model::deleteZone)
     if(appearanceOpen) AppearancePanel(appearance,onTheme={model.appearance(it)},close={appearanceOpen=false})
     if(historyOpen) HistoryPanel(history,close={historyOpen=false},canReuse=stops.isEmpty(),reuse={reuseId=it},palette=palette)
     if(archiveOpen)AlertDialog(onDismissRequest={archiveOpen=false},title={Text("Archiver la tournée ?")},
@@ -258,7 +291,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC2 : accueil, panneau coulissant, recherche en série, menu, historique, statistiques et guidage routier IGN natifs. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC3 : animations, bulles modifiables, secteur cartographique, thèmes, guidage routier IGN natif. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -364,7 +397,7 @@ private fun SearchDialog(model:PlannerViewModel,ui:PlannerUi,stops:List<StopEnti
     var query by rememberSaveable{mutableStateOf("")}
     val focus=remember{FocusRequester()}
     LaunchedEffect(query,mode,extendZone){model.search(query,mode,center(),extendZone)}
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+    MotionDialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface,
             modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp)){
             Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
@@ -469,7 +502,7 @@ private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,palette:
     }
 }
 @Composable
-private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:PlannerUi,model:PlannerViewModel,add:()->Unit,optimize:()->Unit){
+private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:PlannerUi,model:PlannerViewModel,arrivalMode:Boolean,add:()->Unit,optimize:()->Unit){
     val target=stops.firstOrNull{it.id==g.targetId}
     val remaining=stops.count{it.status=="pending"};val done=stops.size-remaining
     val p=g.progress;val r=g.route
@@ -498,7 +531,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
             Text(target?.label?:"Actualisation…",fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
     }
-    if(p!=null&&p.remaining<50&&p.cross<35&&(fix?.accuracy?:100f)<40)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+    if(arrivalMode&&p!=null&&p.remaining<50&&p.cross<35&&(fix?.accuracy?:100f)<40)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
     if(g.routes.size>1)Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
         g.routes.forEachIndexed{i,r2->
             val delta=((r2.seconds-g.routes.first().seconds)/60).roundToInt()
@@ -516,10 +549,10 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     }
 }
 @Composable
-private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit){
+private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit,postal:()->Unit,zones:()->Unit){
     var service by rememberSaveable{mutableStateOf(ui.defaultService.toString())}
     var codes by rememberSaveable{mutableStateOf(ui.postcodeFilter)}
-    Dialog(onDismissRequest=close){
+    MotionDialog(onDismissRequest=close){
         Surface(shape=RoundedCornerShape(22.dp)){
             Column(Modifier.padding(17.dp).heightIn(max=530.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Paramètres",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
@@ -536,6 +569,9 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                 Text("Navigation",fontWeight=FontWeight.SemiBold)
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Guidage vocal",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(!ui.muted,{model.toggleMute()})}
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Vue 2D par défaut",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.flat,{model.display(display.copy(flat=it))})}
+                Row(verticalAlignment=Alignment.CenterVertically){Text("Limitations de vitesse (OSM)",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.speedLimit,{model.display(display.copy(speedLimit=it))})}
+                Text("Si activé, un secteur approximatif est envoyé à OpenStreetMap pendant le guidage. Indication non garantie : respecte la signalisation.",style=MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment=Alignment.CenterVertically){Text("Mode arrivée",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.arrivalMode,{model.display(display.copy(arrivalMode=it))})}
                 HorizontalDivider()
                 Text("Tournée",fontWeight=FontWeight.Bold)
                 Text("Départ",fontWeight=FontWeight.SemiBold)
@@ -545,7 +581,8 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                 Text(ui.end?.name?:"Fin libre",maxLines=2,overflow=TextOverflow.Ellipsis)
                 Row{TextButton(onClick={pick("end")}){Text("Choisir sur la carte")};TextButton(onClick={model.clearPoint("end")}){Text("Fin libre")}}
                 OutlinedTextField(value=service,onValueChange={service=it.filter(Char::isDigit).take(3)},label={Text("Durée par défaut (min)")},singleLine=true)
-                OutlinedTextField(value=codes,onValueChange={codes=it.take(1200)},label={Text("Codes postaux du secteur")},supportingText={Text("Vide : Bretagne. Ex. 29600, 29410.")},maxLines=2)
+                OutlinedTextField(value=codes,onValueChange={codes=it.take(25000)},label={Text("Codes postaux du secteur")},supportingText={Text("Vide : Bretagne. Ex. 29600, 29410.")},maxLines=2)
+                FilledTonalButton(onClick=postal,modifier=Modifier.fillMaxWidth()){Text("Sélectionner le secteur sur la carte")}
                 Text("Couleur des nouveaux arrêts",style=MaterialTheme.typography.labelMedium)
                 STOP_COLORS.chunked(6).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){row.forEach{color->
                     Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(parseColor(color)))
@@ -553,6 +590,7 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                         .clickable{model.display(display.copy(defaultColor=color))},contentAlignment=Alignment.Center){if(display.defaultColor==color)Text("✓",color=Color.White,fontWeight=FontWeight.Bold)}
                 }}}
                 Button(onClick={model.settings(service.toIntOrNull()?:2,codes);close()},enabled=(service.toIntOrNull()?:-1) in 0..180,modifier=Modifier.fillMaxWidth()){Text("Appliquer")}
+                TextButton(onClick=zones,modifier=Modifier.fillMaxWidth()){Text("Gérer les bulles d’optimisation")}
                 if(ui.zones.isNotEmpty()){
                     Text("${ui.zones.size} zone(s) de passage",fontWeight=FontWeight.SemiBold)
                     Row{TextButton(onClick=model::removeLastZone){Text("Retirer la dernière")};TextButton(onClick=model::clearZones){Text("Effacer")}}
@@ -584,7 +622,7 @@ private fun ConstraintDialog(stop:StopEntity,model:PlannerViewModel,close:()->Un
 }
 @Composable
 private fun AppearancePanel(selected:String,onTheme:(String)->Unit,close:()->Unit){
-    Dialog(onDismissRequest=close){
+    MotionDialog(onDismissRequest=close){
         Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface){
             Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("Apparence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)

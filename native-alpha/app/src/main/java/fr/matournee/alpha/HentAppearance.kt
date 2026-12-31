@@ -1,6 +1,9 @@
 package fr.matournee.alpha
 
 import androidx.compose.material3.*
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
@@ -44,5 +47,13 @@ internal enum class HentPalette(
 }
 @Composable
 internal fun HentTheme(palette:HentPalette,content:@Composable ()->Unit){
-    MaterialTheme(colorScheme=palette.scheme(),shapes=Shapes(),content=content)
+    val target=palette.scheme()
+    @Composable fun c(value:Color):Color { val animated by animateColorAsState(value,tween(240),label="palette");return animated }
+    val scheme=target.copy(primary=c(target.primary),onPrimary=c(target.onPrimary),primaryContainer=c(target.primaryContainer),onPrimaryContainer=c(target.onPrimaryContainer),
+        background=c(target.background),onBackground=c(target.onBackground),surface=c(target.surface),onSurface=c(target.onSurface),
+        surfaceVariant=c(target.surfaceVariant),onSurfaceVariant=c(target.onSurfaceVariant),outline=c(target.outline),outlineVariant=c(target.outlineVariant),
+        secondary=c(target.secondary),secondaryContainer=c(target.secondaryContainer),onSecondaryContainer=c(target.onSecondaryContainer),
+        inverseSurface=c(target.inverseSurface),inverseOnSurface=c(target.inverseOnSurface),inversePrimary=c(target.inversePrimary),
+        surfaceContainer=c(target.surfaceContainer),surfaceContainerHigh=c(target.surfaceContainerHigh),surfaceContainerHighest=c(target.surfaceContainerHighest))
+    MaterialTheme(colorScheme=scheme,shapes=Shapes(),content=content)
 }

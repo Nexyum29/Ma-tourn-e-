@@ -42,7 +42,7 @@ class PlannerCoreTest {
         assertFalse(STOP_COLORS.contains(PICKUP_COLOR))
         val stop = StopEntity(position=0, latitude=48.58, longitude=-3.83, label="Test", color="#DB438D")
         assertEquals("#DB438D", stop.mapColor)
-        assertEquals(PICKUP_COLOR, stop.copy(kind="pickup").mapColor)
+        assertEquals("#DB438D", stop.copy(kind="pickup").mapColor);assertEquals(PICKUP_COLOR,stop.copy(kind="pickup",color=PICKUP_COLOR).mapColor)
         assertEquals("#DB438D", stop.copy(kind="pickup").copy(kind="delivery").mapColor)
     }
     @Test fun freshLocationAndAccuracyPolicy() {

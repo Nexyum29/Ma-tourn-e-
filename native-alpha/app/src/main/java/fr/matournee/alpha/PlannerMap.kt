@@ -41,7 +41,9 @@ internal class PlannerMap(
     private val onStop: (Long) -> Unit,
     private val onGesture: () -> Unit,
     private val onAlternative: (Int) -> Unit,
-    private val onZonePoint: (GeoPoint)->Unit
+    private val onZonePoint: (GeoPoint)->Unit,
+    private val onZoneMove:(Int,GeoPoint)->Unit={_,_->},
+    private val onPostal:(String)->Unit={}
 ) {
     companion object {
         private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
@@ -69,6 +71,11 @@ internal class PlannerMap(
     private var lastFollowFix = 0L
     private var zones:List<List<GeoPoint>> = emptyList()
     private var drawing:List<GeoPoint>? = null
+    private var postal=emptyList<PostalEntry>()
+    private var postalSelected=emptySet<String>()
+    private var gestureVertex=-1
+    private var gestureLast:android.graphics.PointF?=null
+    private var gestureMoved=false
     private val _satellite=MutableStateFlow(false)
     val satellite=_satellite.asStateFlow()
     private val _flat=MutableStateFlow(true)
@@ -108,6 +115,10 @@ internal class PlannerMap(
             m.addOnMapClickListener { p ->
                 if(drawing!=null){onZonePoint(GeoPoint(p.latitude,p.longitude));return@addOnMapClickListener true}
                 val pixel = m.projection.toScreenLocation(p)
+                if(postal.isNotEmpty()){
+                    val feature=m.queryRenderedFeatures(pixel,"hent-postal-dot","hent-postal-label").firstOrNull()
+                    feature?.getStringProperty("code")?.let{onPostal(it);return@addOnMapClickListener true}
+                }
                 val index = overlay.hit(pixel.x, pixel.y)
                 val stop = index?.let { stopList.getOrNull(it) }
                 if (stop != null) { onStop(stop.id); true }
@@ -123,6 +134,32 @@ internal class PlannerMap(
             m.addOnMapLongClickListener { p ->
                 val point = GeoPoint(p.latitude, p.longitude)
                 if (drawing!=null&&point.valid){onZonePoint(point);true}else if (point.valid && _status.value == MapStatus.READY) { onPoint(point); true } else false
+            }
+            mapView.setOnTouchListener{_,event->
+                val draft=drawing?:return@setOnTouchListener false
+                val point=m.projection.fromScreenLocation(android.graphics.PointF(event.x,event.y)).let{GeoPoint(it.latitude,it.longitude)}
+                val density=activity.resources.displayMetrics.density
+                val pos=android.graphics.PointF(event.x,event.y)
+                when(event.actionMasked){
+                    android.view.MotionEvent.ACTION_DOWN->{
+                        gestureLast=pos;gestureMoved=false
+                        gestureVertex=draft.indices.minByOrNull{i->val p=m.projection.toScreenLocation(LatLng(draft[i].latitude,draft[i].longitude));kotlin.math.hypot(p.x-pos.x,p.y-pos.y)}?.takeIf{i->val p=m.projection.toScreenLocation(LatLng(draft[i].latitude,draft[i].longitude));kotlin.math.hypot(p.x-pos.x,p.y-pos.y)<20*density}?:-1
+                    }
+                    android.view.MotionEvent.ACTION_MOVE->{
+                        val last=gestureLast
+                        if(event.pointerCount==1&&last!=null&&kotlin.math.hypot(pos.x-last.x,pos.y-last.y)>8*density){
+                            gestureMoved=true;gestureLast=pos
+                            if(gestureVertex>=0)onZoneMove(gestureVertex,point)else onZonePoint(point)
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP->{
+                        if(gestureVertex>=0&&gestureMoved)onZoneMove(gestureVertex,point)
+                        else if(gestureVertex<0)onZonePoint(point)
+                        gestureLast=null;gestureVertex=-1
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL->{gestureLast=null;gestureVertex=-1}
+                }
+                true
             }
             loadStyle()
             deferredCenter?.let { center(it); deferredCenter = null }
@@ -146,6 +183,13 @@ internal class PlannerMap(
                 s.addSource(GeoJsonSource("hent-beta-zones", EMPTY))
                 s.addLayer(org.maplibre.android.style.layers.FillLayer("hent-beta-zones-fill","hent-beta-zones").withProperties(fillColor("#168D5C"),fillOpacity(.16f)))
                 s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-zones-line","hent-beta-zones").withProperties(lineColor("#168D5C"),lineWidth(3f)))
+                s.addSource(GeoJsonSource("hent-zone-vertices", EMPTY))
+                s.addLayer(CircleLayer("hent-zone-vertex","hent-zone-vertices").withProperties(circleRadius(6f),circleColor("#168D5C"),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+                s.addSource(GeoJsonSource("hent-zone-labels", EMPTY))
+                s.addLayer(SymbolLayer("hent-zone-number","hent-zone-labels").withProperties(textField(org.maplibre.android.style.expressions.Expression.get("label")),textSize(16f),textColor("#168D5C"),textHaloColor("#FFFFFF"),textHaloWidth(2f),textAllowOverlap(true)))
+                s.addSource(GeoJsonSource("hent-postal", EMPTY))
+                s.addLayer(CircleLayer("hent-postal-dot","hent-postal").withProperties(circleRadius(7f),circleColor(org.maplibre.android.style.expressions.Expression.get("color")),circleStrokeColor("#FFFFFF"),circleStrokeWidth(1.5f)))
+                s.addLayer(SymbolLayer("hent-postal-label","hent-postal").withProperties(textField(org.maplibre.android.style.expressions.Expression.get("code")),textSize(11f),textOffset(arrayOf(0f,1.3f)),textColor("#17392D"),textHaloColor("#FFFFFF"),textHaloWidth(1.4f)))
                 s.addSource(GeoJsonSource("hent-beta-route", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-alt", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-anchors", EMPTY))
@@ -163,6 +207,7 @@ internal class PlannerMap(
                 drawPoints()
                 drawRoutes()
                 drawZones()
+                drawPostal()
                 drawAnchors()
                 overlay.invalidate()
             } catch (_: Exception) { _status.value = MapStatus.FAILED }
@@ -237,10 +282,28 @@ internal class PlannerMap(
             val geometry=if(type=="Polygon"){coords.put(JSONArray().put(poly.first().longitude).put(poly.first().latitude));JSONArray().put(coords)}else coords
             features.put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type",type).put("coordinates",geometry)))
         }
-        zones.forEach{add(it,true)};drawing?.let{add(it,false)}
+        zones.forEach{add(it,true)};drawing?.let{add(it,it.size>=3)}
+        val vertices=JSONArray();drawing.orEmpty().forEach{vertices.put(geoFeature(it,JSONObject()))}
+        style?.getSourceAs<GeoJsonSource>("hent-zone-vertices")?.setGeoJson(collection(vertices))
+        val labels=JSONArray();zones.forEachIndexed{i,poly->if(poly.isNotEmpty())labels.put(geoFeature(GeoPoint(poly.map{it.latitude}.average(),poly.map{it.longitude}.average()),JSONObject().put("label","Zone ${i+1}")))}
+        style?.getSourceAs<GeoJsonSource>("hent-zone-labels")?.setGeoJson(collection(labels))
         style?.getSourceAs<GeoJsonSource>("hent-beta-zones")?.setGeoJson(collection(features))
     }
     fun setZones(value:List<List<GeoPoint>>,draft:List<GeoPoint>?){if(zones!=value||drawing!=draft){zones=value;drawing=draft;drawZones()}}
+    private fun geoFeature(p:GeoPoint,properties:JSONObject)=JSONObject().put("type","Feature").put("properties",properties)
+        .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(p.longitude).put(p.latitude)))
+    private fun drawPostal(){
+        val features=JSONArray();postal.forEach{features.put(geoFeature(it.point,JSONObject().put("code",it.code).put("color",if(it.code in postalSelected)"#178553"else"#8999A6")))}
+        style?.getSourceAs<GeoJsonSource>("hent-postal")?.setGeoJson(collection(features))
+    }
+    fun setPostal(entries:List<PostalEntry>,selected:Set<String>){if(postal!=entries||postalSelected!=selected){postal=entries;postalSelected=selected;drawPostal()}}
+    fun postalOverview(){
+        val m=map?:return
+        if(postal.size==1){center(postal.first().point);return}
+        if(postal.size<2)return
+        val b=LatLngBounds.Builder();postal.forEach{b.include(LatLng(it.point.latitude,it.point.longitude))}
+        runCatching{m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(),35),300)}
+    }
     fun retry() { if (!destroyed && map != null) loadStyle() }
     fun setStops(items: List<StopEntity>, selectedId: Long?,processed:Boolean=true,labelMode:String="auto") {
         if (items == stopList && selectedId == selected && processed==showProcessed && labelMode==labels) return
@@ -288,6 +351,7 @@ internal class PlannerMap(
             .put("properties",JSONObject().put("color",color)).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.longitude).put(point.latitude))))
         style?.getSourceAs<GeoJsonSource>("hent-beta-anchors")?.setGeoJson(collection(a))
     }
+    fun setArchiveRoute(route:RoadRoute?){if(activeRoute!==route){activeRoute=route;activeIndex=-1;navigationRoutes=emptyList();drawRoutes()}}
     fun setRoutes(plan:PlannedTour?,guidance:Guidance?,start:GeoPoint?,end:GeoPoint?){
         val next=if(guidance!=null)guidance.route else plan?.route
         val alternatives=guidance?.routes.orEmpty();val idx=guidance?.selected?:-1
