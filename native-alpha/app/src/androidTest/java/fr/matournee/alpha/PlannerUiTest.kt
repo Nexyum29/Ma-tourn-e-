@@ -51,7 +51,8 @@ class PlannerUiTest {
         capture("panneau.png")
         // The panel remains open, use settings to reach the new zone tools.
         rule.onNodeWithContentDescription("Configuration de la tournée").performClick()
-        rule.onNodeWithText("Paramètres").assertExists()
+        rule.onNodeWithText("Paramètres de la tournée").assertExists()
+        rule.onNodeWithText("Guidage vocal").assertDoesNotExist()
         rule.onNodeWithText("Sélectionner le secteur sur la carte").performScrollTo().performClick()
         rule.waitUntil(10_000){rule.onAllNodesWithText("Mon secteur").fetchSemanticsNodes().isNotEmpty()}
         rule.onNodeWithText("Bretagne entière · aucun filtre personnalisé").assertExists()
@@ -59,3 +60,4 @@ class PlannerUiTest {
         rule.onNodeWithText("Enregistrer le secteur").performClick()
     }
 }
+

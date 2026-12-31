@@ -116,7 +116,7 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
             }
         }
         Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f),shape=RoundedCornerShape(9.dp)){
-            Text("v30 RC5",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
+            Text("v30 RC6",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -290,11 +290,13 @@ internal fun HomeTourSheet(
         }
         if(remaining>0){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                Button(onClick=onOptimize,modifier=Modifier.weight(1f).height(48.dp).testTag("optimize-fixed"),shape=RoundedCornerShape(13.dp),
+                if(ui.plan==null)Button(onClick=onOptimize,modifier=Modifier.weight(1f).height(48.dp).testTag("optimize-fixed"),shape=RoundedCornerShape(13.dp),
                     enabled=ui.optimizing==null,contentPadding=PaddingValues(horizontal=4.dp)){
-                    Text(if(ui.plan==null)"Optimiser"else"Réoptimiser",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
+                    Text("Optimiser",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
                 }
-                FilledTonalButton(onClick=onLaunch,modifier=Modifier.weight(1f).height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp),
+                if(ui.plan!=null)Button(onClick=onLaunch,modifier=Modifier.weight(1f).height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp)){
+                    Text("➤ Lancer le GPS",fontWeight=FontWeight.Bold)
+                }else FilledTonalButton(onClick=onLaunch,modifier=Modifier.weight(1f).height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp),
                     contentPadding=PaddingValues(horizontal=4.dp)){
                     Text("➤ Lancer GPS",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
                 }

@@ -17,17 +17,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
 import org.json.JSONArray
+import org.json.JSONObject
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class PostalEntry(val code:String,val places:String,val point:GeoPoint)
+internal data class PostalEntry(val code:String,val places:String,val point:GeoPoint,val geometry:String?=null)
 internal object PostalCatalogue{
     fun load(context:Context):List<PostalEntry>{
         val a=JSONArray(context.assets.open("bretagne-postal.json").bufferedReader().use{it.readText()})
+        val shapes=runCatching{GZIPInputStream(context.assets.open("postal-areas.json.gz")).bufferedReader().use{JSONObject(it.readText())}}.getOrDefault(JSONObject())
         return (0 until a.length()).mapNotNull{i->
             val row=a.getJSONObject(i);val c=row.getString("code");val p=GeoPoint(row.getDouble("lat"),row.getDouble("lon"))
             val names=row.getJSONArray("places")
-            if(c.matches(Regex("\\d{5}"))&&p.valid)PostalEntry(c,(0 until names.length()).joinToString(", "){names.getString(it)},p)else null
+            if(c.matches(Regex("\\d{5}"))&&p.valid)PostalEntry(c,(0 until names.length()).joinToString(", "){names.getString(it)},p,shapes.optJSONObject(c)?.toString())else null
         }
     }
 }
@@ -42,7 +45,7 @@ internal fun PostalSectorPanel(initial:String,close:()->Unit,save:(String)->Unit
     val filtered=remember(entries,dept,query){entries.filter{it.code.startsWith(dept)&&(query.isBlank()||it.code.contains(query)||SearchRank.normalize(it.places).contains(SearchRank.normalize(query)))}}
     fun toggle(code:String){selected=if(code in selected)selected-code else selected+code}
     MotionDialog(close,DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize().padding(8.dp),shape=RoundedCornerShape(22.dp)){
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp),shape=RoundedCornerShape(22.dp)){
             Column(Modifier.fillMaxSize().padding(13.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){HentIconButton("back","Retour",close);Spacer(Modifier.width(10.dp));Text("Mon secteur",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
                 Text(if(selected.isEmpty())"Bretagne entière · aucun filtre personnalisé"else"${selected.size} codes postaux sélectionnés",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
@@ -52,8 +55,8 @@ internal fun PostalSectorPanel(initial:String,close:()->Unit,save:(String)->Unit
                         FilterChip(dept==key,{dept=key},{Text(title)})
                     }
                 }
-                PostalMap(filtered,selected,{toggle(it)},palette,Modifier.fillMaxWidth().weight(1.1f).clip(RoundedCornerShape(14.dp)))
-                Text("Repères = centres des communes, pas des limites officielles.",style=MaterialTheme.typography.labelSmall)
+                PostalMap(filtered,selected,{toggle(it)},palette,Modifier.fillMaxWidth().weight(1.5f).clip(RoundedCornerShape(14.dp)))
+                Text(if(entries.any{it.geometry!=null})"Contours indicatifs des communes · vert = sélectionné"else"Contours indisponibles · sélection par repère ou liste",style=MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     TextButton(onClick={selected=selected+filtered.map{it.code}}){Text("Tout sélectionner")}
                     TextButton(onClick={selected=selected-filtered.map{it.code}.toSet()}){Text("Tout désélect.")}
@@ -96,7 +99,8 @@ private fun PostalMap(entries:List<PostalEntry>,selected:Set<String>,toggle:(Str
             else TextButton(map::retry){Text("Réessayer")}
         }
         Surface(Modifier.align(Alignment.BottomCenter),color=MaterialTheme.colorScheme.surface.copy(alpha=.94f)){
-            Text("© OpenFreeMap · © OpenStreetMap",style=MaterialTheme.typography.labelSmall)
+            Text("© OpenFreeMap · © OpenStreetMap · geo.api.gouv.fr",style=MaterialTheme.typography.labelSmall)
         }
     }
 }
+

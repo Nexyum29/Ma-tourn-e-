@@ -117,7 +117,7 @@ internal class PlannerMap(
                 if(drawing!=null){onZonePoint(GeoPoint(p.latitude,p.longitude));return@addOnMapClickListener true}
                 val pixel = m.projection.toScreenLocation(p)
                 if(postal.isNotEmpty()){
-                    val feature=m.queryRenderedFeatures(pixel,"hent-postal-dot","hent-postal-label").firstOrNull()
+                    val feature=m.queryRenderedFeatures(pixel,"hent-postal-dot","hent-postal-label","hent-postal-fill").firstOrNull()
                     feature?.getStringProperty("code")?.let{onPostal(it);return@addOnMapClickListener true}
                 }
                 val index = overlay.hit(pixel.x, pixel.y)
@@ -189,6 +189,9 @@ internal class PlannerMap(
                 s.addLayer(CircleLayer("hent-zone-vertex","hent-zone-vertices").withProperties(circleRadius(6f),circleColor("#168D5C"),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
                 s.addSource(GeoJsonSource("hent-zone-labels", EMPTY))
                 s.addLayer(SymbolLayer("hent-zone-number","hent-zone-labels").withProperties(textField(org.maplibre.android.style.expressions.Expression.get("label")),textSize(16f),textColor("#168D5C"),textHaloColor("#FFFFFF"),textHaloWidth(2f),textAllowOverlap(true)))
+                s.addSource(GeoJsonSource("hent-postal-area", EMPTY))
+                s.addLayer(org.maplibre.android.style.layers.FillLayer("hent-postal-fill","hent-postal-area").withProperties(fillColor(org.maplibre.android.style.expressions.Expression.get("color")),fillOpacity(.42f)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-postal-border","hent-postal-area").withProperties(lineColor("#426B5A"),lineWidth(1f)))
                 s.addSource(GeoJsonSource("hent-postal", EMPTY))
                 s.addLayer(CircleLayer("hent-postal-dot","hent-postal").withProperties(circleRadius(7f),circleColor(org.maplibre.android.style.expressions.Expression.get("color")),circleStrokeColor("#FFFFFF"),circleStrokeWidth(1.5f)))
                 s.addLayer(SymbolLayer("hent-postal-label","hent-postal").withProperties(textField(org.maplibre.android.style.expressions.Expression.get("code")),textSize(11f),textOffset(arrayOf(0f,1.3f)),textColor("#17392D"),textHaloColor("#FFFFFF"),textHaloWidth(1.4f)))
@@ -212,6 +215,7 @@ internal class PlannerMap(
                 drawPostal()
                 drawAnchors()
                 overlay.invalidate()
+                _status.value=MapStatus.READY
             } catch (_: Exception) { _status.value = MapStatus.FAILED }
         }
         handler.postDelayed({ if (!destroyed && generation == token && _status.value == MapStatus.LOADING) _status.value = MapStatus.FAILED }, 16000)
@@ -295,7 +299,14 @@ internal class PlannerMap(
     private fun geoFeature(p:GeoPoint,properties:JSONObject)=JSONObject().put("type","Feature").put("properties",properties)
         .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(p.longitude).put(p.latitude)))
     private fun drawPostal(){
-        val features=JSONArray();postal.forEach{features.put(geoFeature(it.point,JSONObject().put("code",it.code).put("color",if(it.code in postalSelected)"#178553"else"#8999A6")))}
+        val features=JSONArray();val polygons=JSONArray()
+        postal.forEach{
+            val properties=JSONObject().put("code",it.code).put("color",if(it.code in postalSelected)"#168D5C"else"#9EACB5")
+            if(it.geometry!=null)runCatching{polygons.put(JSONObject().put("type","Feature").put("properties",properties).put("geometry",JSONObject(it.geometry)))}
+            // Point centres only for missing boundaries; all codes remain available in the list.
+            if(it.geometry==null||it.code in postalSelected)features.put(geoFeature(it.point,properties))
+        }
+        style?.getSourceAs<GeoJsonSource>("hent-postal-area")?.setGeoJson(collection(polygons))
         style?.getSourceAs<GeoJsonSource>("hent-postal")?.setGeoJson(collection(features))
     }
     fun setPostal(entries:List<PostalEntry>,selected:Set<String>){if(postal!=entries||postalSelected!=selected){postal=entries;postalSelected=selected;drawPostal()}}
@@ -323,7 +334,7 @@ internal class PlannerMap(
         val bearing=if(nav)value?.bearing?:displayBearing else null
         if(value==fix&&point==displayPoint&&bearing==displayBearing&&nav==navigation)return
         fix=value; displayPoint=point;displayBearing=bearing;navigation=nav
-        overlay.setVehicle(point?.let { LatLng(it.latitude, it.longitude) },bearing,nav)
+        overlay.setVehicle(point?.let { LatLng(it.latitude, it.longitude) },bearing,nav,value?.elapsedNanos?:0L)
         drawPoints()
     }
     private fun pointJson(p: GeoPoint?): String = if (p == null || !p.valid) EMPTY else
@@ -331,7 +342,7 @@ internal class PlannerMap(
             JSONObject().put("type", "Feature").put("properties", JSONObject()).put("geometry",
                 JSONObject().put("type", "Point").put("coordinates", JSONArray().put(p.longitude).put(p.latitude))))).toString()
     private fun drawPoints() {
-        style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(if(navigation&&displayBearing!=null)null else displayPoint))
+        style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(if(navigation)null else displayPoint))
         style?.getSourceAs<GeoJsonSource>("hent-alpha-preview")?.setGeoJson(pointJson(pending))
     }
     private fun lineFeature(route: RoadRoute, index: Int): JSONObject {
@@ -367,13 +378,13 @@ internal class PlannerMap(
         if(fix==null||fix.accuracy>65||guidance?.following!=true||fix.elapsedNanos<=lastFollowFix)return
         val m=map?:return
         val first=lastFollowFix==0L
-        val interval=if(first)650L else ((fix.elapsedNanos-lastFollowFix)/1_000_000L).coerceIn(350L,1100L)
+        val interval=if(first)650L else ((fix.elapsedNanos-lastFollowFix)/1_000_000L).coerceIn(250L,1600L)
         lastFollowFix=fix.elapsedNanos
         val current=m.cameraPosition
         val heading=fix.bearing?.toDouble()?.let{b->if(first)b else (current.bearing+(((b-current.bearing+540)%360)-180)*.75+360)%360}?:current.bearing
         val point=DisplayLocation.roadPoint(fix,guidance.progress)
-        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.latitude,point.longitude))
-            .zoom(if(first)17.0 else current.zoom).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),interval.toInt())
+        m.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.latitude,point.longitude))
+            .zoom(if(first)17.0 else current.zoom).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),interval.toInt(),false,null)
     }
     private var viewportBottom=0
     fun setViewportPadding(bottom:Int){

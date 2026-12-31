@@ -48,6 +48,26 @@ class NetworkContractTest {
         val hits=Geocoding.search("decath st martin","all",GeoPoint(48.57,-3.86),setOf("29600"))
         assertTrue("Décathlon Saint-Martin-des-Champs missing from prefix search",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("decathlon")&&it.name.contains("29600")&&SearchRank.normalize(it.name).contains("saint martin des champs")})
     }
+    @Test fun regionalCatalogueAndPostalShapes(){
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        assertTrue("Regional OSM index missing",LocalPoiIndex.count(context)>5000)
+        val rows=PostalCatalogue.load(context)
+        assertTrue("Postal geometry missing",rows.count{it.geometry!=null}>400)
+        assertNotNull(rows.firstOrNull{it.code=="29600"}?.geometry)
+        val near=GeoPoint(48.57,-3.86)
+        val hits=LocalPoiIndex.suggest(context,"decath st martin",near,setOf("29600"),"all")
+        assertTrue("Regional prefix index missing Décathlon",hits.any{SearchRank.normalize(it.name).contains("decathlon")})
+        assertTrue(LocalPoiIndex.suggest(context,"decath st martin",near,setOf("75001"),"all").isEmpty())
+    }
+    @Test fun madeleineBusinessAndAddress()=runBlocking{
+        Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
+        val center=GeoPoint(48.58,-3.83)
+        val hits=Geocoding.search("tabac de la madeleine morlaix","all",center,setOf("29600","29410"))
+        assertTrue("Missing Tabac de la Madeleine",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("tabac de la madeleine")&&it.name.contains("29600")})
+        assertFalse("Unrelated nurse practice",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("infirmier")})
+        val address=Geocoding.search("4 Bellevue de la Madeleine Morlaix","address",center,setOf("29410","29600"))
+        assertTrue("Exact street number missing",address.any{SearchRank.normalize(it.name).startsWith("4 bellevue de la madeleine")&&it.name.contains("29600")})
+    }
     @Test fun verifiedRegistryAliasRejectsWrongBranches(){
         val json=JSONObject("""{"results":[{"matching_etablissements":[{"siret":"99999999900001","etat_administratif":"A","code_postal":"29410","latitude":"48.50","longitude":"-3.87"},{"siret":"33864748000049","etat_administratif":"F","code_postal":"29410","latitude":"48.50","longitude":"-3.87"}],"siege":{"siret":"33864748000049","etat_administratif":"A","code_postal":"29410","coordonnees":"48.51,-3.86"}}]}""")
         val hit=Geocoding.registeredAlias(json,"33864748000049","29410","Super U","ZA de la Justice 29410 Pleyber-Christ")

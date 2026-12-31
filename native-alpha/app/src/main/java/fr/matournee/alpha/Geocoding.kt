@@ -2,6 +2,8 @@ package fr.matournee.alpha
 
 import android.content.Context
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 import org.json.JSONArray
@@ -13,8 +15,41 @@ import java.util.Locale
 import kotlin.math.*
 
 internal object SearchRank {
+    private val marks=Regex("\\p{M}+")
+    private val separators=Regex("[^a-z0-9]+")
+    private val st=Regex("\\bst\\b")
+    private val ste=Regex("\\bste\\b")
     fun normalize(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"),"").replace(Regex("[^a-z0-9]+")," ").trim().replace(Regex("\\bst\\b"),"saint").replace(Regex("\\bste\\b"),"sainte")
+        .replace(marks,"").replace(separators," ").trim().replace(st,"saint").replace(ste,"sainte")
+    private val articles=setOf("de","du","des","la","le","les","l","d","et","au","aux","en","a","sur")
+    fun terms(s:String)=normalize(s).split(' ').filter{it.isNotBlank()&&it !in articles}
+    fun tokenMatches(term:String,word:String)=term==word||(term.length>=3&&!term.all(Char::isDigit)&&word.startsWith(term))
+    fun oneEdit(a:String,b:String):Boolean{
+        if(a.length<5||b.length<4||a.any(Char::isDigit)||b.any(Char::isDigit)||kotlin.math.abs(a.length-b.length)>1)return false
+        var i=0;var j=0;var errors=0
+        while(i<a.length&&j<b.length){
+            if(a[i]==b[j]){i++;j++}
+            else{if(++errors>1)return false;if(a.length>=b.length)i++;if(b.length>=a.length)j++}
+        }
+        return errors+(a.length-i)+(b.length-j)<=1
+    }
+    fun coverage(query:String,label:String):Double{
+        val q=terms(query);val l=terms(label)
+        if(q.isEmpty())return 0.0
+        return q.count{t->l.any{tokenMatches(t,it)}}.toDouble()/q.size
+    }
+    fun professionMatches(query:String,item:Candidate):Boolean{
+        val name=item.nameOnly.ifBlank{item.name.substringBefore(",")}
+        val named="$name ${item.searchAliases}"
+        val q=terms(query)
+        if(q.isEmpty())return true
+        val candidateTerms=terms("$name ${item.searchAliases} ${item.name}")
+        val nameTerms=terms(named)
+        val matching=q.count{term->candidateTerms.any{tokenMatches(term,it)}}
+        // All significant words must be present somewhere, and at least one
+        // belongs to the establishment's name or known activity, not just its street.
+        return matching==q.size&&q.any{t->nameTerms.any{tokenMatches(t,it)}}
+    }
     fun match(query: String, label: String): Double {
         val q=normalize(query); val l=normalize(label)
         if(q.isBlank()||l.isBlank()) return 0.0
@@ -28,11 +63,16 @@ internal object SearchRank {
     }
     fun rank(query: String, item: Candidate, center: GeoPoint?): Double {
         val dist=if(center==null) 0.0 else distanceMeters(center,item.point)/1000.0
-        return max(match(query,item.name),match(query,item.nameOnly))*.82 + .18/(1+dist/12) - (if(item.approximate) .04 else 0.0) + (if(item.localLabel=="Favori") .045 else if(item.localLabel.isNotEmpty()) .025 else 0.0)
+        val literal=max(match(query,item.name),match(query,item.nameOnly))
+        val coverage=coverage(query,"${item.name} ${item.searchAliases}")
+        val score=if(query.isBlank())literal else literal*.65+coverage*.35
+        val number=Regex("^\\d{1,4}(?: (?:bis|ter))?\\b").find(normalize(query))?.value
+        val numberBias=if(number!=null&&!item.isPro){if(normalize(item.name).startsWith("$number ")) .12 else -.23}else 0.0
+        return score*.86 + .14/(1+dist/12)+numberBias - (if(item.approximate) .04 else 0.0) + (if(item.localLabel=="Favori") .045 else if(item.localLabel.isNotEmpty()) .025 else 0.0)
     }
     fun deduplicate(query: String, rows: List<Candidate>, center: GeoPoint?): List<Candidate> {
         val result=ArrayList<Candidate>()
-        for(item in rows.sortedByDescending {rank(query,it,center)}) {
+        for(item in rows.map{it to rank(query,it,center)}.sortedByDescending{it.second}.map{it.first}) {
             if(result.any { old ->
                 val sameText=normalize(old.name)==normalize(item.name)
                 val oldName=normalize(old.nameOnly);val name=normalize(item.nameOnly)
@@ -40,6 +80,7 @@ internal object SearchRank {
                 (sameText && near<150) || (old.isPro && item.isPro && oldName.isNotBlank() && name==oldName && near<90)
             }) continue
             result.add(item)
+            if(result.size==20)break
         }
         return result.take(20)
     }
@@ -51,6 +92,8 @@ internal object Geocoding {
     private data class Town(val name: String, val code: String, val center: GeoPoint)
     private data class Ref(val name: String, val address: String, val keys: String, val siret:String?=null)
     private val refs = listOf(
+        // Trading name verified at the user-provided address; coordinates from the public registry or BAN.
+        Ref("Tabac de la Madeleine","4 Bellevue de la Madeleine 29600 Morlaix","tabac bar presse buraliste madeleine morlaix","40250476500023"),
         Ref("SB Décoration","2 Rue de la Villeneuve 29600 Morlaix","sb decoration sophie bozec tapissier morlaix"),
         Ref("Marionnaud","23 Grand Rue 29600 Morlaix","marionnaud morlaix parfumerie institut beauté"),
         Ref("Exatourne Groupe","13 Rue de Paris 29600 Morlaix","exatourne groupe morlaix electromenager"),
@@ -68,9 +111,11 @@ internal object Geocoding {
         Ref("Gémo","Rue des Kerelisa 29600 Saint-Martin-des-Champs","gemo saint martin des champs morlaix"),
         Ref("Servimedia","6 Domaine Artisanal de la Justice 29410 Pleyber-Christ","servimedia publicite pleyber christ")
     )
+    @Volatile private var appContext:Context?=null
     @Volatile private var towns = emptyList<Town>()
     @Volatile private var backoffUntil = 0L
     fun initialize(context: Context) {
+        appContext=context.applicationContext
         if(towns.isNotEmpty()) return
         runCatching {
             val a=JSONArray(context.assets.open("bretagne-postal.json").bufferedReader().use {it.readText()})
@@ -83,21 +128,34 @@ internal object Geocoding {
     private fun encode(s: String)=URLEncoder.encode(s,"UTF-8")
     private data class Cached(val at:Long,val body:String)
     private val cache=ConcurrentHashMap<String,Cached>()
+    private val requestSlots=Semaphore(5)
     // One short local cache for repeated keystrokes, no persistent address history.
     private fun cleanValue(value:String)=value.trim().takeUnless{it.isBlank()||it=="null"||it=="[PROTÉGÉ]"}.orEmpty()
     private fun nameQuery(q:String):String {
         val clean=SearchRank.normalize(q.replace(Regex(POSTAL_RE)," "))
         val street=Regex("^(.{3,}?)\\s+(?:\\d+\\s+)?(?:rue|avenue|place|boulevard|route|impasse|allee|quai|chemin)\\s+.+$").find(clean)?.groupValues?.get(1)?:clean
-        val category=setOf("boulangerie","patisserie","chocolaterie","chocolatier","glacier","magasin","entreprise","societe","commerce","restaurant","garage","parfumerie","institut","pharmacie","tabac","supermarche")
-        val rest=street.split(' ').filter{it !in category}.joinToString(" ")
-        return if(rest.length>=3)rest else street
+        return street
     }
+    private val categoryCodes=mapOf(
+        "tabac" to "47.26Z","buraliste" to "47.26Z","presse" to "47.62Z","boulangerie" to "10.71C","patisserie" to "10.71D",
+        "pharmacie" to "47.73Z","coiffeur" to "96.02A","coiffure" to "96.02A","garage" to "45.20A","fleuriste" to "47.76Z",
+        "restaurant" to "56.10A","bar" to "56.30Z","supermarche" to "47.11D","boucherie" to "47.22Z","opticien" to "47.78A",
+        "veterinaire" to "75.00Z","ambulance" to "86.90A","dentiste" to "86.23Z","infirmier" to "86.90D"
+    )
+    private fun categories(query:String):Set<String>{
+        val words=SearchRank.terms(query)
+        val exact=words.mapNotNull{categoryCodes[it]}.toSet()
+        // A bar-tabac should match the tobacco business even if its registered activity is tabac.
+        return if("47.26Z" in exact) setOf("47.26Z") else exact
+    }
+    private fun activityAliases(code:String)=categoryCodes.filterValues{it==code}.keys.joinToString(" ")
+    fun regionalSuggestions(query:String,center:GeoPoint?,codes:Set<String>,index:String)=appContext?.let{LocalPoiIndex.suggest(it,query,center,codes,index)}.orEmpty()
     private fun get(url: String): JSONObject {
         cache[url]?.takeIf{System.currentTimeMillis()-it.at<90_000}?.let{return JSONObject(it.body)}
         val c=URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout=7000;c.readTimeout=10000;c.instanceFollowRedirects=false;c.useCaches=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc5")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc6")
             val status=c.responseCode
             if (status==429 && url.startsWith(DIRECTORY)) backoffUntil=System.currentTimeMillis()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:5)*1000
             if(status !in 200..299) error("Service indisponible")
@@ -159,7 +217,7 @@ internal object Geocoding {
     }
     private fun geo(query: String, index: String, center: GeoPoint?, codes: Set<String> = emptySet()): List<Candidate> {
         val bias=center?.takeIf{it.valid}?.let{String.format(Locale.US,"&lat=%.5f&lon=%.5f",it.latitude,it.longitude)}.orEmpty()
-        val filter=if(codes.size in 1..25) "&postcode="+encode(codes.joinToString(",")) else ""
+        val filter=if(codes.size==1) "&postcode="+encode(codes.first()) else ""
         return candidates(get(BASE+"search?index=$index&autocomplete=1&limit=18&q="+encode(query)+bias+filter),index=="poi")
             .filter { codes.isEmpty() || postal(it.name)?.let { code -> code in codes } == true }
     }
@@ -207,37 +265,47 @@ internal object Geocoding {
             }
         }else null
         val townCodes=scope?.let{ t->towns.filter{it.name==t.name}.map{it.code}.toSet() }.orEmpty()
-        val requested=when{explicit.isNotEmpty()->explicit;townCodes.isNotEmpty()&&index!="address"->townCodes;else->allowedCodes}
+        val requested=when{explicit.isNotEmpty()->explicit;townCodes.isNotEmpty()->townCodes;else->allowedCodes}
         val codes=if(allowedCodes.isEmpty())requested else if(requested.isEmpty())allowedCodes else requested.intersect(allowedCodes)
         if(requested.isNotEmpty()&&codes.isEmpty())return@supervisorScope emptyList()
         val bias=scope?.center?.takeIf{it.valid}?:center
         val brand=scope?.let{text.removeSuffix(partial?:it.name).trim()}?:query
         val rawShort=nameQuery(brand).ifBlank{brand}
         val short=expandKnownPrefix(rawShort,codes)
+        val cat=categories(rawShort)
+        val specific=SearchRank.terms(rawShort).filter{it !in categoryCodes}.joinToString(" ")
         val canonical=scope?.let{"$short ${it.name}"}?:short
         val tasks=mutableListOf<Deferred<List<Candidate>?>>()
-        fun task(block:suspend ()->List<Candidate>) { tasks.add(async(Dispatchers.IO) { try{block()}catch(e:CancellationException){throw e}catch(_:Exception){null} }) }
-        if(index!="poi") task {geo(query,"address",bias,if(index=="all")allowedCodes.takeIf{explicit.isEmpty()}?:codes else codes)}
+        fun task(block:suspend ()->List<Candidate>) { tasks.add(async(Dispatchers.IO) { try{requestSlots.withPermit{block()}}catch(e:CancellationException){throw e}catch(_:Exception){null} }) }
+        if(index!="poi") task {geo(query,"address",bias,codes).ifEmpty{if(text!=query)geo(text,"address",bias,codes)else emptyList()}}
         if(index!="address") {
             // Query the three independent official indexes; after empty results
             // retry the short brand, not every prefix or every postal code.
             task {geo(canonical,"poi",bias,codes).ifEmpty{if(short!=canonical)geo(short,"poi",bias,codes)else if(query!=canonical)geo(query,"poi",bias,codes)else emptyList()}}
             task {complete(canonical,bias,codes).ifEmpty{if(short!=canonical)complete(short,bias,codes)else if(query!=canonical)complete(query,bias,codes)else emptyList()}}
-            task {companies(short,bias,codes,query).ifEmpty{if(short!=rawShort)companies(rawShort,bias,codes,query)else if(short!=brand)companies(brand,bias,codes,query)else emptyList()}}
+            task {
+                val primary=companies(short,bias,codes,query)
+                val strong=primary.any{SearchRank.professionMatches(rawShort,it)}
+                if(!strong&&cat.isNotEmpty()&&specific.length>=3){
+                    // Registry name may be the owner, while the trading name is in the street or activity.
+                    primary+companies(specific,bias,codes,query,cat)
+                }else if(primary.isEmpty()&&short!=rawShort)companies(rawShort,bias,codes,query)
+                else primary
+            }
         }
-        val referenceTask:Deferred<List<Candidate>>?=if(index!="address")async<List<Candidate>>(Dispatchers.IO){try{reference(query,bias,codes)}catch(e:CancellationException){throw e}catch(_:Exception){emptyList<Candidate>()}}else null
+        val referenceTask:Deferred<List<Candidate>>?=if(index!="address")async<List<Candidate>>(Dispatchers.IO){try{requestSlots.withPermit{reference(query,bias,codes)}}catch(e:CancellationException){throw e}catch(_:Exception){emptyList<Candidate>()}}else null
         val batches=tasks.awaitAll();val references=referenceTask?.await().orEmpty()
         if(batches.all{it==null}&&references.isEmpty())error("Recherche indisponible")
         val merged=(batches.filterNotNull().flatten()+references).filter{ item->index=="address"||!item.isPro||
-            (SearchRank.match(query,item.name)>=.4||SearchRank.match(rawShort,item.nameOnly)>=.62||SearchRank.match(short,item.nameOnly)>=.85)&&
+            (SearchRank.professionMatches(rawShort,item)||SearchRank.professionMatches(short,item))&&
             (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" ")) }
         SearchRank.deduplicate(query,merged,bias).also(::rememberResults)
     }
-    private fun companies(brand:String,center:GeoPoint?,codes:Set<String>,fullQuery:String):List<Candidate>{
+    private fun companies(brand:String,center:GeoPoint?,codes:Set<String>,fullQuery:String,activity:Set<String> = emptySet()):List<Candidate>{
         if(System.currentTimeMillis()<backoffUntil)error("Recherche entreprises temporairement limitée")
         val nearDept=center?.let{c->towns.minByOrNull{distanceMeters(c,it.center)}?.takeIf{distanceMeters(c,it.center)<60_000}?.code?.take(2)}
         val filter=when{codes.size in 1..50->"&code_postal="+encode(codes.joinToString(","));codes.size>50->"&departement="+encode(codes.map{it.take(2)}.distinct().joinToString(","));nearDept!=null->"&departement="+nearDept;else->""}
-        val base=DIRECTORY+"?etat_administratif=A&per_page=25&limite_matching_etablissements=80&minimal=true&include=siege,matching_etablissements&q="+encode(brand)
+        val base=DIRECTORY+"?etat_administratif=A&per_page=25&limite_matching_etablissements=80&minimal=true&include=siege,matching_etablissements&q="+encode(brand)+(if(activity.isEmpty())""else "&activite_principale="+encode(activity.joinToString(",")))
         val local=get(base+filter).optJSONArray("results")?:JSONArray()
         val a=if(local.length()==0&&codes.isEmpty()&&filter.isNotEmpty())get(base).optJSONArray("results")?:JSONArray()else local
         val result=ArrayList<Candidate>();var fallbackCount=0
@@ -254,21 +322,25 @@ internal object Geocoding {
                 val enseignes=e.optJSONArray("liste_enseignes")?:JSONArray()
                 val names=((0 until enseignes.length()).map{enseignes.optString(it)}+listOf(e.optString("nom_commercial"),e.optString("enseigne"),e.optString("enseigne_1"),e.optString("enseigne_2"),e.optString("enseigne_3"),u.optString("nom_complet"),u.optString("nom_raison_sociale")))
                     .filter{it.isNotBlank()&&it!="null"&&!it.contains("PROTÉGÉ")}
-                val name=names.maxByOrNull{SearchRank.match(brand,it)}?:continue
-                if(SearchRank.match(brand,name)<.5&&SearchRank.match(fullQuery,"$name $address")<.57)continue
+                val name=names.maxByOrNull{SearchRank.match(fullQuery,it)}?:continue
+                val ape=cleanValue(e.optString("activite_principale")).ifBlank{cleanValue(u.optString("activite_principale"))}.ifBlank{activity.singleOrNull().orEmpty()}
+                val aliases=(names+activityAliases(ape)).joinToString(" ")
+                if(activity.isNotEmpty()&&ape !in activity)continue
+                val record=Candidate(GeoPoint(0.0,0.0),"$name, $address",true,false,name,searchAliases=aliases)
+                if(!SearchRank.professionMatches(brand,record)&&!(activity.isNotEmpty()&&SearchRank.coverage(brand,address)==1.0))continue
                 val p=registryPoint(e)
-                if(p.valid)result.add(Candidate(p,"$name, $address",true,false,name))
+                if(p.valid)result.add(Candidate(p,"$name, $address",true,false,name,searchAliases=aliases))
                 else if(fallbackCount<4&&pc.length==5) {
                     fallbackCount++
                     val hit=runCatching{geo(address,"address",center,setOf(pc)).firstOrNull{SearchRank.match(address,it.name)>.62}}.getOrNull()
-                    if(hit!=null&&addressNumberMatches(address,hit.name))result.add(Candidate(hit.point,"$name, $address",true,true,name))
+                    if(hit!=null&&addressNumberMatches(address,hit.name))result.add(Candidate(hit.point,"$name, $address",true,true,name,searchAliases=aliases))
                 }
             }
         }
         return result.take(40)
     }
     private fun registryPoint(e:JSONObject):GeoPoint {
-        val point=GeoPoint(e.optDouble("latitude"),e.optDouble("longitude"))
+        val point=GeoPoint(e.optDouble("latitude",e.optDouble("lat")),e.optDouble("longitude",e.optDouble("long",e.optDouble("lon"))))
         if(point.valid && point!=GeoPoint(0.0,0.0))return point
         val xy=cleanValue(e.optString("coordonnees")).split(',')
         val fallback=GeoPoint(xy.getOrNull(0)?.trim()?.toDoubleOrNull()?:Double.NaN,xy.getOrNull(1)?.trim()?.toDoubleOrNull()?:Double.NaN)
@@ -295,16 +367,16 @@ internal object Geocoding {
         return SearchRank.normalize(result).startsWith("$number ")
     }
     private fun reference(query:String,center:GeoPoint?,codes:Set<String>):List<Candidate>{
-        val matching=refs.filter{SearchRank.match(query.replace(Regex(POSTAL_RE)," "),it.keys)>=.64&&(codes.isEmpty()||postal(it.address)?.let { code -> code in codes } == true)}.take(4)
+        val matching=refs.filter{(SearchRank.coverage(query.replace(Regex(POSTAL_RE)," "),it.keys)==1.0||SearchRank.match(query.replace(Regex(POSTAL_RE)," "),it.keys)>=.64)&&(codes.isEmpty()||postal(it.address)?.let { code -> code in codes } == true)}.take(4)
         return matching.mapNotNull{ref->
             val code=postal(ref.address)?:return@mapNotNull null
             if(ref.siret!=null&&System.currentTimeMillis()>=backoffUntil){
                 val data=runCatching{get(DIRECTORY+"?minimal=true&include=siege,matching_etablissements&q="+ref.siret)}.getOrNull()
                 val hit=data?.let{registeredAlias(it,ref.siret,code,ref.name,ref.address)}
-                if(hit!=null)return@mapNotNull hit
+                if(hit!=null)return@mapNotNull hit.copy(searchAliases=ref.keys)
             }
             val found=runCatching{geo(ref.address,"address",center,setOf(code)).firstOrNull{SearchRank.match(ref.address,it.name)>=.65&&addressNumberMatches(ref.address,it.name)}}.getOrNull()?:return@mapNotNull null
-            Candidate(found.point,"${ref.name}, ${ref.address}",true,true,ref.name)
+            Candidate(found.point,"${ref.name}, ${ref.address}",true,true,ref.name,searchAliases=ref.keys)
         }
     }
     suspend fun reverse(point:GeoPoint):String?=withContext(Dispatchers.IO){

@@ -44,6 +44,22 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var vehiclePosition:LatLng?=null
     private var vehicleBearing:Float?=null
     private var navigation=false
+    private var vehicleTarget:LatLng?=null
+    private var vehicleStart:LatLng?=null
+    private var headingStart:Float?=null
+    private var headingTarget:Float?=null
+    private var motionStart=0L
+    private var motionDuration=0L
+    private var lastFixTime=0L
+    private fun updateVehicle(now:Long):Boolean{
+        val end=vehicleTarget?:return false
+        val start=vehicleStart?:end
+        val fraction=if(motionDuration<=0)1.0 else ((now-motionStart).toDouble()/motionDuration).coerceIn(0.0,1.0)
+        vehiclePosition=LatLng(start.latitude+(end.latitude-start.latitude)*fraction,start.longitude+(end.longitude-start.longitude)*fraction)
+        val a=headingStart;val b=headingTarget
+        vehicleBearing=if(a!=null&&b!=null)((a+(((b-a+540)%360)-180)*fraction+360)%360).toFloat() else b
+        return fraction<1.0
+    }
     private var lastDraw=0L
     private var framePending=false
     private val candidates = (0..14).flatMap { ring ->
@@ -69,10 +85,28 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     fun frame(){
         if(framePending)return
         framePending=true
-        val wait=(32L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
+        val wait=(16L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
         if(wait==0L)postInvalidateOnAnimation()else postInvalidateDelayed(wait)
     }
-    fun setVehicle(point:LatLng?,bearing:Float?,nav:Boolean){vehiclePosition=point;vehicleBearing=bearing;navigation=nav;frame()}
+    fun setVehicle(point:LatLng?,bearing:Float?,nav:Boolean,fixNanos:Long=0L){
+        val now=SystemClock.uptimeMillis()
+        if(point==vehicleTarget&&bearing==headingTarget&&nav==navigation)return
+        updateVehicle(now)
+        val from=vehiclePosition
+        val moving=nav&&navigation&&point!=null&&from!=null&&distanceMeters(GeoPoint(from.latitude,from.longitude),GeoPoint(point.latitude,point.longitude))<110
+        val cadence=if(lastFixTime>0&&fixNanos>lastFixTime)((fixNanos-lastFixTime)/1_000_000L).coerceIn(250L,1600L)else 650L
+        if(fixNanos>lastFixTime)lastFixTime=fixNanos
+        vehicleStart=if(moving)from else point
+        vehicleTarget=point
+        headingStart=if(moving)vehicleBearing else bearing
+        headingTarget=bearing
+        motionStart=now
+        motionDuration=if(moving)cadence else 0L
+        navigation=nav
+        if(point==null){vehiclePosition=null;vehicleBearing=null;lastFixTime=0L}
+        else updateVehicle(now)
+        frame()
+    }
     fun updateBounds(rect: RectF, exclusions: List<RectF>) {
         if(area!=rect || blocked!=exclusions) {area=RectF(rect);blocked=exclusions.map{RectF(it)};invalidate()}
     }
@@ -106,6 +140,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         framePending=false;lastDraw=SystemClock.uptimeMillis()
+        val moving=updateVehicle(lastDraw)
         val map=nativeMap()?:return
         if(width<=0||height<=0)return
         val projection=map.projection
@@ -180,8 +215,14 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         }
         // Native vehicle arrow, scaled with zoom. Rotate against the actual
         // projected direction, including map bearing and perspective.
-        if(navigation)vehiclePosition?.let{v->vehicleBearing?.let{bearing->
+        if(navigation)vehiclePosition?.let{v->
+            val bearing=vehicleBearing
             val p=projection.toScreenLocation(v)
+            if(bearing==null&&p.x.isFinite()&&p.y.isFinite()&&viewport.contains(p.x,p.y)){
+                paint.style=Paint.Style.FILL;paint.color=Color.WHITE;canvas.drawCircle(p.x,p.y,10*dp,paint)
+                paint.color=Color.rgb(16,109,219);canvas.drawCircle(p.x,p.y,7*dp,paint)
+            }
+            if(bearing!=null){
             if(p.x.isFinite()&&p.y.isFinite()&&viewport.contains(p.x,p.y)){
                 val rad=Math.toRadians(bearing.toDouble());val lat=v.latitude+cos(rad)*0.00015
                 val lon=v.longitude+sin(rad)*0.00015/cos(Math.toRadians(v.latitude)).coerceAtLeast(.08)
@@ -198,5 +239,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         }}
         canvas.restore()
         hits=drawn.map{Hit(it.stop.index,it.badge,it.label)}
+        if(moving&&isShown)frame()
     }
 }
+

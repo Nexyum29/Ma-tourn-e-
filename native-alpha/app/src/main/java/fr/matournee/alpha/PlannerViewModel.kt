@@ -377,11 +377,11 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         searchJob=viewModelScope.launch{
             val allowed=if(extendZone)emptySet() else _ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet().ifEmpty{SearchZone.bretagne}
             val bias=stops.value.lastOrNull{it.status=="pending"}?.point?:center
-            val local=withContext(Dispatchers.Default){SearchRank.deduplicate(query,LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)+Geocoding.cachedSuggestions(query,bias,allowed,mode),bias)}
+            val local=withContext(Dispatchers.Default){SearchRank.deduplicate(query,LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)+Geocoding.cachedSuggestions(query,bias,allowed,mode)+Geocoding.regionalSuggestions(query,bias,allowed,mode),bias)}
             if(token!=searchToken)return@launch
             _ui.update{it.copy(results=local)}
             if(query.trim().length<3)return@launch
-            delay(250)
+            delay(350)
             try{
                 val found=Geocoding.search(query,mode,bias,allowed)
                 if(token==searchToken)_ui.update{it.copy(results=SearchRank.deduplicate(query,local+found,bias),searching=false)}

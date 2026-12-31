@@ -88,6 +88,7 @@ internal fun PlannerScreen(
     }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var tourSettings by rememberSaveable{mutableStateOf(false)}
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var archiveOpen by rememberSaveable { mutableStateOf(false) }
@@ -293,7 +294,7 @@ internal fun PlannerScreen(
                         }
                     }
                 }else HomeTourSheet(stops,ui,sheetLevel,{sheetLevel=it},
-                    onConfig={closeSearch();settingsOpen=true},onHistory={historyOpen=true},
+                    onConfig={closeSearch();tourSettings=true;settingsOpen=true},onHistory={historyOpen=true},
                     onOptimize={if(ui.departure==null&&location.fresh()==null)recenter();model.optimize(location.fresh())},
                     onLaunch={if(location.fresh()==null)recenter();model.startNavigation(location.fresh())},
                     onArchive={archiveOpen=true},onSelect={closeSearch();model.select(it.id);map.center(it.point)},onMove=model::moveStopTo,
@@ -328,7 +329,7 @@ internal fun PlannerScreen(
         )
     }
     ui.optimizing?.let{RoutingAnimation(it,remaining,!ui.committing,model::cancelOptimization)}
-    if(menuOpen)HentMenu(account,close={menuOpen=false},onAccount={menuOpen=false;accountOpen=true},onSettings={menuOpen=false;settingsOpen=true},
+    if(menuOpen)HentMenu(account,close={menuOpen=false},onAccount={menuOpen=false;accountOpen=true},onSettings={menuOpen=false;tourSettings=false;settingsOpen=true},
         onHistory={menuOpen=false;historyOpen=true},onStats={menuOpen=false;statsOpen=true},onNew={menuOpen=false;if(stops.isEmpty())openSearch() else archiveOpen=true},
         onAbout={menuOpen=false;infoOpen=true},onUpdate={menuOpen=false;updateOpen=true;scope.launch{checkUpdate(false)}})
     if(updateOpen)UpdatePanel(update,updateMessage,updateChecking,{scope.launch{checkUpdate(false)}},{updateOpen=false})
@@ -344,7 +345,7 @@ internal fun PlannerScreen(
         confirmButton={Button(onClick={reuseId=null;historyOpen=false;model.reuseArchive(id,archiveCurrent=stops.isNotEmpty());sheetLevel=1}){Text("Reprendre")}},
         dismissButton={TextButton(onClick={reuseId=null}){Text("Annuler")}})}
     if(accountOpen)AccountPanel(model,close={accountOpen=false},restart=restart,google=google)
-    if(settingsOpen) SettingsPanel(ui,model,display,close={settingsOpen=false},pick={purpose->model.choosePoint(purpose);settingsOpen=false},
+    if(settingsOpen) SettingsPanel(ui,model,display,tourSettings,close={settingsOpen=false},pick={purpose->model.choosePoint(purpose);settingsOpen=false},
         archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true},appearance={settingsOpen=false;appearanceOpen=true},postal={settingsOpen=false;postalOpen=true},zones={settingsOpen=false;zoneOpen=true})
     if(postalOpen) PostalSectorPanel(ui.postcodeFilter,close={postalOpen=false},save={model.settings(ui.defaultService,it);postalOpen=false},palette=palette)
     if(zoneOpen) ZonePanel(ui.zones,close={zoneOpen=false},create={zoneOpen=false;model.startZone()},edit={zoneOpen=false;model.editZone(it)},move=model::reorderZone,remove=model::deleteZone)
@@ -355,7 +356,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC5 : recherche prédictive, panneaux tactiles et navigation améliorée. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC6 : recherche prédictive, panneaux tactiles et navigation améliorée. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -502,6 +503,7 @@ private fun InlineAddressSearch(model:PlannerViewModel,ui:PlannerUi,active:Boole
                     modifier=Modifier.heightIn(min=37.dp)){
                     Text(if(extendZone)"France entière · Revenir à ma zone"else(if(ui.postcodeFilter.isBlank())"Bretagne"else"Mon secteur")+" · Étendre à toute la France",fontSize=12.sp)
                 }
+                if(ui.results.any{it.localLabel=="OpenStreetMap"})Text("Sources locales : © OpenStreetMap · ODbL",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(ui.searching)LinearProgressIndicator(Modifier.fillMaxWidth())
                 ui.searchError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
                 if(!ui.searching&&ui.searchError==null&&query.length>=3&&ui.results.isEmpty())Text("Aucun résultat",style=MaterialTheme.typography.bodySmall)
@@ -615,7 +617,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     }
 }
 @Composable
-private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit,postal:()->Unit,zones:()->Unit){
+private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,tourOnly:Boolean,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit,postal:()->Unit,zones:()->Unit){
     var service by rememberSaveable{mutableStateOf(ui.defaultService.toString())}
     var codes by rememberSaveable{mutableStateOf(ui.postcodeFilter)}
     var editCodes by rememberSaveable{mutableStateOf(false)}
@@ -624,10 +626,11 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
         Surface(shape=RoundedCornerShape(22.dp)){
             Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Paramètres",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text(if(tourOnly)"Paramètres de la tournée"else"Paramètres",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     HentIconButton("close","Fermer les paramètres",close)
                 }
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                if(!tourOnly){
                 FilledTonalButton(onClick=appearance,modifier=Modifier.fillMaxWidth()){Text("Apparence et thèmes  ›")}
                 Text("Apparence de la carte",fontWeight=FontWeight.SemiBold)
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Afficher les points traités",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.showProcessed,{model.display(display.copy(showProcessed=it))})}
@@ -644,8 +647,9 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Limitations de vitesse (OSM)",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.speedLimit,{model.display(display.copy(speedLimit=it))})}
                 Text("Si activé, un secteur approximatif est envoyé à OpenStreetMap pendant le guidage. Indication non garantie : respecte la signalisation.",style=MaterialTheme.typography.labelSmall)
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Mode arrivée",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.arrivalMode,{model.display(display.copy(arrivalMode=it))})}
-                HorizontalDivider()
-                Text("Tournée",fontWeight=FontWeight.Bold)
+                TextButton(onClick={runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}},modifier=Modifier.fillMaxWidth()){Text("Notifications GPS")}
+                TextButton(onClick=info,modifier=Modifier.fillMaxWidth()){Text("À propos de la Bêta")}
+                }else{
                 Text("Départ",fontWeight=FontWeight.SemiBold)
                 Text(ui.departure?.name?:"Ma position GPS",maxLines=2,overflow=TextOverflow.Ellipsis)
                 Row{TextButton(onClick={pick("departure")}){Text("Choisir sur la carte")};TextButton(onClick={model.clearPoint("departure")}){Text("GPS")}}
@@ -671,11 +675,10 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                     Text("${ui.zones.size} zone(s) de passage",fontWeight=FontWeight.SemiBold)
                     Row{TextButton(onClick=model::removeLastZone){Text("Retirer la dernière")};TextButton(onClick=model::clearZones){Text("Effacer")}}
                 }
-                TextButton(onClick={runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}},modifier=Modifier.fillMaxWidth()){Text("Notifications GPS")}
                 TextButton(onClick=archive,modifier=Modifier.fillMaxWidth()){Text("Archiver la tournée")}
-                TextButton(onClick=info,modifier=Modifier.fillMaxWidth()){Text("À propos de la Bêta")}
                 }
-                Button(onClick={model.settings(service.toIntOrNull()?:2,codes);close()},enabled=(service.toIntOrNull()?:-1) in 0..180,modifier=Modifier.fillMaxWidth()){Text("Appliquer")}
+                }
+                Button(onClick={if(tourOnly)model.settings(service.toIntOrNull()?:2,codes);close()},enabled=!tourOnly||(service.toIntOrNull()?:-1) in 0..180,modifier=Modifier.fillMaxWidth()){Text(if(tourOnly)"Appliquer"else"Fermer")}
             }
         }
     }
