@@ -55,6 +55,9 @@ internal class PlannerMap(
     private var selected: Long? = null
     private var pending: GeoPoint? = null
     private var fix: GpsFix? = null
+    private var displayPoint: GeoPoint? = null
+    private var displayBearing: Float? = null
+    private var navigation = false
     private var activeRoute: RoadRoute? = null
     private var navigationRoutes: List<RoadRoute> = emptyList()
     private var activeIndex = -1
@@ -196,10 +199,13 @@ internal class PlannerMap(
         overlay.setStops(data, "names")
     }
     fun setPreview(point: GeoPoint?) { if (pending == point) return; pending = point; drawPoints() }
-    fun setFix(value: GpsFix?) {
-        if (value == fix) return
-        fix = value
-        overlay.setVehicle(value?.point?.let { LatLng(it.latitude, it.longitude) })
+    fun setFix(value: GpsFix?, guidance: Guidance?) {
+        val nav=guidance!=null
+        val point=value?.let{ if(nav)DisplayLocation.roadPoint(it,guidance?.progress)else it.point }
+        val bearing=if(nav)value?.bearing?:displayBearing else null
+        if(value==fix&&point==displayPoint&&bearing==displayBearing&&nav==navigation)return
+        fix=value; displayPoint=point;displayBearing=bearing;navigation=nav
+        overlay.setVehicle(point?.let { LatLng(it.latitude, it.longitude) },bearing,nav)
         drawPoints()
     }
     private fun pointJson(p: GeoPoint?): String = if (p == null || !p.valid) EMPTY else
@@ -207,7 +213,7 @@ internal class PlannerMap(
             JSONObject().put("type", "Feature").put("properties", JSONObject()).put("geometry",
                 JSONObject().put("type", "Point").put("coordinates", JSONArray().put(p.longitude).put(p.latitude))))).toString()
     private fun drawPoints() {
-        style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(fix?.point))
+        style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(if(navigation&&displayBearing!=null)null else displayPoint))
         style?.getSourceAs<GeoJsonSource>("hent-alpha-preview")?.setGeoJson(pointJson(pending))
     }
     private fun lineFeature(route: RoadRoute, index: Int): JSONObject {
@@ -244,7 +250,8 @@ internal class PlannerMap(
         lastFollowFix=fix.elapsedNanos
         val current=m.cameraPosition
         val heading=fix.bearing?.toDouble()?:current.bearing
-        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(fix.point.latitude,fix.point.longitude))
+        val point=DisplayLocation.roadPoint(fix,guidance.progress)
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.latitude,point.longitude))
             .zoom(17.0).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),600)
     }
     fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }

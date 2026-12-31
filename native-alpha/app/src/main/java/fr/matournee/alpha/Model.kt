@@ -17,7 +17,7 @@ internal data class GeoPoint(val latitude: Double, val longitude: Double) {
     val valid get() = latitude.isFinite() && longitude.isFinite() && latitude in -85.0..85.0 && longitude in -180.0..180.0
     fun label() = String.format(Locale.FRANCE, "%.5f · %.5f", latitude, longitude)
 }
-internal data class Candidate(val point: GeoPoint, val name: String, val isPro: Boolean = false, val approximate: Boolean = false, val nameOnly: String = "")
+internal data class Candidate(val point: GeoPoint, val name: String, val isPro: Boolean = false, val approximate: Boolean = false, val nameOnly: String = "", val localLabel: String = "")
 internal data class GpsFix(val point: GeoPoint, val accuracy: Float, val elapsedNanos: Long, val speed: Float? = null, val bearing: Float? = null)
 internal data class CameraState(val latitude: Double, val longitude: Double, val zoom: Double)
 

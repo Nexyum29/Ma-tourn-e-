@@ -10,6 +10,17 @@ class ZoneAndActionTest {
         assertEquals(2,ZoneMath.group(listOf(a,b),GeoPoint(47.0,-3.5)))
         assertFalse(ZoneMath.valid(listOf(a[0],a[0],a[0])))
     }
+    @Test fun mapMatchingRequiresEvidence() {
+        val raw=GeoPoint(48.5,-3.8);val adjusted=GeoPoint(48.50006,-3.8)
+        val fix=GpsFix(raw,12f,100L,5f,0f)
+        val progress=Progress(40.0,7.0,adjusted,null,20.0,100.0,0.0)
+        assertEquals(adjusted,DisplayLocation.roadPoint(fix,progress))
+        assertEquals(raw,DisplayLocation.roadPoint(fix.copy(speed=0f),progress))
+        assertEquals(raw,DisplayLocation.roadPoint(fix.copy(bearing=180f),progress))
+        assertEquals(raw,DisplayLocation.roadPoint(fix.copy(accuracy=45f),progress))
+        assertEquals(raw,DisplayLocation.roadPoint(fix,progress.copy(cross=25.0)))
+        assertEquals(raw,DisplayLocation.roadPoint(fix,null))
+    }
     @Test fun staleNotificationCannotValidateNextStop() {
         val g=Guidance(12,session="current")
         assertTrue(DeliveryAction.valid(g,12,"current","delivered"))

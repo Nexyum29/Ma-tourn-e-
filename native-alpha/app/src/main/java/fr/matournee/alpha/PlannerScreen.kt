@@ -93,7 +93,7 @@ internal fun PlannerScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 2 · test indépendant", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 Bêta 3 · test indépendant", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { historyOpen = true }) { Text("Historique") }
@@ -103,7 +103,7 @@ internal fun PlannerScreen(
                 AndroidView(factory = { map.view }, modifier = Modifier.fillMaxSize(), update = {
                     map.setStops(stops, selected?.id)
                     map.setPreview(ui.pending?.candidate?.point)
-                    map.setFix(fix)
+                    map.setFix(fix,guidance)
                     map.setRoutes(ui.plan,guidance,ui.departure?.point,ui.end?.point)
                     map.setZones(ui.zones,ui.drawing)
                     map.followFix(fix,guidance)
@@ -168,7 +168,7 @@ internal fun PlannerScreen(
                             optimize={model.optimize(fix,true)})
                     } else if (selected != null) {
                         Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
-                            DetailPanel(selected, stops.indexOf(selected) + 1, model,
+                            DetailPanel(selected, stops.indexOf(selected) + 1, model, ui.favorites.any{LocalPlaces.same(it,Candidate(selected.point,selected.label))},
                                 close = { model.select(null) }, remove = { deleteId = selected.id }, constraints={constraintId=selected.id})
                         }
                     } else {
@@ -250,7 +250,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 2 : carte, recherche, optimisation et guidage natifs, notification et GPS de navigation en arrière-plan. Les arrêts et l’historique restent locaux. Ne pas utiliser pour une tournée réelle avant validation. Comptes, synchronisation et autres fonctions V29.3 à migrer.") },
+        text = { Text("Bêta 3 : carte, recherche, optimisation et guidage natifs, notification et GPS de navigation en arrière-plan. Les arrêts et l’historique restent locaux. Ne pas utiliser pour une tournée réelle avant validation. Comptes, synchronisation et autres fonctions V29.3 à migrer.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -280,10 +280,11 @@ private fun StopRow(index: Int, stop: StopEntity, onClick: () -> Unit) {
     }
 }
 @Composable
-private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, close: () -> Unit, remove: () -> Unit,constraints:()->Unit) {
+private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, favorite:Boolean, close: () -> Unit, remove: () -> Unit,constraints:()->Unit) {
     // All field updates are direct, targeted Room writes; there is no save button.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Fiche de l’arrêt", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        TextButton(onClick = {model.toggleFavorite(stop)}) { Text(if(favorite)"★ Favori"else"☆ Favori") }
         TextButton(onClick = close) { Text("Fermer") }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -354,7 +355,8 @@ private fun SearchDialog(model: PlannerViewModel, ui: PlannerUi, center: () -> G
                         Surface(Modifier.fillMaxWidth().clickable(role = Role.Button) { select(result) }, color = MaterialTheme.colorScheme.surface) {
                             Column(Modifier.padding(vertical=12.dp)){
                                 Text(result.name, style = MaterialTheme.typography.bodyMedium)
-                                if(result.isPro||result.approximate)Text((if(result.isPro)"Professionnel"else"Adresse")+(if(result.approximate)" · position indicative"else""),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                if(result.localLabel.isNotEmpty())Text(result.localLabel,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)
+                                else if(result.isPro||result.approximate)Text((if(result.isPro)"Professionnel"else"Adresse")+(if(result.approximate)" · position indicative"else""),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)

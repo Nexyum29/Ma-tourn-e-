@@ -27,7 +27,7 @@ internal object SearchRank {
     }
     fun rank(query: String, item: Candidate, center: GeoPoint?): Double {
         val dist=if(center==null) 0.0 else distanceMeters(center,item.point)/1000.0
-        return max(match(query,item.name),match(query,item.nameOnly))*.82 + .18/(1+dist/12) - if(item.approximate) .04 else 0.0
+        return max(match(query,item.name),match(query,item.nameOnly))*.82 + .18/(1+dist/12) - (if(item.approximate) .04 else 0.0) + (if(item.localLabel=="Favori") .045 else if(item.localLabel.isNotEmpty()) .025 else 0.0)
     }
     fun deduplicate(query: String, rows: List<Candidate>, center: GeoPoint?): List<Candidate> {
         val result=ArrayList<Candidate>()

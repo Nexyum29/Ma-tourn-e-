@@ -40,6 +40,8 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var blocked = emptyList<RectF>()
     private var mode = "numbers-only"
     private var vehiclePosition:LatLng?=null
+    private var vehicleBearing:Float?=null
+    private var navigation=false
     private var lastDraw=0L
     private var framePending=false
     private val candidates = (0..14).flatMap { ring ->
@@ -68,7 +70,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         val wait=(32L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
         if(wait==0L)postInvalidateOnAnimation()else postInvalidateDelayed(wait)
     }
-    fun setVehicle(point:LatLng?){vehiclePosition=point;frame()}
+    fun setVehicle(point:LatLng?,bearing:Float?,nav:Boolean){vehiclePosition=point;vehicleBearing=bearing;navigation=nav;frame()}
     fun updateBounds(rect: RectF, exclusions: List<RectF>) {
         if(area!=rect || blocked!=exclusions) {area=RectF(rect);blocked=exclusions.map{RectF(it)};invalidate()}
     }
@@ -174,6 +176,24 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
                 canvas.drawText(text,r.centerX(),r.centerY()-(paint.ascent()+paint.descent())/2,paint)
             }
         }
+        // Native vehicle arrow, scaled with zoom. Rotate against the actual
+        // projected direction, including map bearing and perspective.
+        if(navigation)vehiclePosition?.let{v->vehicleBearing?.let{bearing->
+            val p=projection.toScreenLocation(v)
+            if(p.x.isFinite()&&p.y.isFinite()&&viewport.contains(p.x,p.y)){
+                val rad=Math.toRadians(bearing.toDouble());val lat=v.latitude+cos(rad)*0.00015
+                val lon=v.longitude+sin(rad)*0.00015/cos(Math.toRadians(v.latitude)).coerceAtLeast(.08)
+                val q=projection.toScreenLocation(LatLng(lat,lon))
+                val rotation=if(q.x.isFinite()&&q.y.isFinite()&&hypot(q.x-p.x,q.y-p.y)>.05f)Math.toDegrees(atan2((q.x-p.x).toDouble(),(p.y-q.y).toDouble())).toFloat() else bearing-map.cameraPosition.bearing.toFloat()
+                val size=(if(z<12)12 else if(z<15)16 else if(z<17)22 else 28)*dp
+                canvas.save();canvas.translate(p.x,p.y);canvas.rotate(rotation)
+                paint.style=Paint.Style.FILL;paint.color=Color.argb(160,226,242,255);canvas.drawCircle(0f,0f,size*.76f,paint)
+                shape.reset();shape.moveTo(0f,-size*.8f);shape.lineTo(size*.66f,size*.55f);shape.lineTo(0f,size*.27f);shape.lineTo(-size*.66f,size*.55f);shape.close()
+                paint.style=Paint.Style.FILL;paint.color=Color.rgb(16,109,219);canvas.drawPath(shape,paint)
+                paint.style=Paint.Style.STROKE;paint.strokeWidth=2.3f*dp;paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.WHITE;canvas.drawPath(shape,paint)
+                paint.style=Paint.Style.FILL;canvas.restore()
+            }
+        }}
         canvas.restore()
         hits=drawn.map{Hit(it.stop.index,it.badge,it.label)}
     }

@@ -33,7 +33,8 @@ internal data class PlannerUi(
     val processing: Boolean = false,
     val muted: Boolean = true,
     val zones: List<List<GeoPoint>> = emptyList(),
-    val drawing: List<GeoPoint>? = null
+    val drawing: List<GeoPoint>? = null,
+    val favorites: List<Candidate> = emptyList()
 )
 internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = HentDatabase.get(app).stops()
@@ -61,7 +62,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("zones",a.toString()).apply()
     }
     private val _ui = MutableStateFlow(PlannerUi(departure=savedPoint("departure"),end=savedPoint("end"),
-        defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty(),muted=prefs.getBoolean("muted",true),zones=savedZones()))
+        defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty(),muted=prefs.getBoolean("muted",true),zones=savedZones(),favorites=runCatching{LocalPlaces.decode(org.json.JSONArray(prefs.getString("favorites","[]")))}.getOrDefault(emptyList())))
     val ui = _ui.asStateFlow()
     private var pointToken = 0L
     private var reverseJob: Job? = null
@@ -151,18 +152,28 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(impact)invalidatePlan()
         viewModelScope.launch {try{writes.withLock{block()}}catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(notice="Modification non enregistrée.")}}}
     }
+    fun toggleFavorite(stop:StopEntity){
+        val candidate=Candidate(stop.point,stop.label,localLabel="Favori")
+        val rows=_ui.value.favorites
+        val next=if(rows.any{LocalPlaces.same(it,candidate)})rows.filterNot{LocalPlaces.same(it,candidate)}else (listOf(candidate)+rows).take(1000)
+        prefs.edit().putString("favorites",LocalPlaces.encode(next)).apply();_ui.update{it.copy(favorites=next)}
+    }
     fun clearNotice(){_ui.update{it.copy(notice=null)}}
     fun search(query:String,mode:String,center:GeoPoint?){
         val token=++searchToken;searchJob?.cancel()
-        if(query.trim().length<3){_ui.update{it.copy(results=emptyList(),searching=false,searchError=null)};return}
-        _ui.update{it.copy(results=emptyList(),searching=true,searchError=null)}
+        _ui.update{it.copy(results=emptyList(),searching=query.trim().length>=3,searchError=null)}
         searchJob=viewModelScope.launch{
+            val allowed=_ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet()
+            val bias=stops.value.lastOrNull{it.status=="pending"}?.point?:center
+            val local=withContext(Dispatchers.Default){LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)}
+            if(token!=searchToken)return@launch
+            _ui.update{it.copy(results=local)}
+            if(query.trim().length<3)return@launch
             delay(350)
             try{
-                val allowed=_ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet()
-                val found=Geocoding.search(query,mode,center,allowed)
-                if(token==searchToken)_ui.update{it.copy(results=found,searching=false)}
-            }catch(e:CancellationException){throw e}catch(_:Exception){if(token==searchToken)_ui.update{it.copy(searching=false,searchError="Recherche indisponible. Réessaie.")}}
+                val found=Geocoding.search(query,mode,bias,allowed)
+                if(token==searchToken)_ui.update{it.copy(results=SearchRank.deduplicate(query,local+found,bias),searching=false)}
+            }catch(e:CancellationException){throw e}catch(_:Exception){if(token==searchToken)_ui.update{it.copy(searching=false,searchError="Recherche réseau indisponible. Résultats locaux conservés.")}}
         }
     }
     fun closeSearch(){++searchToken;searchJob?.cancel();_ui.update{it.copy(results=emptyList(),searching=false,searchError=null)}}

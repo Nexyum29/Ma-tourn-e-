@@ -38,6 +38,12 @@ class RoomMigrationTest {
             assertTrue(dao.snapshot().isEmpty())
             val archive=dao.history().first()
             assertEquals(1,archive.size);assertEquals(1,archive[0].delivered);assertEquals(1,archive[0].remaining)
+            val recent=LocalPlaces.suggestions(emptyList(),archive,"",null,emptySet(),"all")
+            assertEquals("Test v2",recent.single().name)
+            val favorite=Candidate(original.point,original.label,localLabel="Favori")
+            val restored=LocalPlaces.decode(org.json.JSONArray(LocalPlaces.encode(listOf(favorite))))
+            assertEquals(favorite,restored.single())
+            assertEquals("Favori",LocalPlaces.suggestions(restored,archive,"",null,emptySet(),"all").first().localLabel)
         }finally{db.close();context.deleteDatabase(name)}
     }
 }
