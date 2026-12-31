@@ -40,30 +40,13 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.*
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF008753), onPrimary = Color.White, primaryContainer = Color(0xFFDCEEE4),
-    onPrimaryContainer = Color(0xFF103C2D), background = Color(0xFFF5F9F6),
-    surface = Color(0xFFF5F9F6), onSurface = Color(0xFF11392D),
-    surfaceVariant = Color(0xFFE5EEE8), onSurfaceVariant = Color(0xFF58766B),
-    outline = Color(0xFFD4E3D9), error = Color(0xFFAF3735)
-)
-private val Dark = darkColorScheme(
-    primary = Color(0xFF7BDCB0), onPrimary = Color(0xFF003821), primaryContainer = Color(0xFF1E4F3B),
-    onPrimaryContainer = Color(0xFFC9F2DE), background = Color(0xFF10251D),
-    surface = Color(0xFF152C23), onSurface = Color(0xFFE0F0E7),
-    surfaceVariant = Color(0xFF233F32), onSurfaceVariant = Color(0xFFABC7B8),
-    outline = Color(0xFF38564A), error = Color(0xFFFFB4AB)
-)
-@Composable
-internal fun HentTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
-}
-
 @Composable
 internal fun PlannerScreen(
     model: PlannerViewModel, map: PlannerMap, location: PlannerLocation, recenter: () -> Unit,restart:()->Unit,google:()->Unit
 ) {
     val account by model.accountUi.collectAsStateWithLifecycle()
+    val appearance by model.appearance.collectAsStateWithLifecycle()
+    val palette=HentPalette.resolve(appearance,isSystemInDarkTheme())
     val stops by model.stops.collectAsStateWithLifecycle()
     val ui by model.ui.collectAsStateWithLifecycle()
     val status by map.status.collectAsStateWithLifecycle()
@@ -77,6 +60,7 @@ internal fun PlannerScreen(
     val guidance=ui.guidance
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var archiveOpen by rememberSaveable { mutableStateOf(false) }
     var constraintId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -90,17 +74,17 @@ internal fun PlannerScreen(
     }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.hent_logo), "Hent Mat", Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 8", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 RC1", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { accountOpen = true },enabled=guidance==null&&ui.optimizing==null,modifier=Modifier.semantics{contentDescription="Mon compte"},contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(account.email==null)"Compte"else"☁",fontSize=if(account.email==null)13.sp else 23.sp) }
                 TextButton(onClick = { historyOpen = true },contentPadding=PaddingValues(horizontal=6.dp)) { Text("Historique") }
-                TextButton(onClick = { settingsOpen = true }) { Text("⚙",fontSize=22.sp) }
+                MapButton("⚙","Paramètres",onClick={settingsOpen=true},compact=true)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(factory = { map.view }, modifier = Modifier.fillMaxSize(), update = {
@@ -112,7 +96,7 @@ internal fun PlannerScreen(
                     map.followFix(fix,guidance)
                 })
                 if(guidance!=null) {
-                    GuidanceBanner(guidance,ui.muted,model::toggleMute,Modifier.align(Alignment.TopCenter).padding(10.dp))
+                    GuidanceBanner(guidance,ui.muted,model::toggleMute,palette,Modifier.align(Alignment.TopCenter).padding(10.dp))
                 } else if(ui.drawing!=null) {
                     Surface(Modifier.align(Alignment.TopCenter).padding(10.dp),shape=RoundedCornerShape(15.dp),color=MaterialTheme.colorScheme.primaryContainer) {
                         Column(Modifier.padding(10.dp)){
@@ -165,12 +149,13 @@ internal fun PlannerScreen(
             }
             Surface(shape = RoundedCornerShape(topStart = 25.dp, topEnd = 25.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom=7.dp).size(34.dp,4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
                     if(guidance!=null){
                         NavigationPanel(guidance,stops,fix,ui,model,
                             add={model.choosePoint("stop");searchOpen=true},
                             optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
                     } else if (selected != null) {
-                        Column(Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState())) {
+                        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                             DetailPanel(selected, stops.indexOf(selected) + 1, model, ui.favorites.any{LocalPlaces.same(it,Candidate(selected.point,selected.label))},
                                 close = { model.select(null) }, remove = { deleteId = selected.id }, constraints={constraintId=selected.id})
                         }
@@ -185,7 +170,7 @@ internal fun PlannerScreen(
                             Text(if (expanded) "⌄" else "⌃", Modifier.padding(10.dp), style = MaterialTheme.typography.titleLarge)
                         }
                         Spacer(Modifier.height(9.dp))
-                        Button(onClick = { model.choosePoint("stop"); searchOpen = true }, enabled=!ui.committing, modifier = Modifier.fillMaxWidth().height(46.dp),
+                        Button(onClick = { model.choosePoint("stop"); searchOpen = true }, enabled=!ui.committing, modifier = Modifier.fillMaxWidth().height(49.dp),
                             shape = RoundedCornerShape(15.dp)) {
                             Text("+  Ajouter une adresse", fontWeight = FontWeight.SemiBold)
                         }
@@ -210,7 +195,7 @@ internal fun PlannerScreen(
                                 Text("Appui long sur la carte ou recherche une adresse.", Modifier.padding(vertical = 18.dp),
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
-                                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 145.dp).padding(top = 8.dp),
+                                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 216.dp).padding(top = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     itemsIndexed(stops, key = { _, stop -> stop.id }) { index, stop ->
                                         StopRow(index + 1, stop) { model.select(stop.id) }
@@ -248,13 +233,14 @@ internal fun PlannerScreen(
     }
     if (ui.optimizing!=null) AlertDialog(onDismissRequest={if(!ui.committing)model.cancelOptimization()},
         title={Text("Préparation de la tournée")},text={Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-            CircularProgressIndicator(Modifier.size(58.dp),strokeWidth=5.dp)
+            CircularProgressIndicator(Modifier.size(82.dp),strokeWidth=7.dp)
             Text(ui.optimizing.orEmpty(),fontWeight=FontWeight.Medium)
             Text("$remaining arrêts",style=MaterialTheme.typography.bodySmall)
         }},confirmButton={TextButton(onClick=model::cancelOptimization,enabled=!ui.committing){Text("Annuler")}})
     if(accountOpen)AccountPanel(model,close={accountOpen=false},restart=restart,google=google)
     if(settingsOpen) SettingsPanel(ui,model,close={settingsOpen=false},pick={purpose->model.choosePoint(purpose);settingsOpen=false},
-        archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true})
+        archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true},appearance={settingsOpen=false;appearanceOpen=true})
+    if(appearanceOpen) AppearancePanel(appearance,onTheme={model.appearance(it)},close={appearanceOpen=false})
     if(historyOpen) HistoryPanel(history,close={historyOpen=false})
     if(archiveOpen)AlertDialog(onDismissRequest={archiveOpen=false},title={Text("Archiver la tournée ?")},
         text={Text("La tournée sera conservée dans l’historique local, y compris les arrêts non traités.")},
@@ -264,7 +250,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 8 : recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC1 : thèmes Hent Mat, recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -274,21 +260,28 @@ internal fun PlannerScreen(
         text = { Text(ui.notice.orEmpty()) }, confirmButton = { TextButton(onClick = model::clearNotice) { Text("OK") } })
 }
 @Composable
-private fun MapButton(symbol: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(17.dp),
-        modifier = Modifier.size(52.dp).semantics { contentDescription = description },
-        contentPadding = PaddingValues(0.dp)) { Text(symbol, fontSize = 26.sp) }
+private fun MapButton(symbol: String, description: String, enabled: Boolean = true, onClick: () -> Unit,compact:Boolean=false) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.size(if(compact)44.dp else 49.dp).semantics { contentDescription = description },
+        colors=ButtonDefaults.filledTonalButtonColors(containerColor=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface),
+        elevation=ButtonDefaults.filledTonalButtonElevation(defaultElevation=2.dp),
+        contentPadding = PaddingValues(0.dp)) { Text(symbol, fontSize = if(compact)21.sp else 24.sp) }
 }
+private fun stopDisplayColor(stop:StopEntity)=if(stop.status=="pending")Color(parseColor(stop.mapColor))else Color(0xFF818B93)
 @Composable
 private fun StopRow(index: Int, stop: StopEntity, onClick: () -> Unit) {
     Surface(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(13.dp)) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(parseColor(stop.mapColor))), contentAlignment = Alignment.Center) {
+        color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+        Row(Modifier.padding(horizontal=10.dp,vertical=7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(stopDisplayColor(stop)), contentAlignment = Alignment.Center) {
                 Text(index.toString(), color = Color.White, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(10.dp))
-            Text(stop.label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Column(Modifier.weight(1f)){
+                Text(stop.label,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium)
+                Text(when(stop.status){"delivered"->"Effectué";"absent"->"Absent";else->if(stop.kind=="pickup")"Ramasse" else when(stop.priority){"first"->"Premier";"last"->"Dernier";else->"Livraison"}},
+                    style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text("›", style = MaterialTheme.typography.titleLarge)
         }
     }
@@ -302,7 +295,7 @@ private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, f
         TextButton(onClick = close) { Text("Fermer") }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(parseColor(stop.mapColor))), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(stopDisplayColor(stop)), contentAlignment = Alignment.Center) {
             Text(index.toString(), color = Color.White, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(8.dp))
@@ -339,6 +332,17 @@ private fun DetailPanel(stop: StopEntity, index: Int, model: PlannerViewModel, f
         Text("Couleur ramasse : dorée", Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     FilledTonalButton(onClick=constraints,modifier=Modifier.fillMaxWidth()){Text("Horaires et durée  ›")}
+    if(stop.status=="pending"){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            OutlinedButton(onClick={model.moveStop(stop.id,-1)},modifier=Modifier.weight(1f)){Text("↑ Monter")}
+            OutlinedButton(onClick={model.moveStop(stop.id,1)},modifier=Modifier.weight(1f)){Text("↓ Descendre")}
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            FilledTonalButton(onClick={model.changeStopStatus(stop.id,"absent");close()},modifier=Modifier.weight(1f)){Text("Absent")}
+            Button(onClick={model.changeStopStatus(stop.id,"delivered");close()},modifier=Modifier.weight(1f)){Text("✓ Effectué")}
+        }
+    }else Button(onClick={model.changeStopStatus(stop.id,"pending");close()},modifier=Modifier.fillMaxWidth()){Text("Rouvrir l’arrêt")}
+
     TextButton(onClick = remove, modifier = Modifier.fillMaxWidth()) { Text("Supprimer l’arrêt", color = MaterialTheme.colorScheme.error) }
 }
 
@@ -397,8 +401,8 @@ private fun formatClock(minute:Double):String{
     return String.format(Locale.FRANCE,"%02d:%02d",m/60,m%60)
 }
 @Composable
-private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,modifier:Modifier=Modifier){
-    Surface(modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(18.dp),shadowElevation=4.dp){
+private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,palette:HentPalette,modifier:Modifier=Modifier){
+    Surface(modifier.fillMaxWidth(),color=Color(palette.command),contentColor=Color(palette.commandInk),shape=RoundedCornerShape(18.dp),shadowElevation=4.dp){
         Column(Modifier.padding(13.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
             val p=g.progress
             if(g.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -408,7 +412,7 @@ private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,modifier
                 p.next?.road?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.bodyMedium)}
             }else Text(g.message,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             Row(verticalAlignment=Alignment.CenterVertically){Text("Carte native · ${g.message}",Modifier.weight(1f),style=MaterialTheme.typography.labelSmall)
-                TextButton(onClick=toggleMute){Text(if(muted)"Son coupé"else"Son actif")}}
+                TextButton(onClick=toggleMute,colors=ButtonDefaults.textButtonColors(contentColor=Color(palette.commandInk))){Text(if(muted)"Son coupé"else"Son actif")}}
         }
     }
 }
@@ -445,13 +449,14 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     if(ui.lastMark!=null)TextButton(onClick=model::undo,enabled=!ui.processing,modifier=Modifier.fillMaxWidth()){Text("Annuler le dernier statut")}
 }
 @Composable
-private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit){
+private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit){
     var service by rememberSaveable{mutableStateOf(ui.defaultService.toString())}
     var codes by rememberSaveable{mutableStateOf(ui.postcodeFilter)}
     Dialog(onDismissRequest=close){
         Surface(shape=RoundedCornerShape(22.dp)){
             Column(Modifier.padding(17.dp).heightIn(max=530.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text("Paramètres de tournée",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Text("Paramètres",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                FilledTonalButton(onClick=appearance,modifier=Modifier.fillMaxWidth()){Text("Apparence et thèmes  ›")}
                 Text("Départ",fontWeight=FontWeight.SemiBold)
                 Text(ui.departure?.name?:"Ma position GPS",maxLines=2,overflow=TextOverflow.Ellipsis)
                 Row{TextButton(onClick={pick("departure")}){Text("Choisir sur la carte")};TextButton(onClick={model.clearPoint("departure")}){Text("GPS")}}
@@ -515,6 +520,53 @@ private fun HistoryPanel(history:List<TourArchive>,close:()->Unit){
                 }
                 TextButton(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Fermer")}
             }
+        }
+    }
+}
+
+@Composable
+private fun AppearancePanel(selected:String,onTheme:(String)->Unit,close:()->Unit){
+    Dialog(onDismissRequest=close){
+        Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface){
+            Column(Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text("Apparence",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Surface(Modifier.fillMaxWidth().clickable(role=Role.RadioButton){onTheme("auto")},
+                    shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surfaceVariant){
+                    Row(Modifier.padding(horizontal=9.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                        RadioButton(selected=selected=="auto",onClick={onTheme("auto")})
+                        Column{Text("Automatique",fontWeight=FontWeight.SemiBold);Text("Selon le téléphone",style=MaterialTheme.typography.labelSmall)}
+                    }
+                }
+                HentPalette.entries.chunked(2).forEach{row->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                        row.forEach{p->ThemePreview(p,selected==p.key,{onTheme(p.key)},Modifier.weight(1f))}
+                        if(row.size==1)Spacer(Modifier.weight(1f))
+                    }
+                }
+                Button(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Terminé")}
+            }
+        }
+    }
+}
+@Composable
+private fun ThemePreview(p:HentPalette,selected:Boolean,onClick:()->Unit,modifier:Modifier=Modifier){
+    val shape=RoundedCornerShape(13.dp)
+    Column(modifier.clip(shape).background(Color(p.background))
+        .border(if(selected)2.dp else 1.dp,if(selected)Color(p.accent)else Color(p.line),shape)
+        .clickable(role=Role.RadioButton,onClick=onClick)
+        .semantics{contentDescription=p.title+if(selected)", sélectionné"else""}
+        .padding(9.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(p.title,Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,color=Color(p.ink),fontWeight=FontWeight.Bold,maxLines=1)
+            if(selected)Text("✓",color=Color(p.accent),fontWeight=FontWeight.Bold)
+        }
+        Box(Modifier.fillMaxWidth().height(39.dp).clip(RoundedCornerShape(6.dp)).background(Color(parseColor(p.land)))){
+            Box(Modifier.align(Alignment.Center).fillMaxWidth().height(6.dp).background(Color(parseColor(p.minor))))
+            Box(Modifier.align(Alignment.Center).size(12.dp).clip(CircleShape).background(Color(p.accent)))
+            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(14.dp,9.dp).background(Color(parseColor(p.building))))
+        }
+        Box(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(6.dp)).background(Color(p.accent)),contentAlignment=Alignment.Center){
+            Text("Itinéraire",fontSize=9.sp,color=Color(p.accentInk),fontWeight=FontWeight.Bold)
         }
     }
 }

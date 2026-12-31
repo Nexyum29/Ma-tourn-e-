@@ -50,6 +50,7 @@ internal class PlannerMap(
     private val handler = Handler(Looper.getMainLooper())
     private var destroyed = false
     private var style: Style? = null
+    private var palette=HentPalette.HENT
     private var map: MapLibreMap? = null
     private var stopList: List<StopEntity> = emptyList()
     private var selected: Long? = null
@@ -138,12 +139,7 @@ internal class PlannerMap(
                 for (layer in s.layers.filterIsInstance<SymbolLayer>()) {
                     if (DeliveryStyle.hideSymbol(layer.id, layer.sourceLayer ?: "")) layer.setProperties(visibility(Property.NONE))
                 }
-                // Retain the delivery-oriented pale Hent Mat palette on known Liberty layers.
-                s.getLayer("background")?.setProperties(backgroundColor("#F4F3EF"))
-                s.getLayer("landcover_wood")?.setProperties(fillColor("#D8E2D4"), fillOpacity(.86f))
-                s.getLayer("landcover_grass")?.setProperties(fillColor("#EEEFE9"), fillOpacity(.82f))
-                s.getLayer("building")?.setProperties(fillColor("#C5C9CA"), fillOutlineColor("#9DA7AB"))
-                s.getLayer("water")?.setProperties(fillColor("#AFD5E5"))
+                if(!_satellite.value)applyPalette(s)
                 // MapLibre owns tile rendering, not a browser.
                 s.addSource(GeoJsonSource("hent-beta-zones", EMPTY))
                 s.addLayer(org.maplibre.android.style.layers.FillLayer("hent-beta-zones-fill","hent-beta-zones").withProperties(fillColor("#168D5C"),fillOpacity(.16f)))
@@ -170,6 +166,56 @@ internal class PlannerMap(
             } catch (_: Exception) { _status.value = MapStatus.FAILED }
         }
         handler.postDelayed({ if (!destroyed && generation == token && _status.value == MapStatus.LOADING) _status.value = MapStatus.FAILED }, 16000)
+    }
+
+    fun setPalette(value:HentPalette){
+        if(palette==value)return
+        palette=value
+        view.setBackgroundColor(Color.parseColor(value.land))
+        if(!_satellite.value)style?.let{applyPalette(it)}
+        overlay.setDark(value.dark)
+    }
+    /** Repaint the native vector style without recreating the map, route, or camera. */
+    private fun applyPalette(s:Style){
+        val p=palette
+        for(layer in s.layers){
+            val id=layer.id.lowercase()
+            if(id.startsWith("hent-"))continue
+            // A provider style can change independently; a missing/unsupported paint property
+            // must never prevent the map or routing overlays from loading.
+            runCatching{
+                when(layer){
+                    is org.maplibre.android.style.layers.BackgroundLayer -> layer.setProperties(backgroundColor(p.land))
+                    is org.maplibre.android.style.layers.FillLayer -> {
+                        val source=layer.sourceLayer.orEmpty()
+                        val color=when{
+                            source=="building"||id=="building"->p.building
+                            id=="water"||source=="water"->p.water
+                            id=="park"->p.park
+                            id.contains("wood")||id.contains("forest")->p.wood
+                            id.contains("grass")||id.contains("wetland")||id.contains("cemetery")||id.contains("pitch")->p.grass
+                            id.startsWith("landuse")||id.startsWith("landcover")||id.contains("farmland")->p.land
+                            else->null
+                        }
+                        if(color!=null)layer.setProperties(fillColor(color),fillOutlineColor(if(source=="building"||id=="building")p.roadEdge else color))
+                    }
+                    is org.maplibre.android.style.layers.LineLayer -> {
+                        if(id.startsWith("road_")||id.startsWith("bridge_")||id.startsWith("tunnel_")){
+                            if(!id.contains("rail")&&!id.contains("path")&&!id.contains("track")){
+                                val major=id.contains("motorway")||id.contains("trunk")||id.contains("primary")||id.contains("secondary")||id.contains("tertiary")
+                                val edge=id.contains("casing")
+                                layer.setProperties(lineColor(if(major){if(edge)p.roadEdge else p.road}else{if(edge)p.minorEdge else p.minor}))
+                            }
+                        }else if(id.startsWith("waterway"))layer.setProperties(lineColor(p.water))
+                    }
+                    is SymbolLayer -> {
+                        val source=layer.sourceLayer.orEmpty()
+                        if(source in listOf("place","transportation_name","housenumber","water_name")&&!id.contains("shield"))
+                            layer.setProperties(textColor(p.mapText),textHaloColor(p.land),textHaloWidth(1.3f))
+                    }
+                }
+            }
+        }
     }
 
     private fun orthophotoStyle() = """{"version":8,"sources":{"ign":{"type":"raster","tiles":["https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg"],"tileSize":256,"minzoom":0,"maxzoom":19,"attribution":"© IGN"}},"layers":[{"id":"ign-image","type":"raster","source":"ign"}]}"""

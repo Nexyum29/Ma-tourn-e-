@@ -74,6 +74,28 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(PlannerUi(departure=savedPoint("departure"),end=savedPoint("end"),
         defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty(),muted=prefs.getBoolean("muted",true),zones=savedZones(),favorites=runCatching{LocalPlaces.decode(org.json.JSONArray(prefs.getString("favorites","[]")))}.getOrDefault(emptyList())))
     val ui = _ui.asStateFlow()
+    private val _appearance=MutableStateFlow(HentPalette.normalize(prefs.getString("appearanceTheme","auto")))
+    val appearance=_appearance.asStateFlow()
+    fun appearance(key:String){
+        val value=HentPalette.normalize(key)
+        prefs.edit().putString("appearanceTheme",value).apply()
+        _appearance.value=value
+    }
+    fun moveStop(id:Long,delta:Int){
+        if(_ui.value.guidance!=null||_ui.value.optimizing!=null||delta !in listOf(-1,1))return
+        write(true){
+            val order=dao.snapshot().filter{it.status=="pending"}.map{it.id}
+            val index=order.indexOf(id);val destination=index+delta
+            if(index>=0&&destination in order.indices){
+                val next=order.toMutableList();next.add(destination,next.removeAt(index));dao.setOrder(order,next)
+            }
+        }
+    }
+    fun changeStopStatus(id:Long,status:String){
+        if(_ui.value.guidance!=null||_ui.value.optimizing!=null||status !in listOf("pending","delivered","absent"))return
+        write(true){if(status=="pending")dao.undo(id)else dao.mark(id,status)}
+    }
+
     private var pointToken = 0L
     private var reverseJob: Job? = null
     private var searchJob: Job? = null

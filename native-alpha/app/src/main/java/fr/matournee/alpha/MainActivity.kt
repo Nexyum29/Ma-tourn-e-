@@ -16,6 +16,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
@@ -76,7 +79,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch{locator.fix.collect{if(it==null)model.gpsUnavailable()}}
-        setContent{HentTheme{
+        setContent{
+            val appearance by model.appearance.collectAsStateWithLifecycle()
+            val palette=HentPalette.resolve(appearance,isSystemInDarkTheme())
+            SideEffect{
+                planner.setPalette(palette)
+                WindowCompat.getInsetsController(window,window.decorView).apply{
+                    isAppearanceLightStatusBars=!palette.dark
+                    isAppearanceLightNavigationBars=!palette.dark
+                }
+            }
+            HentTheme(palette){
             val account by model.accountUi.collectAsStateWithLifecycle()
             if(account.ready)PlannerScreen(model,planner,locator,::recenter,::restartStore,::googleSignIn)
             else Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){

@@ -39,6 +39,8 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var area = RectF()
     private var blocked = emptyList<RectF>()
     private var mode = "numbers-only"
+    private var dark=false
+    fun setDark(value:Boolean){if(dark!=value){dark=value;invalidate()}}
     private var vehiclePosition:LatLng?=null
     private var vehicleBearing:Float?=null
     private var navigation=false
@@ -167,8 +169,8 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
             canvas.save();canvas.translate(b.centerX()-glyphSize/2,b.centerY()+dy-glyphSize/2)
             canvas.scale(glyphSize/24f,glyphSize/24f);canvas.drawPath(ermine,paint);canvas.restore()
             p.label?.let{r->
-                paint.color=Color.WHITE;canvas.drawRoundRect(r,5*dp,5*dp,paint)
-                paint.color=Color.rgb(25,57,46);paint.textSize=11*dp
+                paint.color=if(dark)Color.rgb(29,41,56)else Color.WHITE;canvas.drawRoundRect(r,5*dp,5*dp,paint)
+                paint.color=if(dark)Color.WHITE else Color.rgb(25,57,46);paint.textSize=11*dp
                 val label=s.name
                 var text=label
                 while(text.length>1&&paint.measureText(text)>r.width()-12*dp)text=text.dropLast(1)

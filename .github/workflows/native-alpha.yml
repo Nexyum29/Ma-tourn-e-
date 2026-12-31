@@ -34,17 +34,17 @@ jobs:
       - name: Prepare isolated Alpha APK
         run: |
           mkdir -p dist
-          cp native-alpha/app/build/outputs/apk/debug/app-debug.apk dist/HentMat-V30-Beta8.apk
+          cp native-alpha/app/build/outputs/apk/debug/app-debug.apk dist/HentMat-V30-RC1.apk
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs dist/HentMat-V30-Beta8.apk | tee certs.txt
+          "$APKSIGNER" verify --print-certs dist/HentMat-V30-RC1.apk | tee certs.txt
           grep -qi 0cc3f5785ca5aa4f7023316153f74b38508fff53ca8c2fac0e21853ff461d9b9 certs.txt
       - name: Remove temporary key
         if: always()
         run: rm -f "$RUNNER_TEMP/hent-alpha.p12"
       - uses: actions/upload-artifact@v4
         with:
-          name: HentMat-V30-Beta8
-          path: dist/HentMat-V30-Beta8.apk
+          name: HentMat-V30-RC1
+          path: dist/HentMat-V30-RC1.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

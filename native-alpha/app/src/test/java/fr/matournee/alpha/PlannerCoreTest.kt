@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlannerCoreTest {
+    @Test fun appearanceKeepsLegacyPaletteKeysAndResolvesAuto() {
+        assertEquals(listOf("auto","hent","glacier","sand","midnight","contrast"), HentPalette.keys)
+        assertEquals(HentPalette.HENT,HentPalette.resolve("auto",false))
+        assertEquals(HentPalette.MIDNIGHT,HentPalette.resolve("auto",true))
+        assertEquals(HentPalette.GLACIER,HentPalette.resolve("glacier",true))
+        assertEquals(HentPalette.CONTRAST,HentPalette.resolve("contrast",false))
+        assertEquals("midnight",HentPalette.normalize("dark"))
+        assertEquals("auto",HentPalette.normalize("invalid"))
+    }
     @Test fun coordinatesRejectInvalidValues() {
         assertTrue(GeoPoint(48.58, -3.83).valid)
         assertFalse(GeoPoint(Double.NaN, -3.83).valid)
