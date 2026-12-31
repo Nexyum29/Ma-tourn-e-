@@ -1,0 +1,319 @@
+package fr.matournee.alpha
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
+import android.graphics.Color.parseColor
+import kotlin.math.*
+
+@Composable
+internal fun HentGlyph(name:String,modifier:Modifier=Modifier,color:Color=MaterialTheme.colorScheme.onSurface){
+    Canvas(modifier.size(24.dp)){
+        val sx=size.width/24f;val sy=size.height/24f
+        fun p(x:Float,y:Float)=Offset(x*sx,y*sy)
+        fun line(x:Float,y:Float,u:Float,v:Float)=drawLine(color,p(x,y),p(u,v),1.85f*sx,StrokeCap.Round)
+        fun path(vararg points:Pair<Float,Float>,closed:Boolean=false){
+            val q=Path()
+            points.forEachIndexed{i,(x,y)->if(i==0)q.moveTo(x*sx,y*sy)else q.lineTo(x*sx,y*sy)}
+            if(closed)q.close()
+            drawPath(q,color,style=Stroke(1.85f*sx,cap=StrokeCap.Round,join=StrokeJoin.Round))
+        }
+        fun circle(x:Float,y:Float,r:Float)=drawCircle(color,r*sx,p(x,y),style=Stroke(1.85f*sx))
+        when(name){
+            "menu"->{line(4f,6f,20f,6f);line(4f,12f,20f,12f);line(4f,18f,20f,18f)}
+            "search"->{circle(10f,10f,6f);line(14.5f,14.5f,20f,20f)}
+            "satellite"->{path(2f to 7f,12f to 2f,22f to 7f,12f to 12f,closed=true);path(2f to 12f,12f to 17f,22f to 12f);path(2f to 17f,12f to 22f,22f to 17f)}
+            "bubble"->{drawArc(color,36f,290f,false,p(3f,3f),Size(17*sx,17*sy),style=Stroke(1.8f*sx,cap=StrokeCap.Round));path(12f to 12f,15f to 7f,20f to 2f,22f to 4f,17f to 9f,12f to 12f)}
+            "overview"->{path(3f to 9f,3f to 3f,9f to 3f);path(15f to 3f,21f to 3f,21f to 9f);path(21f to 15f,21f to 21f,15f to 21f);path(9f to 21f,3f to 21f,3f to 15f)}
+            "locate"->{circle(12f,12f,7f);circle(12f,12f,2f);line(12f,1f,12f,5f);line(12f,19f,12f,23f);line(1f,12f,5f,12f);line(19f,12f,23f,12f)}
+            "close"->{line(5f,5f,19f,19f);line(19f,5f,5f,19f)}
+            "plus"->{line(5f,12f,19f,12f);line(12f,5f,12f,19f)}
+            "chevron"->path(9f to 5f,16f to 12f,9f to 19f)
+            "back"->{path(12f to 4f,4f to 12f,12f to 20f);line(4f,12f,21f,12f)}
+            "route"->{path(4f to 18f,10f to 18f,10f to 6f,20f to 6f);path(16f to 2f,20f to 6f,16f to 10f)}
+            "drag"->{for(y in listOf(5f,12f,19f))for(x in listOf(9f,15f))drawCircle(color,1.35f*sx,p(x,y))}
+            "cloud"->{val q=Path();q.moveTo(6*sx,18*sy);q.cubicTo(0f,18*sy,0f,10*sy,6*sx,9*sy);q.cubicTo(7*sx,1*sy,16*sx,2*sy,18*sx,9*sy);q.cubicTo(24*sx,9*sy,25*sx,18*sy,18*sx,18*sy);q.close();drawPath(q,color,style=Stroke(1.8f*sx,join=StrokeJoin.Round))}
+            "settings"->{circle(12f,12f,5f);circle(12f,12f,9f);for(i in 0..7){val a=i*PI/4;line((12+9*cos(a)).toFloat(),(12+9*sin(a)).toFloat(),(12+11*cos(a)).toFloat(),(12+11*sin(a)).toFloat())}}
+            else->{path(12f to 3f,12f to 21f)}
+        }
+    }
+}
+@Composable
+internal fun HentIconButton(name:String,description:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true,active:Boolean=false){
+    val scheme=MaterialTheme.colorScheme
+    val shape=RoundedCornerShape(13.dp)
+    Surface(onClick=onClick,enabled=enabled,modifier=modifier.size(44.dp).semantics{contentDescription=description},
+        shape=shape,color=if(active)scheme.primary else scheme.surface,
+        contentColor=if(active)scheme.onPrimary else if(enabled)scheme.onSurface else scheme.onSurface.copy(alpha=.35f),
+        border=androidx.compose.foundation.BorderStroke(1.dp,scheme.outline),shadowElevation=3.dp){
+        Box(contentAlignment=Alignment.Center){HentGlyph(name,color=LocalContentColor.current)}
+    }
+}
+
+@Composable
+internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,modifier:Modifier=Modifier){
+    Row(modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        HentIconButton("menu","Menu",onMenu)
+        Surface(shape=RoundedCornerShape(13.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=3.dp,
+            border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outline)){
+            Row(Modifier.padding(start=5.dp,end=12.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)))
+                Text("Hent",fontWeight=FontWeight.Bold,fontSize=19.sp)
+                Text("Mat",fontWeight=FontWeight.Bold,fontSize=19.sp,color=MaterialTheme.colorScheme.primary)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if(account.email!=null){
+            Box{
+                HentIconButton("cloud","Compte et synchronisation",onAccount)
+                if(account.auto)Box(Modifier.align(Alignment.BottomEnd).offset(x=(-3).dp,y=(-3).dp).size(9.dp).clip(CircleShape)
+                    .background(if(account.busy)Color(0xFFE5AD39)else if(account.checkedAt>0)Color(0xFF32A46F)else MaterialTheme.colorScheme.outline))
+            }
+        }
+        Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f),shape=RoundedCornerShape(9.dp)){
+            Text("v30 RC2",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+internal fun SheetGrip(level:Int,onLevel:(Int)->Unit,modifier:Modifier=Modifier){
+    val latest by rememberUpdatedState(level)
+    val choose by rememberUpdatedState(onLevel)
+    var distance by remember{mutableFloatStateOf(0f)}
+    val threshold=with(LocalDensity.current){26.dp.toPx()}
+    Box(modifier.fillMaxWidth().height(29.dp)
+        .semantics{contentDescription=if(level==0)"Agrandir le panneau"else "Agrandir ou réduire le panneau"}
+        .clickable(role=Role.Button){onLevel((level+1)%3)}
+        .pointerInput(threshold){
+            detectVerticalDragGestures(onDragStart={distance=0f},onVerticalDrag={change,dy->change.consume();distance+=dy},
+                onDragEnd={if(abs(distance)>threshold)choose((latest+if(distance<0)1 else -1).coerceIn(0,2));distance=0f},
+                onDragCancel={distance=0f})
+        },contentAlignment=Alignment.Center){
+        Box(Modifier.size(38.dp,5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
+    }
+}
+@Composable
+internal fun SearchEntry(onClick:()->Unit,enabled:Boolean=true){
+    Surface(onClick=onClick,enabled=enabled,shape=RoundedCornerShape(13.dp),
+        color=MaterialTheme.colorScheme.surfaceVariant,contentColor=MaterialTheme.colorScheme.onSurface,
+        border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outline),
+        modifier=Modifier.fillMaxWidth().height(48.dp)){
+        Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            HentGlyph("search",color=MaterialTheme.colorScheme.primary)
+            Text("Ajouter une adresse",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+            HentGlyph("plus",color=MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+@Composable
+internal fun StopList(
+    stops:List<StopEntity>,listHeight:androidx.compose.ui.unit.Dp,
+    onSelect:(StopEntity)->Unit,move:((Long,Long)->Unit)?=null,active:Long?=null,plan:PlannedTour?=null
+){
+    var query by rememberSaveable{mutableStateOf("")}
+    val rows=remember(stops,query){stops.filter{query.isBlank()||SearchRank.normalize(it.label).contains(SearchRank.normalize(query))}}
+    val slots=remember(stops){stops.mapIndexed{i,s->s.id to i+1}.toMap()}
+    val visits=remember(plan){plan?.order?.zip(plan.schedule.visits)?.toMap().orEmpty()}
+    val listState=rememberLazyListState()
+    var dragging by remember{mutableStateOf<Long?>(null)}
+    var dy by remember{mutableFloatStateOf(0f)}
+    var origin by remember{mutableFloatStateOf(0f)}
+    val moveNow by rememberUpdatedState(move)
+    val canDrag=move!=null&&query.isBlank()
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+        if(stops.size>=6)OutlinedTextField(query,{query=it.take(100)},modifier=Modifier.fillMaxWidth(),
+            placeholder={Text("Rechercher dans la tournée",fontSize=13.sp)},singleLine=true,
+            leadingIcon={HentGlyph("search",Modifier.size(19.dp))},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){HentGlyph("close")}},
+            shape=RoundedCornerShape(12.dp))
+        if(rows.isEmpty())Text("Aucun arrêt trouvé",style=MaterialTheme.typography.bodySmall)
+        LazyColumn(state=listState,modifier=Modifier.fillMaxWidth().heightIn(max=listHeight),verticalArrangement=Arrangement.spacedBy(5.dp)){
+            itemsIndexed(rows,key={_,stop->stop.id}){_,stop->
+                val isDragging=dragging==stop.id
+                val handle=if(canDrag&&stop.status=="pending")Modifier.pointerInput(stop.id){
+                    detectDragGesturesAfterLongPress(
+                        onDragStart={
+                            dragging=stop.id;dy=0f
+                            val item=listState.layoutInfo.visibleItemsInfo.firstOrNull{it.key==stop.id}
+                            origin=(item?.offset?:0)+(item?.size?:0)/2f
+                        },
+                        onDrag={change,amount->change.consume();dy+=amount.y},
+                        onDragCancel={dragging=null;dy=0f},
+                        onDragEnd={
+                            val target=listState.layoutInfo.visibleItemsInfo.filter{item->rows.firstOrNull{it.id==item.key}?.status=="pending"}
+                                .minByOrNull{abs(it.offset+it.size/2f-(origin+dy))}?.key as? Long
+                            if(target!=null&&target!=stop.id)moveNow?.invoke(stop.id,target)
+                            dragging=null;dy=0f
+                        })
+                }else Modifier
+                Surface(shape=RoundedCornerShape(12.dp),color=if(isDragging||active==stop.id)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border=androidx.compose.foundation.BorderStroke(1.dp,if(isDragging||active==stop.id)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                    modifier=Modifier.fillMaxWidth().zIndex(if(isDragging)2f else 0f).graphicsLayer{translationY=if(isDragging)dy else 0f}){
+                    Row(Modifier.padding(horizontal=7.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+                        Row(Modifier.weight(1f).clickable{onSelect(stop)}.padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(if(stop.status=="pending")Color(parseColor(stop.mapColor))else Color(0xFF818B93)),contentAlignment=Alignment.Center){
+                                Text(slots[stop.id].toString(),color=Color.White,fontWeight=FontWeight.Bold,fontSize=14.sp)
+                            }
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                                Text(stop.label,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
+                                Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
+                                    val label=when(stop.status){"delivered"->"Effectué";"absent"->"Absent";else->if(stop.kind=="pickup")"Ramasse"else when(stop.priority){"first"->"Premier";"last"->"Dernier";else->"Livraison"}}
+                                    Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp)
+                                    visits[stop.id]?.let{visit->Text("· "+formatClock(visit.arrival),color=if(visit.late>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp)}
+                                }
+                            }
+                        }
+                        if(canDrag&&stop.status=="pending")Box(handle.size(42.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .semantics{contentDescription="Maintenir pour déplacer cet arrêt"},contentAlignment=Alignment.Center){HentGlyph("drag",Modifier.size(21.dp))}
+                        else HentGlyph("chevron",Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeTourSheet(
+    stops:List<StopEntity>,ui:PlannerUi,level:Int,onLevel:(Int)->Unit,listHeight:androidx.compose.ui.unit.Dp,
+    onSearch:()->Unit,onConfig:()->Unit,onHistory:()->Unit,onOptimize:()->Unit,onLaunch:()->Unit,onArchive:()->Unit,
+    onSelect:(StopEntity)->Unit,onMove:(Long,Long)->Unit
+){
+    val remaining=stops.count{it.status=="pending"}
+    Column(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(bottom=8.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
+        SheetGrip(level,onLevel)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f).clickable{onLevel((level+1)%3)}){
+                Text("Ma tournée",fontSize=22.sp,fontWeight=FontWeight.Bold)
+                Text(if(stops.isEmpty())"Aucun arrêt"else"${stops.size} arrêt${if(stops.size>1)"s"else""} · $remaining restant${if(remaining>1)"s"else""}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            HentIconButton("settings","Configuration de la tournée",onConfig,modifier=Modifier.size(40.dp))
+        }
+        SearchEntry(onSearch,!ui.committing)
+        if(level>0){
+            Surface(onClick=onConfig,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant,
+                modifier=Modifier.fillMaxWidth()){
+                Row(Modifier.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                    HentGlyph("route",color=MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)){
+                        Text(ui.departure?.name?:"Départ de ma position",fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+                        Text(ui.end?.name?:"Fin au dernier arrêt",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                    HentGlyph("chevron",Modifier.size(18.dp))
+                }
+            }
+            if(stops.isEmpty()){
+                Column(Modifier.fillMaxWidth().padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Text("Prêt pour une nouvelle tournée ?",fontWeight=FontWeight.SemiBold)
+                    TextButton(onClick=onHistory){Text("Reprendre une tournée précédente")}
+                }
+            }else StopList(stops,listHeight,onSelect,onMove,plan=ui.plan)
+        }
+        if(ui.plan!=null){
+            val plan=ui.plan
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){Text("✓",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold,fontSize=19.sp)}
+                Column(Modifier.weight(1f)){
+                    Text("Tournée optimisée",fontWeight=FontWeight.Bold,fontSize=15.sp)
+                    Text("Ordre estimé · parcours routier IGN",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick={onLevel(if(level==0)1 else 2)}){Text("Voir")}
+            }
+            Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(12.dp)){
+                Row(Modifier.fillMaxWidth().padding(vertical=8.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+                    MetricCell("Distance",formatKm(plan.route.distance),Modifier.weight(1f))
+                    MetricCell("Conduite",formatDuration(plan.route.seconds),Modifier.weight(1f))
+                    MetricCell("Fin estimée",formatClock(plan.schedule.end),Modifier.weight(1f))
+                }
+            }
+            val saved=plan.originalMinutes-plan.schedule.drive
+            if(saved.isFinite()&&saved>=1)Text("≈ ${saved.roundToInt()} min de conduite gagnées par rapport à l’ordre initial",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+            if(plan.schedule.lateCount>0)Text("${plan.schedule.lateCount} contrainte(s) horaire(s) non respectée(s)",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error)
+            Button(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("➤  Lancer la navigation",fontWeight=FontWeight.Bold)}
+            TextButton(onClick=onOptimize,modifier=Modifier.fillMaxWidth().height(35.dp)){Text("↻ Réoptimiser la tournée")}
+        }else if(remaining>0){
+            Button(onClick=onOptimize,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp),enabled=ui.optimizing==null){
+                Text("↻  Optimiser la tournée",fontWeight=FontWeight.Bold)
+            }
+            if(level>0)TextButton(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(35.dp)){Text("Lancer le GPS sans optimiser")}
+        }else if(stops.isNotEmpty())Button(onClick=onArchive,modifier=Modifier.fillMaxWidth().height(48.dp)){Text("Clôturer la tournée")}
+    }
+}
+@Composable
+internal fun MetricCell(label:String,value:String,modifier:Modifier=Modifier){
+    Column(modifier.padding(horizontal=3.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        Text(value,fontWeight=FontWeight.Bold,fontSize=17.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text(label,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+    }
+}
+@Composable
+internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSettings:()->Unit,onHistory:()->Unit,onStats:()->Unit,onNew:()->Unit,onAbout:()->Unit){
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Box(Modifier.fillMaxSize(),contentAlignment=Alignment.CenterStart){
+            Surface(Modifier.fillMaxHeight().fillMaxWidth(.86f),shape=RoundedCornerShape(topEnd=22.dp,bottomEnd=22.dp)){
+                Column(Modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        HentIconButton("back","Retour à la carte",close)
+                        Spacer(Modifier.weight(1f));Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(account.firstName.ifBlank{if(account.email!=null)"Mon compte"else"Hent Mat"},fontSize=24.sp,fontWeight=FontWeight.Bold)
+                    Text(account.email?:"Connexion et sauvegarde",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    HorizontalDivider()
+                    listOf("Mon compte" to onAccount,"Paramètres" to onSettings,"Historique" to onHistory,"Statistiques" to onStats,"À propos" to onAbout).forEach{(label,action)->
+                        Surface(onClick=action,modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(11.dp)){
+                            Row(Modifier.padding(vertical=14.dp,horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                                HentGlyph("chevron",Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick=onNew,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("+  Créer une tournée")}
+                }
+            }
+            // Outside the drawer dismisses it without changing route state.
+            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.14f).clickable{close()})
+        }
+    }
+}

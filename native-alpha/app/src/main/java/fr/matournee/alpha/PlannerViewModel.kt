@@ -76,6 +76,19 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     val ui = _ui.asStateFlow()
     private val _appearance=MutableStateFlow(HentPalette.normalize(prefs.getString("appearanceTheme","auto")))
     val appearance=_appearance.asStateFlow()
+    private val _display=MutableStateFlow(DeliveryPrefs(
+        showProcessed=prefs.getBoolean("showProcessed",true),
+        labels=prefs.getString("mapLabels","auto")?.takeIf{it in listOf("auto","names","numbers-only")}?: "auto",
+        defaultColor=prefs.getString("defaultColor",DELIVERY_GREEN)?.takeIf{it in STOP_COLORS}?:DELIVERY_GREEN,
+        flat=prefs.getBoolean("mapFlat",true)
+    ))
+    val display=_display.asStateFlow()
+    fun display(value:DeliveryPrefs){
+        if(value.labels !in listOf("auto","names","numbers-only")||value.defaultColor !in STOP_COLORS)return
+        prefs.edit().putBoolean("showProcessed",value.showProcessed).putString("mapLabels",value.labels)
+            .putString("defaultColor",value.defaultColor).putBoolean("mapFlat",value.flat).apply()
+        _display.value=value
+    }
     fun appearance(key:String){
         val value=HentPalette.normalize(key)
         prefs.edit().putString("appearanceTheme",value).apply()
@@ -87,9 +100,53 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             val order=dao.snapshot().filter{it.status=="pending"}.map{it.id}
             val index=order.indexOf(id);val destination=index+delta
             if(index>=0&&destination in order.indices){
-                val next=order.toMutableList();next.add(destination,next.removeAt(index));dao.setOrder(order,next)
+                val next=order.toMutableList();next.add(destination,next.removeAt(index));dao.setManualOrder(order,next)
             }
         }
+    }
+    fun moveStopTo(id:Long,target:Long){
+        if(_ui.value.guidance!=null||_ui.value.optimizing!=null||id==target)return
+        write(true){
+            val order=dao.snapshot().filter{it.status=="pending"}.map{it.id}
+            val next=ManualOrder.move(order,id,target)
+            if(next!=order)dao.setManualOrder(order,next)
+        }
+    }
+    fun putFirst(id:Long){
+        if(_ui.value.guidance!=null||_ui.value.optimizing!=null)return
+        write(true){
+            val order=dao.snapshot().filter{it.status=="pending"}.map{it.id}
+            if(id in order&&order.firstOrNull()!=id)dao.setManualOrder(order,listOf(id)+order.filter{it!=id})
+        }
+    }
+    fun goNow(id:Long,fix:GpsFix?){
+        val current=_ui.value
+        if(current.optimizing!=null||current.processing||current.committing||current.saving)return
+        val f=recent(latestFix)?:recent(fix)
+        if(f==null){_ui.update{it.copy(notice="Attends une position GPS précise avant de lancer le guidage.")};return}
+        _ui.update{it.copy(processing=true)}
+        viewModelScope.launch{
+            try{
+                val target=writes.withLock{
+                    val order=dao.snapshot().filter{it.status=="pending"}
+                    val stop=order.firstOrNull{it.id==id}?:return@withLock null
+                    val ids=order.map{it.id}
+                    if(ids.firstOrNull()!=id)dao.setManualOrder(ids,listOf(id)+ids.filter{it!=id})
+                    stop
+                }?:return@launch
+                invalidatePlan()
+                _ui.update{it.copy(selectedId=null,guidance=Guidance(target.id))}
+                val fresh=recent(latestFix)?:recent(f)
+                if(fresh!=null)loadLeg(target,fresh)
+                else _ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message="Actualisation GPS…"))}
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){_ui.update{it.copy(notice="Impossible de modifier l’ordre des arrêts.")}}
+            finally{_ui.update{it.copy(processing=false)}}
+        }
+    }
+    fun reuseArchive(id:Long){
+        if(_ui.value.guidance!=null||_ui.value.optimizing!=null||_ui.value.committing)return
+        write(true){dao.reuseArchive(id);_ui.update{it.copy(zones=emptyList(),lastMark=null)};saveZones(emptyList())}
     }
     fun changeStopStatus(id:Long,status:String){
         if(_ui.value.guidance!=null||_ui.value.optimizing!=null||status !in listOf("pending","delivered","absent"))return
@@ -231,7 +288,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         reverseJob?.cancel();invalidatePlan();_ui.update{it.copy(saving=true)}
         viewModelScope.launch{
             try{
-                if(p.purpose=="stop")writes.withLock{dao.add(p.candidate)}
+                if(p.purpose=="stop")writes.withLock{dao.add(p.candidate,_display.value.defaultColor)}
                 else savePoint(p.purpose,p.candidate)
                 _ui.update{it.copy(pending=null,saving=false,picking="stop",notice=null,
                     departure=if(p.purpose=="departure")p.candidate else it.departure,
@@ -266,7 +323,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val token=++searchToken;searchJob?.cancel()
         _ui.update{it.copy(results=emptyList(),searching=query.trim().length>=3,searchError=null)}
         searchJob=viewModelScope.launch{
-            val allowed=if(extendZone)emptySet() else _ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet()
+            val allowed=if(extendZone)emptySet() else _ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet().ifEmpty{SearchZone.bretagne}
             val bias=stops.value.lastOrNull{it.status=="pending"}?.point?:center
             val local=withContext(Dispatchers.Default){LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)}
             if(token!=searchToken)return@launch
@@ -378,7 +435,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelOptimization(){if(_ui.value.committing)return;++revision;optimizationJob?.cancel();_ui.update{it.copy(optimizing=null,committing=false)}}
     fun startNavigation(fix:GpsFix?){
         if(_ui.value.optimizing!=null||_ui.value.processing)return
-        val f=recent(fix)
+        val f=recent(latestFix)?:recent(fix)
         if(f==null){_ui.update{it.copy(notice="Attends une position GPS précise avant de lancer le guidage.")};return}
         latestFix=f
         viewModelScope.launch{restartNavigation()}

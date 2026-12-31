@@ -54,6 +54,8 @@ internal class PlannerMap(
     private var map: MapLibreMap? = null
     private var stopList: List<StopEntity> = emptyList()
     private var selected: Long? = null
+    private var showProcessed=true
+    private var labels="auto"
     private var pending: GeoPoint? = null
     private var fix: GpsFix? = null
     private var displayPoint: GeoPoint? = null
@@ -97,7 +99,7 @@ internal class PlannerMap(
             val lat = restored?.getDouble("lat", 48.58) ?: 48.58
             val lon = restored?.getDouble("lon", -3.83) ?: -3.83
             val zoom = restored?.getDouble("zoom", 11.5) ?: 11.5
-            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(0.0).bearing(0.0).build()
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(if(_flat.value)0.0 else 35.0).bearing(0.0).build()
             m.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) onGesture()
             }
@@ -220,7 +222,12 @@ internal class PlannerMap(
 
     private fun orthophotoStyle() = """{"version":8,"sources":{"ign":{"type":"raster","tiles":["https://data.geopf.fr/wmts?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg"],"tileSize":256,"minzoom":0,"maxzoom":19,"attribution":"© IGN"}},"layers":[{"id":"ign-image","type":"raster","source":"ign"}]}"""
     fun toggleSatellite(){_satellite.value=!_satellite.value;loadStyle()}
-    fun toggleFlat(){_flat.value=!_flat.value;val m=map?:return;val current=m.cameraPosition;m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(if(_flat.value)0.0 else 35.0).build()),300)}
+    fun toggleFlat()=setFlat(!_flat.value)
+    fun setFlat(value:Boolean){
+        if(_flat.value==value)return
+        _flat.value=value;val m=map?:return;val current=m.cameraPosition
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(if(value)0.0 else 35.0).build()),300)
+    }
     private fun drawZones(){
         val features=JSONArray()
         fun add(poly:List<GeoPoint>,closed:Boolean){
@@ -235,14 +242,14 @@ internal class PlannerMap(
     }
     fun setZones(value:List<List<GeoPoint>>,draft:List<GeoPoint>?){if(zones!=value||drawing!=draft){zones=value;drawing=draft;drawZones()}}
     fun retry() { if (!destroyed && map != null) loadStyle() }
-    fun setStops(items: List<StopEntity>, selectedId: Long?) {
-        if (items == stopList && selectedId == selected) return
-        stopList = items; selected = selectedId
+    fun setStops(items: List<StopEntity>, selectedId: Long?,processed:Boolean=true,labelMode:String="auto") {
+        if (items == stopList && selectedId == selected && processed==showProcessed && labelMode==labels) return
+        stopList = items; selected = selectedId;showProcessed=processed;labels=labelMode
         val data = JSONArray()
-        for ((i, stop) in items.withIndex()) data.put(JSONObject().put("idx", i).put("lat", stop.latitude)
+        for ((i, stop) in items.withIndex()) if(processed||stop.status=="pending") data.put(JSONObject().put("idx", i).put("lat", stop.latitude)
             .put("lon", stop.longitude).put("name", stop.label).put("color", stop.mapColor)
             .put("priority", stop.priority).put("active", stop.id == selectedId).put("processed", stop.status != "pending"))
-        overlay.setStops(data, "names")
+        overlay.setStops(data, labels)
     }
     fun setPreview(point: GeoPoint?) { if (pending == point) return; pending = point; drawPoints() }
     fun setFix(value: GpsFix?, guidance: Guidance?) {

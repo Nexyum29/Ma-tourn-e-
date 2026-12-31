@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlannerCoreTest {
+    @Test fun manualOrderHandlesStableStopIdsAndUnchangedUnknownTargets(){
+        assertEquals(listOf(2L,3L,1L),ManualOrder.move(listOf(1L,2L,3L),1L,3L))
+        assertEquals(listOf(3L,1L,2L),ManualOrder.move(listOf(1L,2L,3L),3L,1L))
+        assertEquals(listOf(1L,2L),ManualOrder.move(listOf(1L,2L),1L,9L))
+    }
+    @Test fun bretagneSearchFilterUsesAllFourDepartments(){
+        assertTrue(listOf("29410","29600","22000","35000","56000").all{it in SearchZone.bretagne})
+        assertFalse("75001" in SearchZone.bretagne)
+        assertEquals(4000,SearchZone.bretagne.size)
+    }
+    @Test fun statsBoundariesUseLocalCalendarWeekAndMonth(){
+        val now=java.time.LocalDate.of(2026,12,31)
+        val zone=java.time.ZoneId.of("Europe/Paris")
+        assertEquals(java.time.LocalDate.of(2026,12,28).atStartOfDay(zone).toInstant().toEpochMilli(),DeliveryStats.since("week",now,zone))
+        assertEquals(java.time.LocalDate.of(2026,12,1).atStartOfDay(zone).toInstant().toEpochMilli(),DeliveryStats.since("month",now,zone))
+        assertNull(DeliveryStats.since("all",now,zone))
+    }
     @Test fun appearanceKeepsLegacyPaletteKeysAndResolvesAuto() {
         assertEquals(listOf("auto","hent","glacier","sand","midnight","contrast"), HentPalette.keys)
         assertEquals(HentPalette.HENT,HentPalette.resolve("auto",false))

@@ -83,6 +83,14 @@ internal abstract class StopDao {
         val processed = current.filter { it.status != "pending" }.map { it.id }
         (processed + ordered).forEachIndexed { index, id -> position(id, index) }
     }
+    /** Manual reorder keeps completed slots and their relative order intact. */
+    @Transaction
+    open suspend fun setManualOrder(expected:List<Long>,ordered:List<Long>){
+        val current=snapshot()
+        check(current.filter{it.status=="pending"}.map{it.id}==expected&&ordered.size==expected.size&&ordered.toSet()==expected.toSet())
+        var next=0
+        current.forEachIndexed{i,row->position(if(row.status=="pending")ordered[next++]else row.id,i)}
+    }
     @Query("SELECT * FROM archives ORDER BY createdAt DESC")
     abstract fun history(): Flow<List<TourArchive>>
     @Insert abstract suspend fun addArchive(archive: TourArchive): Long
@@ -110,22 +118,32 @@ internal abstract class StopDao {
         if (all.isEmpty()) return
         val details = org.json.JSONArray()
         for (s in all) details.put(org.json.JSONObject().put("label",s.label).put("status",s.status)
-            .put("kind",s.kind).put("lat",s.latitude).put("lon",s.longitude))
+            .put("kind",s.kind).put("lat",s.latitude).put("lon",s.longitude).put("color",s.color).put("priority",s.priority)
+            .put("from",s.fromMinute?:org.json.JSONObject.NULL).put("to",s.toMinute?:org.json.JSONObject.NULL)
+            .put("service",s.serviceMinutes?:org.json.JSONObject.NULL).put("lunch",s.lunchClosed))
         addArchive(TourArchive(createdAt = System.currentTimeMillis(),
             delivered = all.count { it.status == "delivered" },
             absent = all.count { it.status == "absent" },
             remaining = all.count { it.status == "pending" }, details = details.toString()))
         clearStops()
     }
+    @Transaction
+    open suspend fun reuseArchive(id:Long){
+        check(count()==0){"Archive la tournée en cours avant de reprendre une ancienne tournée."}
+        val row=archiveSnapshot().firstOrNull{it.id==id}?:error("Tournée introuvable")
+        val restored=ArchiveReuse.parse(row.details)
+        restored.forEachIndexed{i,stop->insert(stop.copy(id=0,position=i,status="pending"))}
+    }
     @Query("DELETE FROM stops WHERE id=:id")
     abstract suspend fun delete(id: Long)
     @Transaction
-    open suspend fun add(candidate: Candidate): Long {
+    open suspend fun add(candidate: Candidate, color:String=DELIVERY_GREEN): Long {
+        require(color in STOP_COLORS)
         require(candidate.point.valid)
         check(count() < MAX_STOPS) { "Limite de 150 arrêts atteinte" }
         return insert(StopEntity(position = maxPosition() + 1,
             latitude = candidate.point.latitude, longitude = candidate.point.longitude,
-            label = candidate.name.trim().ifEmpty { candidate.point.label() }.take(240)))
+            label = candidate.name.trim().ifEmpty { candidate.point.label() }.take(240),color=color))
     }
 }
 

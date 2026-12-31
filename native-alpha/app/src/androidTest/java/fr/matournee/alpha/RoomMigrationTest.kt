@@ -14,6 +14,32 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class RoomMigrationTest {
+    @Test fun manualReorderAndArchiveReusePreserveStops()=runBlocking{
+        val context=ApplicationProvider.getApplicationContext<Context>()
+        val db=Room.inMemoryDatabaseBuilder(context,HentDatabase::class.java).build()
+        try{
+            val dao=db.stops()
+            val a=dao.add(Candidate(GeoPoint(48.58,-3.83),"A"),"#DB438D")
+            val b=dao.add(Candidate(GeoPoint(48.59,-3.83),"B"))
+            val c=dao.add(Candidate(GeoPoint(48.60,-3.83),"C"))
+            dao.mark(b,"delivered")
+            dao.constraints(a,480,600,4,true);dao.setKind(a,"pickup");dao.setPriority(a,"first")
+            dao.setManualOrder(listOf(a,c),listOf(c,a))
+            assertEquals(listOf(c,b,a),dao.snapshot().map{it.id})
+            dao.archive()
+            val archive=dao.history().first().single()
+            dao.reuseArchive(archive.id)
+            val reused=dao.snapshot()
+            assertEquals(listOf("C","B","A"),reused.map{it.label})
+            assertTrue(reused.all{it.status=="pending"})
+            assertEquals("pickup",reused.last().kind)
+            assertEquals("#DB438D",reused.last().color)
+            assertEquals("first",reused.last().priority)
+            assertEquals(4,reused.last().serviceMinutes)
+            assertTrue(reused.last().lunchClosed)
+            assertEquals(1,dao.history().first().size)
+        }finally{db.close()}
+    }
     @Test fun v1StopsSurviveAndOperationsAreAtomic() = runBlocking {
         val context=ApplicationProvider.getApplicationContext<Context>()
         val name="migration-${UUID.randomUUID()}.db"
