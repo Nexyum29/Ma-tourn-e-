@@ -1,0 +1,51 @@
+name: Hent Mat Native – review screens
+on:
+  push:
+    branches:
+      - v30-native-alpha
+    paths:
+      - '.github/workflows/native-ui-review.yml'
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Assemble test and app
+        working-directory: native-alpha
+        run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -t native-alpha/app/build/outputs/apk/debug/app-debug.apk
+            adb install -t native-alpha/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mkdir -p ui-checks
+            adb shell am instrument -w -e class fr.matournee.alpha.PlannerUiTest fr.matournee.app.nativealpha.test/androidx.test.runner.AndroidJUnitRunner | tee ui-checks/test-log.txt
+            grep -q 'OK (1 test)' ui-checks/test-log.txt
+            adb pull /sdcard/Android/data/fr.matournee.app.nativealpha/files/ui-checks/ ui-checks/
+            find ui-checks -name '*.png' -type f | grep -q .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HentMat-RC2-UI-Review
+          path: ui-checks/
+          if-no-files-found: warn
