@@ -1,0 +1,179 @@
+package fr.matournee.alpha
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.FrameLayout
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+
+internal enum class MapStatus { LOADING, READY, FAILED }
+internal object DeliveryStyle {
+    fun hideSymbol(id: String, sourceLayer: String): Boolean {
+        val n = id.lowercase(); val source = sourceLayer.lowercase()
+        val clutter = Regex("^(poi|points?_of_interest|aerodrome|airport|transit|public_transport|railway|rail_station|bus_stop|bus_station|ferry_terminal|transport_stop|mountain_peak|peak|natural_point|attraction)(_|$)")
+        val named = Regex("(^|[-_])(airport|aerodrome|bus[-_](stop|station)|rail(way)?[-_]station|train[-_]station|transit[-_]stop|public[-_]transport|ferry[-_]terminal)([-_]|$)")
+        return clutter.containsMatchIn(n) || clutter.containsMatchIn(source) || named.containsMatchIn(n)
+    }
+}
+internal class PlannerMap(
+    private val activity: Activity,
+    restored: Bundle?,
+    private val onPoint: (GeoPoint) -> Unit,
+    private val onStop: (Long) -> Unit,
+    private val onGesture: () -> Unit
+) {
+    companion object {
+        private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
+        private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+    }
+    private val handler = Handler(Looper.getMainLooper())
+    private var destroyed = false
+    private var style: Style? = null
+    private var map: MapLibreMap? = null
+    private var stopList: List<StopEntity> = emptyList()
+    private var selected: Long? = null
+    private var pending: GeoPoint? = null
+    private var fix: GpsFix? = null
+    private var deferredCenter: GeoPoint? = null
+    private var generation = 0
+    private val _status = MutableStateFlow(MapStatus.LOADING)
+    val status = _status.asStateFlow()
+    val view = FrameLayout(activity).apply { setBackgroundColor(Color.rgb(237, 241, 238)) }
+    private val mapView: MapView
+    private val overlay: NativeStopOverlay
+    init {
+        MapLibre.getInstance(activity)
+        mapView = MapView(activity, MapLibreMapOptions().textureMode(true).compassEnabled(false).logoEnabled(false).attributionEnabled(true))
+        overlay = NativeStopOverlay(activity) { map }
+        view.addView(mapView, FrameLayout.LayoutParams(-1, -1))
+        view.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        mapView.onCreate(restored?.getBundle("map"))
+        mapView.addOnDidFailLoadingMapListener { if (_status.value == MapStatus.LOADING) _status.value = MapStatus.FAILED }
+        mapView.getMapAsync { m ->
+            if (destroyed) return@getMapAsync
+            map = m
+            m.setMaxZoomPreference(19.0)
+            m.setMaxPitchPreference(0.0)
+            val lat = restored?.getDouble("lat", 48.58) ?: 48.58
+            val lon = restored?.getDouble("lon", -3.83) ?: -3.83
+            val zoom = restored?.getDouble("zoom", 11.5) ?: 11.5
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(0.0).bearing(0.0).build()
+            m.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) onGesture()
+            }
+            m.addOnCameraMoveListener { overlay.frame() }
+            m.addOnCameraIdleListener { overlay.invalidate() }
+            m.addOnMapClickListener { p ->
+                val pixel = m.projection.toScreenLocation(p)
+                val index = overlay.hit(pixel.x, pixel.y)
+                val stop = index?.let { stopList.getOrNull(it) }
+                if (stop == null) false else { onStop(stop.id); true }
+            }
+            m.addOnMapLongClickListener { p ->
+                val point = GeoPoint(p.latitude, p.longitude)
+                if (point.valid && _status.value == MapStatus.READY) { onPoint(point); true } else false
+            }
+            loadStyle()
+            deferredCenter?.let { center(it); deferredCenter = null }
+        }
+    }
+
+    private fun loadStyle() {
+        val m = map ?: return
+        val token = ++generation
+        style = null
+        _status.value = MapStatus.LOADING
+        m.setStyle(Style.Builder().fromUri(STYLE_URL)) { s ->
+            if (destroyed || generation != token) return@setStyle
+            try {
+                for (layer in s.layers.filterIsInstance<SymbolLayer>()) {
+                    if (DeliveryStyle.hideSymbol(layer.id, layer.sourceLayer ?: "")) layer.setProperties(visibility(Property.NONE))
+                }
+                // Alpha 1 uses the established OpenFreeMap vector style without recreating the web map.
+                s.addSource(GeoJsonSource("hent-alpha-gps", EMPTY))
+                s.addSource(GeoJsonSource("hent-alpha-preview", EMPTY))
+                s.addLayer(CircleLayer("hent-alpha-gps-dot", "hent-alpha-gps").withProperties(
+                    circleRadius(7f), circleColor("#2278D4"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
+                s.addLayer(CircleLayer("hent-alpha-preview-dot", "hent-alpha-preview").withProperties(
+                    circleRadius(10f), circleColor("#218556"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
+                style = s
+                drawPoints()
+                _status.value = MapStatus.READY
+                overlay.invalidate()
+            } catch (_: Exception) { _status.value = MapStatus.FAILED }
+        }
+        handler.postDelayed({ if (!destroyed && generation == token && _status.value == MapStatus.LOADING) _status.value = MapStatus.FAILED }, 16000)
+    }
+
+    fun retry() { if (!destroyed && map != null) loadStyle() }
+    fun setStops(items: List<StopEntity>, selectedId: Long?) {
+        if (items == stopList && selectedId == selected) return
+        stopList = items; selected = selectedId
+        val data = JSONArray()
+        for ((i, stop) in items.withIndex()) data.put(JSONObject().put("idx", i).put("lat", stop.latitude)
+            .put("lon", stop.longitude).put("name", stop.label).put("color", stop.mapColor)
+            .put("priority", stop.priority).put("active", stop.id == selectedId).put("processed", stop.status != "pending"))
+        overlay.setStops(data, "names")
+    }
+    fun setPreview(point: GeoPoint?) { if (pending == point) return; pending = point; drawPoints() }
+    fun setFix(value: GpsFix?) {
+        if (value == fix) return
+        fix = value
+        overlay.setVehicle(value?.point?.let { LatLng(it.latitude, it.longitude) })
+        drawPoints()
+    }
+    private fun pointJson(p: GeoPoint?): String = if (p == null || !p.valid) EMPTY else
+        JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(
+            JSONObject().put("type", "Feature").put("properties", JSONObject()).put("geometry",
+                JSONObject().put("type", "Point").put("coordinates", JSONArray().put(p.longitude).put(p.latitude))))).toString()
+    private fun drawPoints() {
+        style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(fix?.point))
+        style?.getSourceAs<GeoJsonSource>("hent-alpha-preview")?.setGeoJson(pointJson(pending))
+    }
+    fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }
+    fun center(point: GeoPoint) {
+        if (!point.valid) return
+        val m = map
+        if (m == null) { deferredCenter = point; return }
+        m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(point.latitude, point.longitude), 16.0), 350)
+    }
+    fun overview() {
+        val m = map ?: return
+        val pts = stopList.map { it.point }.filter { it.valid }
+        if (pts.isEmpty()) return
+        if (pts.size == 1 || pts.distinct().size == 1) { center(pts.first()); return }
+        val builder = LatLngBounds.Builder()
+        pts.forEach { builder.include(LatLng(it.latitude, it.longitude)) }
+        try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), (56 * activity.resources.displayMetrics.density).toInt()), 350) } catch (_: Exception) {}
+    }
+    fun start() = mapView.onStart()
+    fun resume() = mapView.onResume()
+    fun pause() = mapView.onPause()
+    fun stop() = mapView.onStop()
+    fun lowMemory() = mapView.onLowMemory()
+    fun save(out: Bundle) {
+        val c = map?.cameraPosition
+        if (c != null) { c.target?.let { out.putDouble("lat", it.latitude); out.putDouble("lon", it.longitude) }; out.putDouble("zoom", c.zoom) }
+        val bundle = Bundle(); mapView.onSaveInstanceState(bundle); out.putBundle("map", bundle)
+    }
+    fun destroy() { destroyed = true; ++generation; handler.removeCallbacksAndMessages(null); mapView.onDestroy() }
+}
