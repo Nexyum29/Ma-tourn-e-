@@ -1,5 +1,6 @@
 package fr.matournee.alpha
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -48,6 +49,49 @@ class RouteEngineTest {
         val p=tracker.project(GeoPoint(48.5805,-3.83),null)
         assertTrue(p.cross<1);assertTrue(p.along in 50.0..60.0);assertEquals("Tournez à droite",instruction(p.next))
         assertTrue(tracker.project(GeoPoint(48.5805,-3.835),p.along).cross>200)
+    }
+    // Fake provider: returns one synthetic leg for each input pair, rejects
+    // any batch larger than three points. No public calls or real stops.
+    private fun testRoute(batch:List<GeoPoint>):RoadRoute{
+        val legs=batch.zipWithNext().map{RoadLeg(10.0,5.0)}
+        return RoadRoute(batch,legs.sumOf{it.distance},legs.sumOf{it.seconds},legs=legs)
+    }
+    @Test fun adaptiveBatchesKeepEveryLegOnLargeTour()=runBlocking{
+        val points=List(121){i->point.copy(latitude=point.latitude+i*.0001)}
+        var attempts=0
+        val route=Routing.assembleTour(points,{}){
+            attempts++
+            if(it.size>3)throw RoutingFailure("Test batch rejected",400)
+            testRoute(it)
+        }
+        assertEquals(120,route.legs.size)
+        assertEquals(points,route.points)
+        assertEquals(600.0,route.seconds,.001)
+        assertTrue(attempts in 25..240)
+    }
+    @Test fun identicalStopsKeepZeroTravelLeg()=runBlocking{
+        val b=point.copy(latitude=point.latitude+.01)
+        val route=Routing.assembleTour(listOf(point,point,b,b),{}){
+            assertEquals(2,it.size);assertNotEquals(it.first(),it.last());testRoute(it)
+        }
+        assertEquals(listOf(0.0,5.0,0.0),route.legs.map{it.seconds})
+        assertEquals(10.0,route.distance,.001)
+    }
+    @Test fun rejectedSingleLegNamesItsIndexAndQuotaStopsImmediately()=runBlocking{
+        val points=List(15){i->point.copy(latitude=point.latitude+i*.001)}
+        try{
+            Routing.assembleTour(points,{}){
+                if(it.zipWithNext().any{(a,b)->a==points[6]&&b==points[7]})throw RoutingFailure("Rejected",400)
+                testRoute(it)
+            }
+            fail("An unreachable leg must not be skipped")
+        }catch(e:RoutingFailure){assertEquals(6,e.legIndex);assertEquals(400,e.status)}
+        var calls=0
+        try{
+            Routing.assembleTour(points,{}){calls++;throw RoutingFailure("Rate limit",429)}
+            fail("A quota must stop immediately")
+        }catch(e:RoutingFailure){assertEquals(429,e.status)}
+        assertEquals(1,calls)
     }
     @Test fun prefixSearchAndDuplicates() {
         assertTrue(SearchRank.match("Servimedi","SERVIMEDIA")>.85)

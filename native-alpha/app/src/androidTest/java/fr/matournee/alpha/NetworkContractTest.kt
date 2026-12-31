@@ -52,6 +52,18 @@ class NetworkContractTest {
         val hits=Geocoding.search("Super U Pleyber-Christ","all",center,setOf("29410"))
         assertTrue("Super U Pleyber-Christ missing from normal search",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("super u")&&it.name.contains("29410")})
     }
+    @Test fun publicTwentyEightStopRoadTour()=runBlocking{
+        // Already verified public points, repeated to exercise a genuine
+        // multi-batch request with the same number of stops as the report.
+        val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776);val c=GeoPoint(48.8540,2.3510)
+        val places=listOf(a,c,b)
+        val points=List(29){i->places[i%places.size]}.toMutableList()
+        points[12]=points[11] // successive deliveries at the same coordinate
+        val route=Routing.tour(points){}
+        assertEquals(28,route.legs.size)
+        assertEquals(0.0,route.legs[11].seconds,.001)
+        assertTrue(route.distance>100&&route.seconds>0&&route.points.size>2)
+    }
     @Test fun publicRoadRoute()=runBlocking{
         val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776)
         val route=Routing.leg(a,b).first();assertTrue(route.distance>100);assertTrue(route.seconds>0&&route.points.size>2&&route.maneuvers.isNotEmpty());assertEquals(1,route.legs.size)

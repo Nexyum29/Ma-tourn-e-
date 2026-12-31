@@ -95,7 +95,7 @@ internal fun PlannerScreen(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hent Mat", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("V30 Bêta 7", style = MaterialTheme.typography.labelSmall,
+                    Text("V30 Bêta 8", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { accountOpen = true },enabled=guidance==null&&ui.optimizing==null,modifier=Modifier.semantics{contentDescription="Mon compte"},contentPadding=PaddingValues(horizontal=6.dp)) { Text(if(account.email==null)"Compte"else"☁",fontSize=if(account.email==null)13.sp else 23.sp) }
@@ -264,7 +264,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("Bêta 7 : recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("Bêta 8 : recherche IGN renforcée, guidage routier IGN et ordre estimé vérifié sur route, notification et GPS de navigation en arrière-plan. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },

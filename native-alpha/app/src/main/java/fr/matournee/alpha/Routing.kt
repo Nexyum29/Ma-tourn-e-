@@ -16,13 +16,14 @@ internal data class RoadLeg(val distance:Double,val seconds:Double)
 internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList())
 internal data class RouteMatrix(val minutes: Array<DoubleArray>, val meters: Array<DoubleArray>)
 internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true)
-internal class RoutingFailure(val messageSafe:String,val status:Int=0):Exception(messageSafe)
+internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null):Exception(messageSafe)
 
 /** All displayed paths, guidance instructions and times are from the IGN road
  * service, not straight-line estimates. Local distances are used ONLY for
  * proposing orders until a dedicated all-pairs routing server is available. */
 internal object Routing {
     private const val BASE="https://data.geopf.fr/navigation/itineraire"
+    private const val BATCH_LEGS=5
     private val requestLock=Mutex()
     private var lastRequestAt=0L
     private var rateUntil=0L
@@ -45,12 +46,12 @@ internal object Routing {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=6000;c.readTimeout=16000;c.useCaches=false;c.instanceFollowRedirects=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-beta7")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-beta8")
             if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}}
             val status=c.responseCode
             if(status==429){requestLock.withLock{rateUntil=android.os.SystemClock.elapsedRealtime()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:10)*1000};throw RoutingFailure("Service routier temporairement limité. Réessaie dans quelques instants.",status)}
             if(status !in 200..299)throw RoutingFailure(if(status in 400..499)"Aucun itinéraire routier disponible pour ces points (IGN $status)."else"Serveur routier IGN indisponible ($status).",status)
-            val raw=c.inputStream.bufferedReader(Charsets.UTF_8).use{r->val out=StringBuilder();val buff=CharArray(8192);while(true){val n=r.read(buff);if(n<0)break;if(out.length+n>12_000_000)throw RoutingFailure("Itinéraire trop volumineux.");out.append(buff,0,n)};out.toString()}
+            val raw=c.inputStream.bufferedReader(Charsets.UTF_8).use{r->val out=StringBuilder();val buff=CharArray(8192);while(true){val n=r.read(buff);if(n<0)break;if(out.length+n>12_000_000)throw RoutingFailure("Itinéraire trop volumineux.",canSplit=points.size>2);out.append(buff,0,n)};out.toString()}
             JSONObject(raw)
         }catch(e:CancellationException){throw e}catch(e:RoutingFailure){throw e}catch(_:Exception){throw RoutingFailure("Connexion au serveur routier IGN indisponible. Vérifie Internet puis réessaie.")}
         finally{c.disconnect()}
@@ -99,14 +100,17 @@ internal object Routing {
                 if(instructions.none{it.type !in listOf("depart","arrive","unknown")}&&actual>250)throw RoutingFailure("Instructions de guidage IGN non reconnues.")
             }
             return RoadRoute(line,distance,duration,instructions,legs)
-        }catch(e:RoutingFailure){throw e}catch(_:Exception){throw RoutingFailure("Réponse routière IGN incomplète. Aucun itinéraire fictif affiché.")}
+        }catch(e:RoutingFailure){throw e}catch(_:Exception){throw RoutingFailure("Réponse routière IGN incomplète. Aucun itinéraire fictif affiché.",canSplit=expectedLegs>1)}
     }
     private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest"):RoadRoute{
         try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm"),points.size-1,steps)}
         catch(e:CancellationException){throw e}catch(e:RoutingFailure){
-            if(e.status==429)throw e
-            // Separate engine, same official service. Never bypass a quota.
-            if(e.status in 400..499&&e.status!=404)throw e
+            // Batch rejection: split first instead of repeating an identical
+            // large request. For one real leg, try the other official engine.
+            // Never retry authentication errors or circumvent a quota.
+            val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
+            if(points.size>2&&splittable)throw e
+            if(e.status in 400..499&&e.status !in setOf(400,404,422))throw e
             return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla"),points.size-1,steps)
         }
     }
@@ -120,22 +124,55 @@ internal object Routing {
         val n=points.size;val meters=Array(n){i->DoubleArray(n){j->distanceMeters(points[i],points[j])*1.28}}
         return RouteMatrix(Array(n){i->DoubleArray(n){j->meters[i][j]/(42_000.0/60)}},meters)
     }
-    suspend fun tour(points:List<GeoPoint>,progress:(String)->Unit):RoadRoute{
-        require(points.size in 2..MAX_STOPS+2)
+    suspend fun tour(points:List<GeoPoint>,progress:(String)->Unit):RoadRoute =
+        assembleTour(points,progress){ batch -> route(batch,false) }
+
+    // A real batch may contain an inaccessible point or exceed an engine's
+    // request limits. Use bounded bisection and report the exact failing leg.
+    // The injected fetch is the same routing implementation in production;
+    // tests may inject a simulated provider without using the public quota.
+    internal suspend fun assembleTour(points:List<GeoPoint>,progress:(String)->Unit,fetch:suspend(List<GeoPoint>)->RoadRoute):RoadRoute{
+        require(points.size in 2..MAX_STOPS+2&&points.all{it.valid})
         val line=mutableListOf<GeoPoint>();val legs=mutableListOf<RoadLeg>();var distance=0.0;var seconds=0.0
-        val batches=(0 until points.lastIndex step 10).toList()
-        fun add(r:RoadRoute){line.addAll(if(line.lastOrNull()==r.points.first())r.points.drop(1)else r.points);legs.addAll(r.legs);distance+=r.distance;seconds+=r.seconds}
-        for((i,start) in batches.withIndex()){
-            currentCoroutineContext().ensureActive();progress("Tracé IGN · ${i+1}/${batches.size}")
-            val batch=points.subList(start,minOf(start+11,points.size))
-            try{add(route(batch,false))}catch(e:CancellationException){throw e}catch(e:RoutingFailure){
-                // In the event this resource rejects intermediate points, only
-                // small test tours retry per leg, avoiding hundreds of calls.
-                if(batch.size<=2||points.size>9||e.status==429)throw e
-                for((a,b) in batch.zipWithNext()){currentCoroutineContext().ensureActive();add(route(listOf(a,b),false))}
+        fun report(){progress("Tracé IGN · ${legs.size}/${points.lastIndex} portions")}
+        fun add(r:RoadRoute){
+            line.addAll(if(line.lastOrNull()==r.points.first())r.points.drop(1)else r.points)
+            legs.addAll(r.legs);distance+=r.distance;seconds+=r.seconds;report()
+        }
+        // Limit attempts even in a worst-case provider rejection scenario.
+        // A quota response always stops immediately, regardless of batch size.
+        var attempts=0
+        val attemptLimit=points.lastIndex*2
+        suspend fun collect(start:Int,end:Int){
+            currentCoroutineContext().ensureActive()
+            if(start==end)return
+            val duplicate=(start until end).firstOrNull{coordinate(points[it])==coordinate(points[it+1])}
+            if(duplicate!=null){
+                // Same coordinate: no driving leg exists; retain both stops
+                // and do not invent a road or submit duplicate waypoints.
+                collect(start,duplicate)
+                legs.add(RoadLeg(0.0,0.0));report()
+                collect(duplicate+1,end)
+                return
+            }
+            if(++attempts>attemptLimit)throw RoutingFailure("Trop de tentatives de calcul. Réessaie dans quelques instants.")
+            val batch=points.subList(start,end+1)
+            try{
+                val result=fetch(batch)
+                if(result.legs.size!=end-start||result.points.size<2)throw RoutingFailure("Tracé IGN incomplet.",canSplit=true)
+                add(result)
+            }catch(e:CancellationException){throw e}catch(e:RoutingFailure){
+                val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
+                if(e.status==429||!splittable)throw e
+                if(end-start==1)throw RoutingFailure(e.messageSafe,e.status,e.canSplit,start)
+                val mid=start+(end-start)/2
+                collect(start,mid);collect(mid,end)
             }
         }
+        report()
+        for(start in 0 until points.lastIndex step BATCH_LEGS)collect(start,minOf(start+BATCH_LEGS,points.lastIndex))
         if(legs.size!=points.size-1)throw RoutingFailure("Tracé IGN incomplet. Les arrêts sont conservés.")
+        if(line.isEmpty())line.addAll(listOf(points.first(),points.first()))
         return RoadRoute(line,distance,seconds,legs=legs)
     }
     /** Put only actual validated leg timings into the matrix used to compute

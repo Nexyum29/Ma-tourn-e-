@@ -314,15 +314,29 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val baseline=work.indices.sortedBy{TourEngine.rank(work[it])}
                 suspend fun verify(order:List<Int>):Pair<RoadRoute,Schedule>{
-                    val route=Routing.tour(listOf(origin)+order.map{pending[it].point}+listOfNotNull(end)){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                    val route=try{
+                        Routing.tour(listOf(origin)+order.map{pending[it].point}+listOfNotNull(end)){message->if(revision==token)_ui.update{it.copy(optimizing=message)}}
+                    }catch(e:RoutingFailure){
+                        val edge=e.legIndex?:throw e
+                        val labels=listOf(if(fromCurrent)"Position GPS"else state.departure?.name?:"Position GPS")+order.map{pending[it].label}+listOfNotNull(state.end?.name)
+                        val before=labels.getOrNull(edge)?.take(42)?:"Départ"
+                        val after=labels.getOrNull(edge+1)?.take(42)?:"Arrivée"
+                        throw RoutingFailure("Trajet introuvable : $before → $after. Vérifie ces points sur la carte.",e.status,e.canSplit,edge)
+                    }
                     val verified=Routing.verifiedMatrix(order,route,points.size,returnIndex)
                     return route to TourEngine.evaluate(order,verified,work,depart,returnIndex)
                 }
-                val proposal=verify(proposed)
-                val original=if(proposed==baseline)proposal else try{verify(baseline)}catch(e:CancellationException){throw e}catch(_:Exception){null}
-                val useBaseline=original!=null&&TourEngine.better(original.second,proposal.second)
+                var proposalFailure:RoutingFailure?=null
+                val proposal=try{verify(proposed)}catch(e:RoutingFailure){
+                    if(e.legIndex==null||proposed==baseline)throw e
+                    proposalFailure=e;null
+                }
+                // A failed individual leg in the proposed order can sometimes
+                // be avoided by a different legal order. Never drop an arrêt.
+                val original=if(proposed==baseline)proposal else try{verify(baseline)}catch(e:CancellationException){throw e}catch(e:Exception){if(proposal==null&&e is RoutingFailure&&e.status==429)throw e;null}
+                val useBaseline=original!=null&&(proposal==null||TourEngine.better(original.second,proposal.second))
                 val ordered=if(useBaseline)baseline else proposed
-                val chosen=if(useBaseline)original!! else proposal
+                val chosen=if(useBaseline)original!! else proposal?:throw(proposalFailure?:RoutingFailure("Aucun ordre routier complet disponible."))
                 val route=chosen.first;val schedule=chosen.second
                 check(schedule.feasible){"Tracé routier incomplet"}
                 currentCoroutineContext().ensureActive()
