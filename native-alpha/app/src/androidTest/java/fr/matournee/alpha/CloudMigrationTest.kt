@@ -26,7 +26,9 @@ class CloudMigrationTest {
         }finally{db.close()}
     }
     @Test fun typedFirestoreAndBadCoordinates(){
-        val fields=JSONObject().put("rev",JSONObject().put("integerValue","154")).put("data",JSONObject().put("mapValue",JSONObject().put("fields",JSONObject().put("mt_stops",JSONObject().put("stringValue","[]"))))
+        val legacyFields=JSONObject().put("mt_stops",JSONObject().put("stringValue","[]"))
+        val fields=JSONObject().put("rev",JSONObject().put("integerValue","154"))
+            .put("data",JSONObject().put("mapValue",JSONObject().put("fields",legacyFields)))
         val decoded=FirestoreWire.fields(fields);assertEquals(154L,decoded.getLong("rev"));assertEquals("[]",decoded.getJSONObject("data").getString("mt_stops"))
         val bad=JSONObject().put("mt_stops",JSONArray().put(JSONObject().put("address","Invalid").put("point",JSONObject().put("lat",999).put("lon",0))).toString())
         try{LegacyMigration.convert(bad,emptyList());fail("Invalid coordinates accepted")}catch(_:CloudFailure){}
