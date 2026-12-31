@@ -26,13 +26,19 @@ class NetworkContractTest {
     }
     // Live, low-volume contracts using only synthetic/public places. No user
     // account, delivery coordinates or real itinerary is sent from CI.
+    @Test fun knownLocalPrefix(){
+        assertEquals("Servimedia",Geocoding.expandKnownPrefix("Servimedi",setOf("29410")))
+        assertEquals("Servimedi",Geocoding.expandKnownPrefix("Servimedi",setOf("75001")))
+        assertEquals("Ser",Geocoding.expandKnownPrefix("Ser",setOf("29410")))
+    }
     @Test fun publicBusinessSearch()=runBlocking{
         Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
         val center=GeoPoint(48.50,-3.87)
+        // Test the prefix first, without a previous full-name search warming the cache.
+        val prefix=Geocoding.search("Servimedi","poi",center,setOf("29410"))
+        assertTrue("Public business prefix returned no matching business",prefix.any{it.isPro&&SearchRank.normalize(it.name).contains("servimedia")&&it.name.contains("29410")})
         val hits=Geocoding.search("Servimedia Pleyber-Christ","poi",center,setOf("29410"))
         assertTrue("Public professional search returned no matching business",hits.any{it.isPro&&SearchRank.normalize(it.name).contains("servimedia")&&it.name.contains("29410")})
-        val prefix=Geocoding.search("Servimedi","poi",center,setOf("29410"))
-        assertTrue("Public business prefix returned no matching business",prefix.any{SearchRank.normalize(it.name).contains("servimedia")})
     }
     @Test fun publicRoadRoute()=runBlocking{
         val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776)
