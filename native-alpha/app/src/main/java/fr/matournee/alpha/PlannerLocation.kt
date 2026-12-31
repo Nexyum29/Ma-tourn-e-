@@ -85,7 +85,7 @@ internal class PlannerLocation(private val activity: Activity) {
             }
             listeners[provider] = listener
             try {
-                m.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
+                m.requestLocationUpdates(provider, if(provider==LocationManager.NETWORK_PROVIDER)2000L else 600L, 0f, listener, Looper.getMainLooper())
                 m.getLastKnownLocation(provider)?.let(::accept)
             } catch (_: Exception) { listeners.remove(provider) }
         }
@@ -100,3 +100,4 @@ internal class PlannerLocation(private val activity: Activity) {
         listeners.clear()
     }
 }
+

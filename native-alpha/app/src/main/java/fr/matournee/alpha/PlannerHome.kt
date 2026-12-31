@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -115,26 +116,30 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
             }
         }
         Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f),shape=RoundedCornerShape(9.dp)){
-            Text("v30 RC4",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
+            Text("v30 RC5",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
         }
     }
 }
 
 @Composable
-internal fun SheetGrip(level:Int,onLevel:(Int)->Unit,modifier:Modifier=Modifier,onDrag:((Float?)->Unit)?=null){
-    val latest by rememberUpdatedState(level)
-    val choose by rememberUpdatedState(onLevel)
+internal fun Modifier.panelDrag(onDrag:(Float?)->Unit,onRelease:(Float)->Unit):Modifier{
     val drag by rememberUpdatedState(onDrag)
-    var distance by remember{mutableFloatStateOf(0f)}
-    val threshold=with(LocalDensity.current){26.dp.toPx()}
-    Box(modifier.fillMaxWidth().height(29.dp)
+    val release by rememberUpdatedState(onRelease)
+    return pointerInput(Unit){
+        var distance=0f
+        detectVerticalDragGestures(
+            onDragStart={distance=0f;drag(0f)},
+            onVerticalDrag={change,dy->change.consume();distance+=dy;drag(distance)},
+            onDragEnd={release(distance);drag(null);distance=0f},
+            onDragCancel={drag(null);distance=0f}
+        )
+    }
+}
+@Composable
+internal fun SheetGrip(level:Int,onLevel:(Int)->Unit,modifier:Modifier=Modifier){
+    Box(modifier.fillMaxWidth().height(22.dp)
         .semantics{contentDescription=if(level==0)"Agrandir le panneau"else "Agrandir ou réduire le panneau"}
-        .clickable(role=Role.Button){onLevel((level+1)%3)}
-        .pointerInput(threshold){
-            detectVerticalDragGestures(onDragStart={distance=0f;drag?.invoke(0f)},onVerticalDrag={change,dy->change.consume();distance+=dy;drag?.invoke(distance)},
-                onDragEnd={if(abs(distance)>threshold)choose((latest+if(distance<0)1 else -1).coerceIn(0,2));drag?.invoke(null);distance=0f},
-                onDragCancel={drag?.invoke(null);distance=0f})
-        },contentAlignment=Alignment.Center){
+        .clickable(role=Role.Button){onLevel((level+1)%3)},contentAlignment=Alignment.Center){
         Box(Modifier.size(42.dp,5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
     }
 }
@@ -171,12 +176,12 @@ internal fun SearchEntry(onClick:()->Unit,enabled:Boolean=true){
 }
 @Composable
 internal fun StopList(
-    stops:List<StopEntity>,listHeight:androidx.compose.ui.unit.Dp,
-    onSelect:(StopEntity)->Unit,move:((Long,Long)->Unit)?=null,active:Long?=null,plan:PlannedTour?=null
+    stops:List<StopEntity>,onSelect:(StopEntity)->Unit,move:((Long,Long)->Unit)?=null,active:Long?=null,plan:PlannedTour?=null,
+    modifier:Modifier=Modifier,numberedStops:List<StopEntity> = stops
 ){
     var query by rememberSaveable{mutableStateOf("")}
     val rows=remember(stops,query){stops.filter{query.isBlank()||SearchRank.normalize(it.label).contains(SearchRank.normalize(query))}}
-    val slots=remember(stops){stops.mapIndexed{i,s->s.id to i+1}.toMap()}
+    val slots=remember(numberedStops){numberedStops.mapIndexed{i,s->s.id to i+1}.toMap()}
     val visits=remember(plan){plan?.order?.zip(plan.schedule.visits)?.toMap().orEmpty()}
     val listState=rememberLazyListState()
     var dragging by remember{mutableStateOf<Long?>(null)}
@@ -184,13 +189,13 @@ internal fun StopList(
     var origin by remember{mutableFloatStateOf(0f)}
     val moveNow by rememberUpdatedState(move)
     val canDrag=move!=null&&query.isBlank()
-    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+    Column(modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         if(stops.size>=6)OutlinedTextField(query,{query=it.take(100)},modifier=Modifier.fillMaxWidth(),
             placeholder={Text("Rechercher dans la tournée",fontSize=13.sp)},singleLine=true,
             leadingIcon={HentGlyph("search",Modifier.size(19.dp))},trailingIcon={if(query.isNotEmpty())IconButton(onClick={query=""}){HentGlyph("close")}},
             shape=RoundedCornerShape(12.dp))
         if(rows.isEmpty())Text("Aucun arrêt trouvé",style=MaterialTheme.typography.bodySmall)
-        LazyColumn(state=listState,modifier=Modifier.fillMaxWidth().heightIn(max=listHeight),verticalArrangement=Arrangement.spacedBy(5.dp)){
+        LazyColumn(state=listState,modifier=Modifier.fillMaxWidth().weight(1f,fill=false),verticalArrangement=Arrangement.spacedBy(5.dp)){
             itemsIndexed(rows,key={_,stop->stop.id}){_,stop->
                 val isDragging=dragging==stop.id
                 val handle=if(canDrag&&stop.status=="pending")Modifier.pointerInput(stop.id){
@@ -238,15 +243,14 @@ internal fun StopList(
 
 @Composable
 internal fun HomeTourSheet(
-    stops:List<StopEntity>,ui:PlannerUi,level:Int,onLevel:(Int)->Unit,listHeight:androidx.compose.ui.unit.Dp,
-    onSearch:()->Unit,onConfig:()->Unit,onHistory:()->Unit,onOptimize:()->Unit,onLaunch:()->Unit,onArchive:()->Unit,
-    onSelect:(StopEntity)->Unit,onMove:(Long,Long)->Unit,
-    onDrag:((Float?)->Unit)?=null,addressEntry:@Composable ()->Unit,searching:Boolean=false
+    stops:List<StopEntity>,ui:PlannerUi,level:Int,onLevel:(Int)->Unit,
+    onConfig:()->Unit,onHistory:()->Unit,onOptimize:()->Unit,onLaunch:()->Unit,onArchive:()->Unit,
+    onSelect:(StopEntity)->Unit,onMove:(Long,Long)->Unit,addressEntry:@Composable ()->Unit,searching:Boolean=false
 ){
     val remaining=stops.count{it.status=="pending"}
-    Column(Modifier.fillMaxWidth().padding(horizontal=14.dp).padding(bottom=8.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
-        SheetGrip(level,onLevel,onDrag=onDrag)
-        Row(verticalAlignment=Alignment.CenterVertically){
+    Column(Modifier.fillMaxSize().padding(horizontal=14.dp).padding(bottom=8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        SheetGrip(level,onLevel)
+        Row(Modifier.fillMaxWidth().testTag("tour-header"),verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f).clickable{onLevel((level+1)%3)}){
                 Text("Ma tournée",fontSize=22.sp,fontWeight=FontWeight.Bold)
                 Text(if(stops.isEmpty())"Aucun arrêt"else"${stops.size} arrêt${if(stops.size>1)"s"else""} · $remaining restant${if(remaining>1)"s"else""}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -254,12 +258,9 @@ internal fun HomeTourSheet(
             HentIconButton("settings","Configuration de la tournée",onConfig,modifier=Modifier.size(40.dp))
         }
         addressEntry()
-        if(!searching){
+        if(searching){Spacer(Modifier.weight(1f));return@Column}
         if(level>0){
-
-            Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
-            Surface(onClick=onConfig,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant,
-                modifier=Modifier.fillMaxWidth()){
+            Surface(onClick=onConfig,shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.padding(9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
                     HentGlyph("route",color=MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f)){
@@ -270,42 +271,35 @@ internal fun HomeTourSheet(
                 }
             }
             if(stops.isEmpty()){
-                Column(Modifier.fillMaxWidth().padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                Column(Modifier.weight(1f).fillMaxWidth().padding(vertical=7.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Text("Prêt pour une nouvelle tournée ?",fontWeight=FontWeight.SemiBold)
                     TextButton(onClick=onHistory){Text("Reprendre une tournée précédente")}
                 }
-            }else StopList(stops,listHeight,onSelect,onMove,plan=ui.plan)
-            }
-        }
-        if(ui.plan!=null){
-            val plan=ui.plan
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primaryContainer),contentAlignment=Alignment.Center){Text("✓",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold,fontSize=19.sp)}
-                Column(Modifier.weight(1f)){
-                    Text("Tournée optimisée",fontWeight=FontWeight.Bold,fontSize=15.sp)
-                    Text("Ordre estimé · parcours routier IGN",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(onClick={onLevel(if(level==0)1 else 2)}){Text("Voir")}
-            }
+            }else StopList(stops,onSelect,onMove,plan=ui.plan,modifier=Modifier.weight(1f))
+        }else Spacer(Modifier.weight(1f))
+        // List scrolls independently; the action bar is fixed at the bottom of the sheet.
+        ui.plan?.let{plan->
             Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(12.dp)){
-                Row(Modifier.fillMaxWidth().padding(vertical=8.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+                Row(Modifier.fillMaxWidth().padding(vertical=7.dp),horizontalArrangement=Arrangement.SpaceEvenly){
                     MetricCell("Distance",formatKm(plan.route.distance),Modifier.weight(1f))
                     MetricCell("Conduite",formatDuration(plan.route.seconds),Modifier.weight(1f))
                     MetricCell("Fin estimée",formatClock(plan.schedule.end),Modifier.weight(1f))
                 }
             }
-            val saved=plan.originalMinutes-plan.schedule.drive
-            if(saved.isFinite()&&saved>=1)Text("≈ ${saved.roundToInt()} min de conduite gagnées par rapport à l’ordre initial",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
             if(plan.schedule.lateCount>0)Text("${plan.schedule.lateCount} contrainte(s) horaire(s) non respectée(s)",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error)
-            Button(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("➤  Lancer la navigation",fontWeight=FontWeight.Bold)}
-            TextButton(onClick=onOptimize,modifier=Modifier.fillMaxWidth().height(35.dp)){Text("↻ Réoptimiser la tournée")}
-        }else if(remaining>0){
-            Button(onClick=onOptimize,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp),enabled=ui.optimizing==null){
-                Text("↻  Optimiser la tournée",fontWeight=FontWeight.Bold)
-            }
-            if(level>0)TextButton(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(35.dp)){Text("Lancer le GPS sans optimiser")}
-        }else if(stops.isNotEmpty())Button(onClick=onArchive,modifier=Modifier.fillMaxWidth().height(48.dp)){Text("Clôturer la tournée")}
         }
+        if(remaining>0){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                Button(onClick=onOptimize,modifier=Modifier.weight(1f).height(48.dp).testTag("optimize-fixed"),shape=RoundedCornerShape(13.dp),
+                    enabled=ui.optimizing==null,contentPadding=PaddingValues(horizontal=4.dp)){
+                    Text(if(ui.plan==null)"Optimiser"else"Réoptimiser",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
+                }
+                FilledTonalButton(onClick=onLaunch,modifier=Modifier.weight(1f).height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp),
+                    contentPadding=PaddingValues(horizontal=4.dp)){
+                    Text("➤ Lancer GPS",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
+                }
+            }
+        }else if(stops.isNotEmpty())Button(onClick=onArchive,modifier=Modifier.fillMaxWidth().height(48.dp)){Text("Clôturer la tournée")}
     }
 }
 @Composable
@@ -356,3 +350,4 @@ internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSett
         }
     }
 }
+

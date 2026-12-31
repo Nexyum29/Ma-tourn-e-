@@ -17,6 +17,7 @@ internal data class PlannerUi(
     val saving: Boolean = false,
     val selectedId: Long? = null,
     val notice: String? = null,
+    val completedTour:Boolean=false,
     val searching: Boolean = false,
     val results: List<Candidate> = emptyList(),
     val searchError: String? = null,
@@ -40,6 +41,7 @@ internal data class PlannerUi(
 )
 internal data class AccountUi(val email:String?=null,val verifiedPending:String?=null,val busy:Boolean=false,val ready:Boolean=false,val message:String="",val checkedAt:Long=0,val auto:Boolean=false,val firstName:String="")
 internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
+    private val eta=AdaptiveEta()
     private val account=NativeAccount.saved(app)
     private val storeScope=account?.let{sha256(it.uid)}?:"guest"
     private val dao = HentDatabase.get(app,storeScope).stops()
@@ -338,7 +340,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             }catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(saving=false,notice="Ajout impossible : vérifie la limite et le stockage.")}}
         }
     }
-    fun select(id:Long?){if(!_ui.value.saving&&!_ui.value.committing&&_ui.value.guidance==null)_ui.update{it.copy(selectedId=id)}}
+    fun select(id:Long?){if(!_ui.value.saving&&!_ui.value.committing)_ui.update{it.copy(selectedId=id)}}
     fun kind(id:Long,kind:String){if(kind in setOf("delivery","pickup"))write(false){
         val s=dao.snapshot().firstOrNull{it.id==id}
         if(s!=null&&s.kind!=kind){
@@ -367,6 +369,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val next=if(rows.any{LocalPlaces.same(it,candidate)})rows.filterNot{LocalPlaces.same(it,candidate)}else (listOf(candidate)+rows).take(1000)
         prefs.edit().putString("favorites",LocalPlaces.encode(next)).apply();_ui.update{it.copy(favorites=next)}
     }
+    fun closeCompletion(){_ui.update{it.copy(completedTour=false)}}
     fun clearNotice(){_ui.update{it.copy(notice=null)}}
     fun search(query:String,mode:String,center:GeoPoint?,extendZone:Boolean=false){
         val token=++searchToken;searchJob?.cancel()
@@ -374,11 +377,11 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         searchJob=viewModelScope.launch{
             val allowed=if(extendZone)emptySet() else _ui.value.postcodeFilter.split(',').filter{it.length==5}.toSet().ifEmpty{SearchZone.bretagne}
             val bias=stops.value.lastOrNull{it.status=="pending"}?.point?:center
-            val local=withContext(Dispatchers.Default){LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)}
+            val local=withContext(Dispatchers.Default){SearchRank.deduplicate(query,LocalPlaces.suggestions(_ui.value.favorites,history.value,query.trim(),bias,allowed,mode)+Geocoding.cachedSuggestions(query,bias,allowed,mode),bias)}
             if(token!=searchToken)return@launch
             _ui.update{it.copy(results=local)}
             if(query.trim().length<3)return@launch
-            delay(350)
+            delay(250)
             try{
                 val found=Geocoding.search(query,mode,bias,allowed)
                 if(token==searchToken)_ui.update{it.copy(results=SearchRank.deduplicate(query,local+found,bias),searching=false)}
@@ -494,14 +497,14 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     private suspend fun restartNavigation(){
         val target=writes.withLock{dao.snapshot().firstOrNull{it.status=="pending"}}
-        if(target==null){stopNavigation();_ui.update{it.copy(notice="Tous les arrêts sont traités. Tu peux archiver la tournée.")};return}
-        _ui.update{it.copy(guidance=Guidance(target.id),selectedId=null)}
+        if(target==null){stopNavigation();_ui.update{it.copy(completedTour=true)};return}
+        _ui.update{it.copy(guidance=Guidance(target.id),selectedId=null,completedTour=false)}
         val f=recent(latestFix)
         if(f==null){_ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message="Recherche GPS…"))};return}
         loadLeg(target,f)
     }
     private fun loadLeg(target:StopEntity,fix:GpsFix){
-        val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime()
+        eta.reset();val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime()
         val old=_ui.value.guidance
         val follow=old?.following?:true
         val session=old?.takeIf{it.targetId==target.id}?.session?:java.util.UUID.randomUUID().toString()
@@ -526,8 +529,8 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val g=_ui.value.guidance?:return
         val route=g.routes.getOrNull(index)?:return
         if(g.selected==index)return
-        tracker=RouteTracker(route);offRoute=0;lastAlong=null;clearLimit()
-        _ui.update{it.copy(guidance=g.copy(selected=index,progress=null,speedLimit=null))}
+        eta.reset();tracker=RouteTracker(route);offRoute=0;lastAlong=null;clearLimit()
+        _ui.update{it.copy(guidance=g.copy(selected=index,progress=null,speedLimit=null,estimatedSeconds=null))}
         recent(latestFix)?.let{onFix(it)}
     }
     fun toggleMute(){val next=!_ui.value.muted;prefs.edit().putBoolean("muted",next).apply();_ui.update{it.copy(muted=next)}}
@@ -538,7 +541,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun onFix(fix:GpsFix){
         latestFix=fix
         val g=_ui.value.guidance?:return
-        if(recent(fix)==null){clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Précision GPS insuffisante"))};return}
+        if(recent(fix)==null){clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Précision GPS insuffisante"))};return}
         if(g.busy)return
         if(g.route==null){
             if(SystemClock.elapsedRealtime()-lastRequestAt>10000){
@@ -549,17 +552,18 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val progress=tracker?.project(fix.point,lastAlong,max(180.0,(fix.speed?:0f)*6.0+70))?:return
         if(progress.cross>max(35.0,fix.accuracy*1.6)){
             offRoute++;clearLimit()
-            _ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Vérification de la route…"))}
+            _ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Vérification de la route…"))}
             if(offRoute>=3&&SystemClock.elapsedRealtime()-lastRequestAt>8000){
                 stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
             }
         }else{
             offRoute=0;lastAlong=progress.along
-            _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,message="GPS actif",speedLimit=it.guidance?.speedLimit?.takeIf{_display.value.speedLimit&&fix.accuracy<=18&&progress.cross<=12}))}
+            val estimate=eta.update(g.route?.seconds?:0.0,tracker?.total?:0.0,progress,fix.elapsedNanos)
+            _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,estimatedSeconds=estimate,message="GPS actif",speedLimit=it.guidance?.speedLimit?.takeIf{_display.value.speedLimit&&fix.accuracy<=18&&progress.cross<=12}))}
             updateLimit(fix,progress,g)
         }
     }
-    fun gpsUnavailable(){latestFix=null;clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,message="Actualisation GPS…"))}}
+    fun gpsUnavailable(){latestFix=null;clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Actualisation GPS…"))}}
     fun mark(status:String){
         val g=_ui.value.guidance?:return
         if(status !in listOf("delivered","absent")||_ui.value.processing||_ui.value.committing)return
@@ -582,13 +586,14 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Annulation non enregistrée.")}}
         }
     }
-    fun stopNavigation(){clearLimit();++routeToken;routeJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null)}}
+    fun stopNavigation(){eta.reset();clearLimit();++routeToken;routeJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null,selectedId=null)}}
     fun archive(){
         if(_ui.value.processing||_ui.value.committing)return
-        stopNavigation();invalidatePlan();_ui.update{it.copy(processing=true)}
+        stopNavigation();invalidatePlan();_ui.update{it.copy(processing=true,completedTour=false)}
         viewModelScope.launch{
             try{writes.withLock{dao.archive()};saveZones(emptyList());_ui.update{it.copy(processing=false,lastMark=null,selectedId=null,zones=emptyList(),drawing=null)}}
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Archivage impossible, la tournée est conservée.")}}
         }
     }
 }
+

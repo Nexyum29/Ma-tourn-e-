@@ -23,7 +23,7 @@ internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSpl
  * proposing orders until a dedicated all-pairs routing server is available. */
 internal object Routing {
     private const val BASE="https://data.geopf.fr/navigation/itineraire"
-    private const val BATCH_LEGS=5
+    private const val BATCH_LEGS=8
     private val requestLock=Mutex()
     private var lastRequestAt=0L
     private var rateUntil=0L
@@ -46,7 +46,7 @@ internal object Routing {
         val c=URL(url).openConnection() as HttpURLConnection
         try{
             c.connectTimeout=6000;c.readTimeout=16000;c.useCaches=false;c.instanceFollowRedirects=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc4")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc5")
             if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}}
             val status=c.responseCode
             if(status==429){requestLock.withLock{rateUntil=android.os.SystemClock.elapsedRealtime()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:10)*1000};throw RoutingFailure("Service routier temporairement limité. Réessaie dans quelques instants.",status)}
@@ -102,7 +102,18 @@ internal object Routing {
             return RoadRoute(line,distance,duration,instructions,legs)
         }catch(e:RoutingFailure){throw e}catch(_:Exception){throw RoutingFailure("Réponse routière IGN incomplète. Aucun itinéraire fictif affiché.",canSplit=expectedLegs>1)}
     }
+    private data class CachedRoute(val route:RoadRoute,val at:Long)
+    private val recentRoutes=object:LinkedHashMap<String,CachedRoute>(48,.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,CachedRoute>?)=size>48
+    }
     private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest"):RoadRoute{
+        val key=points.joinToString(";"){String.format(Locale.US,"%.7f,%.7f",it.latitude,it.longitude)}+"|$steps|$optimization"
+        synchronized(recentRoutes){recentRoutes[key]?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<300_000L}}?.let{return it.route}
+        val result=uncachedRoute(points,steps,optimization)
+        if(result.points.size<30_000)synchronized(recentRoutes){recentRoutes[key]=CachedRoute(result,android.os.SystemClock.elapsedRealtime())}
+        return result
+    }
+    private suspend fun uncachedRoute(points:List<GeoPoint>,steps:Boolean,optimization:String):RoadRoute{
         try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm"),points.size-1,steps)}
         catch(e:CancellationException){throw e}catch(e:RoutingFailure){
             // Batch rejection: split first instead of repeating an identical
@@ -134,7 +145,7 @@ internal object Routing {
     internal suspend fun assembleTour(points:List<GeoPoint>,progress:(String)->Unit,parallelism:Int=1,fetch:suspend(List<GeoPoint>)->RoadRoute):RoadRoute{
         require(points.size in 2..MAX_STOPS+2&&points.all{it.valid})
         val line=mutableListOf<GeoPoint>();val legs=mutableListOf<RoadLeg>();var distance=0.0;var seconds=0.0
-        fun report(){progress("Tracé IGN · ${legs.size}/${points.lastIndex} portions")}
+        fun report(){progress("Optimisation en cours · ${legs.size}/${points.lastIndex} portions")}
         fun add(r:RoadRoute){
             line.addAll(if(line.lastOrNull()==r.points.first())r.points.drop(1)else r.points)
             legs.addAll(r.legs);distance+=r.distance;seconds+=r.seconds;report()
@@ -189,3 +200,4 @@ internal object Routing {
         return values
     }
 }
+

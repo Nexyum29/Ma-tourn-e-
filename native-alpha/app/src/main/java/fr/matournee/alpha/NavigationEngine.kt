@@ -54,7 +54,8 @@ internal data class Guidance(
     val following: Boolean = true,
     val busy: Boolean = true,
     val session: String = java.util.UUID.randomUUID().toString(),
-    val speedLimit:Int?=null
+    val speedLimit:Int?=null,
+    val estimatedSeconds:Double?=null
 ) {
     val route get() = routes.getOrNull(selected)
 }
@@ -71,5 +72,29 @@ internal object DisplayLocation {
         val matched=state.matched?:return fix.point
         if((fix.speed?:0f)<2f||fix.accuracy>25f||max(state.cross,distanceMeters(fix.point,matched))>minOf(18.0,max(6.0,fix.accuracy.toDouble()))||headingDelta(bearing,road)>35)return fix.point
         return matched
+    }
+}
+
+
+/** Adapt the provider ETA using sustained, valid progress, never a speed target. */
+internal class AdaptiveEta {
+    private var lastTime:Long?=null
+    private var lastAlong=0.0
+    private var elapsed=0.0
+    private var covered=0.0
+    fun reset(){lastTime=null;lastAlong=0.0;elapsed=0.0;covered=0.0}
+    fun update(seconds:Double,total:Double,p:Progress,nanos:Long):Double?{
+        if(!seconds.isFinite()||seconds<0||total<=0)return null
+        val dt=lastTime?.let{(nanos-it)/1e9}
+        if(dt!=null&&dt in 0.1..15.0){
+            val advance=p.along-lastAlong
+            if(advance>=-12.0&&advance<=dt*45+25){elapsed+=dt;covered+=advance}
+        }
+        lastTime=nanos;lastAlong=p.along
+        val base=seconds*(p.remaining/total).coerceIn(0.0,1.0)
+        if(elapsed<45||covered<500||seconds==0.0)return base
+        val ratio=(elapsed/(seconds*covered/total)).coerceIn(.75,1.35)
+        val weight=(covered/2000).coerceIn(0.0,.8)
+        return base*(1+(ratio-1)*weight)
     }
 }

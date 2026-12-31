@@ -60,14 +60,15 @@ class NativeGuidanceService:Service(){
                 return PendingIntent.getActivity(this,request,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }
             val open=pending("open",401)
-            val notice=Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_hent_delivery)
+            val builder=Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_hent_delivery)
                 .setContentTitle("Hent Mat · GPS actif").setContentText("Tournée en cours")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_NAVIGATION)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(Notification.Action.Builder(android.R.drawable.checkbox_on_background,"Livré",pending("delivered",402)).build())
                 .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Absent",pending("absent",403)).build())
                 .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_mylocation,"Réouvrir",open).build())
-                .build()
+            if(Build.VERSION.SDK_INT>=31)builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            val notice=builder.build()
             if(Build.VERSION.SDK_INT>=29)startForeground(ID,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)else startForeground(ID,notice)
             running=true;onStarted?.invoke()
         }catch(_:Exception){stopSelf()}
@@ -80,3 +81,4 @@ class NativeGuidanceService:Service(){
         super.onDestroy()
     }
 }
+

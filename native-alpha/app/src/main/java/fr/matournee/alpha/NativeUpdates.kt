@@ -33,7 +33,7 @@ internal object NativeUpdates{
         val con=URL("https://api.github.com/repos/$REPO/releases?per_page=50").openConnection() as HttpURLConnection
         try{
             con.connectTimeout=6000;con.readTimeout=7000;con.instanceFollowRedirects=false
-            con.setRequestProperty("Accept","application/vnd.github+json");con.setRequestProperty("User-Agent","HentMat-Android/30.0-rc4")
+            con.setRequestProperty("Accept","application/vnd.github+json");con.setRequestProperty("User-Agent","HentMat-Android/30.0-rc5")
             if(con.responseCode!=200)error("Vérification indisponible")
             val raw=con.inputStream.bufferedReader().use{r->val b=StringBuilder();val buff=CharArray(8192);while(true){val n=r.read(buff);if(n<0)break;if(b.length+n>2_000_000)error("Réponse trop grande");b.append(buff,0,n)};b.toString()}
             parse(raw,current)
@@ -62,3 +62,4 @@ internal fun UpdatePanel(update:NativeUpdate?,message:String,checking:Boolean,ch
         else TextButton(check,enabled=!checking){Text("Rechercher")}
     },dismissButton={TextButton(close){Text("Fermer")}})
 }
+

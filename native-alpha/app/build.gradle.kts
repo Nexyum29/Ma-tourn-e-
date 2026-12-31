@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 13
-        versionName = "30.0-rc4"
+        versionCode = 14
+        versionName = "30.0-rc5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -60,3 +60,4 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+

@@ -7,6 +7,19 @@ import org.junit.Test
 
 class RouteEngineTest {
     private val point = GeoPoint(48.58,-3.83)
+    @Test fun adaptiveEtaRespondsToSustainedProgress(){
+        val eta=AdaptiveEta()
+        var estimate:Double?=null
+        for(i in 0..120){
+            val along=i*18.0
+            estimate=eta.update(1200.0,17000.0,Progress(along,2.0,null,null,0.0,17000.0-along),i*1_000_000_000L)
+        }
+        val nominal=1200.0*(17000.0-2160.0)/17000.0
+        assertTrue(estimate!!<nominal)
+        assertTrue(estimate!!>=nominal*.8)
+        eta.reset()
+        assertEquals(1200.0,eta.update(1200.0,17000.0,Progress(0.0,2.0,null,null,0.0,17000.0),0L)!!,.01)
+    }
     @Test fun priorityAndDirectedCosts() {
         val stops=listOf(WorkStop(point,priority="last"),WorkStop(point,priority="first"),WorkStop(point),WorkStop(point))
         val m=Array(5){i->DoubleArray(5){j->if(i==j)0.0 else 10.0}}
@@ -114,3 +127,4 @@ class RouteEngineTest {
         assertEquals(2,SearchRank.deduplicate("super u",listOf(a,b,c),point).size)
     }
 }
+

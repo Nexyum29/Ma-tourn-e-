@@ -14,7 +14,7 @@ import kotlin.math.*
 
 internal object SearchRank {
     fun normalize(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"),"").replace(Regex("[^a-z0-9]+")," ").trim()
+        .replace(Regex("\\p{M}+"),"").replace(Regex("[^a-z0-9]+")," ").trim().replace(Regex("\\bst\\b"),"saint").replace(Regex("\\bste\\b"),"sainte")
     fun match(query: String, label: String): Double {
         val q=normalize(query); val l=normalize(label)
         if(q.isBlank()||l.isBlank()) return 0.0
@@ -97,7 +97,7 @@ internal object Geocoding {
         val c=URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout=7000;c.readTimeout=10000;c.instanceFollowRedirects=false;c.useCaches=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc4")
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc5")
             val status=c.responseCode
             if (status==429 && url.startsWith(DIRECTORY)) backoffUntil=System.currentTimeMillis()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:5)*1000
             if(status !in 200..299) error("Service indisponible")
@@ -130,14 +130,32 @@ internal object Geocoding {
     // The enterprise directory is a full-text search, not an autocomplete API.
     // For an unambiguous prefix of a known local brand, query its full name.
     // The returned coordinates still come from the live public indexes.
+    private val knownBrands=listOf("Décathlon","Intermarché","Super U","Hyper U","Carrefour","E.Leclerc","Lidl","Aldi","Bricomarché","Brico Dépôt","Leroy Merlin","Point P","McDonald’s","Norauto","Feu Vert","Boulanger","Darty","Conforama","Action","Gifi","Intersport")
+    private data class Learned(val candidate:Candidate,val at:Long)
+    private val learned=ConcurrentHashMap<String,Learned>()
+    private fun rememberResults(rows:List<Candidate>){
+        val now=System.currentTimeMillis()
+        rows.forEach{learned[SearchRank.normalize(it.name)+"|"+it.point.label()]=Learned(it,now)}
+        if(learned.size>800)learned.entries.sortedBy{it.value.at}.take(learned.size-800).forEach{learned.remove(it.key)}
+    }
+    fun cachedSuggestions(query:String,center:GeoPoint?,codes:Set<String>,index:String):List<Candidate>{
+        val q=SearchRank.normalize(query)
+        if(q.length<3)return emptyList()
+        return SearchRank.deduplicate(query,learned.values.filter{System.currentTimeMillis()-it.at<86_400_000L}.map{it.candidate}.filter{
+            (codes.isEmpty()||postal(it.name)?.let{pc->pc in codes}==true)&&(index=="all"||(index=="poi")==it.isPro)&&q.split(' ').all{word->SearchRank.normalize(it.name).split(' ').any{w->w.startsWith(word)}}
+        },center)
+    }
     internal fun expandKnownPrefix(brand:String,codes:Set<String>):String {
         val q=SearchRank.normalize(brand)
-        if(q.length<4)return brand
+        if(q.length<3)return brand
         val names=refs.filter{ref->
             val n=SearchRank.normalize(ref.name)
             n.startsWith(q)&&n.length>q.length&&(codes.isEmpty()||postal(ref.address)?.let{it in codes}==true)
-        }.map{it.name}.distinctBy{SearchRank.normalize(it)}
-        return names.singleOrNull()?:brand
+        }.map{it.name}
+        val candidates=(names+knownBrands+learned.values.map{it.candidate}.filter{it.isPro&&(codes.isEmpty()||postal(it.name)?.let{pc->pc in codes}==true)}.map{it.nameOnly})
+            .filter{SearchRank.normalize(it).startsWith(q)&&SearchRank.normalize(it).length>q.length}
+            .distinctBy{SearchRank.normalize(it)}
+        return candidates.singleOrNull()?:brand
     }
     private fun geo(query: String, index: String, center: GeoPoint?, codes: Set<String> = emptySet()): List<Candidate> {
         val bias=center?.takeIf{it.valid}?.let{String.format(Locale.US,"&lat=%.5f&lon=%.5f",it.latitude,it.longitude)}.orEmpty()
@@ -172,23 +190,39 @@ internal object Geocoding {
         val explicit=Regex(POSTAL_RE).findAll(query).map{it.value}.toSet()
         if(allowedCodes.isNotEmpty()&&explicit.isNotEmpty()&&explicit.intersect(allowedCodes).isEmpty()) return@supervisorScope emptyList()
         val text=SearchRank.normalize(query.replace(Regex(POSTAL_RE)," "))
-        val scope=towns.firstOrNull { text.endsWith(" "+it.name)&&text.length>it.name.length+2 }
+        val eligible=towns.filter{(allowedCodes.isEmpty()||it.code in allowedCodes)&&(explicit.isEmpty()||it.code in explicit)}
+        val exact=eligible.filter{text.endsWith(" "+it.name)&&text.length>it.name.length+2}.maxByOrNull{it.name.length}
+        var partial:String?=null
+        val scope=exact?:if(index!="address"){
+            val words=text.split(' ')
+            (minOf(4,words.size-1) downTo 1).firstNotNullOfOrNull{k->
+                val suffix=words.takeLast(k).joinToString(" ")
+                if(suffix.length<3)return@firstNotNullOfOrNull null
+                val matches=eligible.filter{it.name.startsWith("$suffix ")}.distinctBy{it.name}
+                val sorted=if(center==null)matches else matches.sortedBy{distanceMeters(center,it.center)}
+                val nearest=sorted.firstOrNull()
+                val choice=nearest?.takeIf{sorted.size==1||(center!=null&&distanceMeters(center,it.center)<60_000&&distanceMeters(center,sorted[1].center)-distanceMeters(center,it.center)>10_000)}
+                if(choice!=null)partial=suffix
+                choice
+            }
+        }else null
         val townCodes=scope?.let{ t->towns.filter{it.name==t.name}.map{it.code}.toSet() }.orEmpty()
         val requested=when{explicit.isNotEmpty()->explicit;townCodes.isNotEmpty()&&index!="address"->townCodes;else->allowedCodes}
         val codes=if(allowedCodes.isEmpty())requested else if(requested.isEmpty())allowedCodes else requested.intersect(allowedCodes)
         if(requested.isNotEmpty()&&codes.isEmpty())return@supervisorScope emptyList()
         val bias=scope?.center?.takeIf{it.valid}?:center
-        val brand=scope?.let{text.removeSuffix(it.name).trim()}?:query
+        val brand=scope?.let{text.removeSuffix(partial?:it.name).trim()}?:query
         val rawShort=nameQuery(brand).ifBlank{brand}
         val short=expandKnownPrefix(rawShort,codes)
+        val canonical=scope?.let{"$short ${it.name}"}?:short
         val tasks=mutableListOf<Deferred<List<Candidate>?>>()
         fun task(block:suspend ()->List<Candidate>) { tasks.add(async(Dispatchers.IO) { try{block()}catch(e:CancellationException){throw e}catch(_:Exception){null} }) }
         if(index!="poi") task {geo(query,"address",bias,if(index=="all")allowedCodes.takeIf{explicit.isEmpty()}?:codes else codes)}
         if(index!="address") {
             // Query the three independent official indexes; after empty results
             // retry the short brand, not every prefix or every postal code.
-            task {geo(query,"poi",bias,codes).ifEmpty{if(short!=query)geo(short,"poi",bias,codes)else emptyList()}}
-            task {complete(query,bias,codes).ifEmpty{if(short!=query)complete(short,bias,codes)else emptyList()}}
+            task {geo(canonical,"poi",bias,codes).ifEmpty{if(short!=canonical)geo(short,"poi",bias,codes)else if(query!=canonical)geo(query,"poi",bias,codes)else emptyList()}}
+            task {complete(canonical,bias,codes).ifEmpty{if(short!=canonical)complete(short,bias,codes)else if(query!=canonical)complete(query,bias,codes)else emptyList()}}
             task {companies(short,bias,codes,query).ifEmpty{if(short!=rawShort)companies(rawShort,bias,codes,query)else if(short!=brand)companies(brand,bias,codes,query)else emptyList()}}
         }
         val referenceTask:Deferred<List<Candidate>>?=if(index!="address")async<List<Candidate>>(Dispatchers.IO){try{reference(query,bias,codes)}catch(e:CancellationException){throw e}catch(_:Exception){emptyList<Candidate>()}}else null
@@ -197,13 +231,13 @@ internal object Geocoding {
         val merged=(batches.filterNotNull().flatten()+references).filter{ item->index=="address"||!item.isPro||
             (SearchRank.match(query,item.name)>=.4||SearchRank.match(rawShort,item.nameOnly)>=.62||SearchRank.match(short,item.nameOnly)>=.85)&&
             (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" ")) }
-        SearchRank.deduplicate(query,merged,bias)
+        SearchRank.deduplicate(query,merged,bias).also(::rememberResults)
     }
     private fun companies(brand:String,center:GeoPoint?,codes:Set<String>,fullQuery:String):List<Candidate>{
         if(System.currentTimeMillis()<backoffUntil)error("Recherche entreprises temporairement limitée")
         val nearDept=center?.let{c->towns.minByOrNull{distanceMeters(c,it.center)}?.takeIf{distanceMeters(c,it.center)<60_000}?.code?.take(2)}
         val filter=when{codes.size in 1..50->"&code_postal="+encode(codes.joinToString(","));codes.size>50->"&departement="+encode(codes.map{it.take(2)}.distinct().joinToString(","));nearDept!=null->"&departement="+nearDept;else->""}
-        val base=DIRECTORY+"?etat_administratif=A&per_page=20&limite_matching_etablissements=40&minimal=true&include=siege,matching_etablissements&q="+encode(brand)
+        val base=DIRECTORY+"?etat_administratif=A&per_page=25&limite_matching_etablissements=80&minimal=true&include=siege,matching_etablissements&q="+encode(brand)
         val local=get(base+filter).optJSONArray("results")?:JSONArray()
         val a=if(local.length()==0&&codes.isEmpty()&&filter.isNotEmpty())get(base).optJSONArray("results")?:JSONArray()else local
         val result=ArrayList<Candidate>();var fallbackCount=0
@@ -278,3 +312,4 @@ internal object Geocoding {
         candidates(get(BASE+String.format(Locale.US,"reverse?limit=1&lat=%.7f&lon=%.7f",point.latitude,point.longitude))).firstOrNull()?.name
     }
 }
+

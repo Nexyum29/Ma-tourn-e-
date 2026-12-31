@@ -366,12 +366,14 @@ internal class PlannerMap(
     fun followFix(fix:GpsFix?,guidance:Guidance?){
         if(fix==null||fix.accuracy>65||guidance?.following!=true||fix.elapsedNanos<=lastFollowFix)return
         val m=map?:return
+        val first=lastFollowFix==0L
+        val interval=if(first)650L else ((fix.elapsedNanos-lastFollowFix)/1_000_000L).coerceIn(350L,1100L)
         lastFollowFix=fix.elapsedNanos
         val current=m.cameraPosition
-        val heading=fix.bearing?.toDouble()?:current.bearing
+        val heading=fix.bearing?.toDouble()?.let{b->if(first)b else (current.bearing+(((b-current.bearing+540)%360)-180)*.75+360)%360}?:current.bearing
         val point=DisplayLocation.roadPoint(fix,guidance.progress)
         m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.latitude,point.longitude))
-            .zoom(17.0).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),600)
+            .zoom(if(first)17.0 else current.zoom).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),interval.toInt())
     }
     private var viewportBottom=0
     fun setViewportPadding(bottom:Int){
@@ -407,3 +409,4 @@ internal class PlannerMap(
     }
     fun destroy() { destroyed = true; ++generation; handler.removeCallbacksAndMessages(null); mapView.onDestroy() }
 }
+

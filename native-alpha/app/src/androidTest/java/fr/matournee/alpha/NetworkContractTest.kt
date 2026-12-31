@@ -29,7 +29,10 @@ class NetworkContractTest {
     @Test fun knownLocalPrefix(){
         assertEquals("Servimedia",Geocoding.expandKnownPrefix("Servimedi",setOf("29410")))
         assertEquals("Servimedi",Geocoding.expandKnownPrefix("Servimedi",setOf("75001")))
-        assertEquals("Ser",Geocoding.expandKnownPrefix("Ser",setOf("29410")))
+        assertEquals("Servimedia",Geocoding.expandKnownPrefix("Ser",setOf("29410")))
+        assertEquals("Décathlon",Geocoding.expandKnownPrefix("Decath",setOf("29600")))
+        assertEquals("saint martin",SearchRank.normalize("St Martin"))
+        assertTrue(SearchRank.match("decath","Décathlon")>.9)
     }
     @Test fun publicBusinessSearch()=runBlocking{
         Geocoding.initialize(ApplicationProvider.getApplicationContext<Context>())
@@ -76,3 +79,4 @@ class NetworkContractTest {
         val tour=Routing.tour(listOf(a,c,b)){};assertEquals(2,tour.legs.size);assertTrue(tour.distance>100)
     }
 }
+

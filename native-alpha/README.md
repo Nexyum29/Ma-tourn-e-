@@ -64,3 +64,13 @@ Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès
 - Reprise explicite depuis l'historique, avec archivage de la tournée actuelle après confirmation.
 - Calcul routier par deux lots indépendants au maximum, vérification du tracé conservée ; le trajet initial n'est plus vérifié systématiquement uniquement pour afficher un gain.
 - La durée réelle reste fonction du réseau, du nombre d'arrêts et du service IGN.
+
+
+
+## V30 RC5 (build 14)
+- Panneaux redimensionnables depuis les surfaces libres, commandes de tournée fixes et listes indépendantes. Les actions de livraison restent réservées au guidage.
+- Recherche par préfixe à partir de trois caractères, normalisation Saint/Sainte, résolution locale des communes et cache court de résultats vérifiés.
+- Guidage : suivi caméra ajusté à la cadence GPS, estimation adaptative à partir de la progression observée, itinéraires alternatifs sélectionnables sur la carte, animation d’arrivée et bilan de fin de tournée.
+- Calcul routier : lots jusqu’à huit portions, cache mémoire de cinq minutes des réponses valides, division adaptative en cas de rejet.
+- Notifications : restauration après autorisation Android, accès aux réglages de notification. Aucun contournement des choix système.
+- Limites : la couverture des entreprises dépend des index publics ; pas de trafic temps réel fiable intégré dans cette version. Fluidité, ETA et ergonomie restent à valider sur téléphone et tournées réelles de test.
