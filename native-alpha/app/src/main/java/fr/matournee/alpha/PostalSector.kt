@@ -26,7 +26,7 @@ internal data class PostalEntry(val code:String,val places:String,val point:GeoP
 internal object PostalCatalogue{
     fun load(context:Context):List<PostalEntry>{
         val a=JSONArray(context.assets.open("bretagne-postal.json").bufferedReader().use{it.readText()})
-        val shapes=runCatching{GZIPInputStream(context.assets.open("postal-areas.json.gz")).bufferedReader().use{JSONObject(it.readText())}}.getOrDefault(JSONObject())
+        val shapes=runCatching{GZIPInputStream(context.assets.open("postal-areas.bin")).bufferedReader().use{JSONObject(it.readText())}}.onFailure{android.util.Log.e("HentPostal","Cannot open postal shapes",it)}.getOrDefault(JSONObject())
         return (0 until a.length()).mapNotNull{i->
             val row=a.getJSONObject(i);val c=row.getString("code");val p=GeoPoint(row.getDouble("lat"),row.getDouble("lon"))
             val names=row.getJSONArray("places")

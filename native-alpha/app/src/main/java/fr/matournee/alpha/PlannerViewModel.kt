@@ -206,6 +206,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private val writes = Mutex()
     init {
         Geocoding.initialize(app)
+        viewModelScope.launch(Dispatchers.IO){delay(1000);LocalPoiIndex.count(app)}
         viewModelScope.launch{
             try{writes.withLock{recoverCloudSettings()};_account.update{it.copy(ready=true)}}catch(e:Exception){_account.update{it.copy(message="Récupération des réglages en attente. Redémarre Hent Mat; les données sont conservées.")}}
             while(isActive){delay(45000);if(_account.value.ready&&_account.value.auto&&cloud!=null&&!_account.value.busy&&_ui.value.guidance==null&&!_ui.value.processing&&!_ui.value.saving&&!_ui.value.committing)syncCloud(false)}

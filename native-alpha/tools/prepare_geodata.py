@@ -2,7 +2,7 @@
 Sources: Geofabrik OSM public extract (ODbL), API Découpage administratif.
 No user locations, account data, or delivery addresses are downloaded.
 """
-import argparse, gzip, json, os, re, time, urllib.request
+import argparse, gzip, json, os, re, time, urllib.request, sqlite3, shutil, unicodedata
 from pathlib import Path
 from collections import defaultdict
 import osmium
@@ -75,6 +75,7 @@ def postcode_layer(records,out):
         if g: result[code]=mapping(g)
     assert len(result)>250 and "29600" in result and {code[:2] for code in result}==set(DEPTS), len(result)
     write_gzip(out/"postal-areas.json.gz",result)
+    shutil.copyfile(out/"postal-areas.json.gz",out/"postal-areas.bin")
     print(f"Postcode shapes: {len(result)}")
 def poi_index(records,cache,out):
     # Raw OSM-derived data stays in its own distributable database.
@@ -103,9 +104,9 @@ def poi_index(records,cache,out):
         rows[key]=[name,address[:200],pc,city[:120],round(lat,6),round(lon,6),aliases[:350],bool(approx or not (tags.get("addr:housenumber") and tags.get("addr:street")))]
     class Handler(osmium.SimpleHandler):
         def node(self,n):
-            if n.location.valid() and any(k in n.tags for k in keys):add(n.tags,n.location.lon,n.location.lat,False)
+            if len(n.tags) and n.location.valid() and any(k in n.tags for k in keys):add(n.tags,n.location.lon,n.location.lat,False)
         def way(self,w):
-            if not any(k in w.tags for k in keys) or not (w.tags.get("name") or w.tags.get("brand") or w.tags.get("operator")):return
+            if not len(w.tags) or not any(k in w.tags for k in keys) or not (w.tags.get("name") or w.tags.get("brand") or w.tags.get("operator")):return
             pts=[(n.lon,n.lat) for n in w.nodes if n.location.valid()]
             if len(pts)<2:return
             if len(pts)>=4 and pts[0]==pts[-1]:
@@ -117,7 +118,28 @@ def poi_index(records,cache,out):
     Handler().apply_file(str(p),locations=True,idx="flex_mem")
     assert len(rows)>5000, len(rows)
     write_gzip(out/"osm-poi.json.gz",list(rows.values()))
+    sqlite_index(list(rows.values()),out)
     print(f"Named OSM POIs: {len(rows)}")
+def normalized(value):
+    s="".join(c for c in unicodedata.normalize("NFD",value.lower()) if not unicodedata.category(c).startswith("M"))
+    s=re.sub(r"[^a-z0-9]+"," ",s).strip()
+    return re.sub(r"\bste\b","sainte",re.sub(r"\bst\b","saint",s))
+def sqlite_index(rows,out):
+    path=out/"osm-index.sqlite"
+    path.unlink(missing_ok=True)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE poi(id INTEGER PRIMARY KEY,name TEXT NOT NULL,address TEXT NOT NULL,code TEXT NOT NULL,city TEXT NOT NULL,lat REAL NOT NULL,lon REAL NOT NULL,aliases TEXT NOT NULL,approximate INTEGER NOT NULL)")
+        db.execute("CREATE VIRTUAL TABLE poi_fts USING fts4(terms,tokenize=unicode61)")
+        db.executemany("INSERT INTO poi VALUES(?,?,?,?,?,?,?,?,?)",((i,*row) for i,row in enumerate(rows,1)))
+        db.executemany("INSERT INTO poi_fts(rowid,terms) VALUES(?,?)",((i,normalized(" ".join((r[0],r[1],r[2],r[3],r[6])))) for i,r in enumerate(rows,1)))
+        db.execute("CREATE INDEX poi_code ON poi(code)")
+        db.execute("INSERT INTO poi_fts(poi_fts) VALUES('optimize')")
+        assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+        print("SQLite indexed rows:",db.execute("SELECT COUNT(*) FROM poi").fetchone()[0])
+        print("Décathlon partial name results:",db.execute("SELECT name,city FROM poi_fts JOIN poi ON poi.id=poi_fts.rowid WHERE poi_fts MATCH ? AND code=?",("decath* saint* martin*","29600")).fetchall())
+    with open(path,"rb") as src, open(out/"osm-index.bin","wb") as raw, gzip.GzipFile(filename="",fileobj=raw,mode="wb",mtime=0) as compressed:
+        shutil.copyfileobj(src,compressed)
+    path.unlink()
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--cache",required=True,type=Path);parser.add_argument("--out",required=True,type=Path)

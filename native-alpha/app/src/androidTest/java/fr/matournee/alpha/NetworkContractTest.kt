@@ -50,7 +50,8 @@ class NetworkContractTest {
     }
     @Test fun regionalCatalogueAndPostalShapes(){
         val context=ApplicationProvider.getApplicationContext<Context>()
-        assertTrue("Regional OSM index missing",LocalPoiIndex.count(context)>5000)
+        val count=LocalPoiIndex.count(context)
+        assertTrue("Regional OSM index missing, count=$count assets=${context.assets.list("")?.joinToString()}",count>5000)
         val rows=PostalCatalogue.load(context)
         assertTrue("Postal geometry missing",rows.count{it.geometry!=null}>250)
         assertNotNull(rows.firstOrNull{it.code=="29600"}?.geometry)
