@@ -171,7 +171,7 @@ internal object Geocoding {
             task {complete(query,bias,codes).ifEmpty{if(short!=query)complete(short,bias,codes)else emptyList()}}
             task {companies(short,bias,codes,query).ifEmpty{if(short!=brand)companies(brand,bias,codes,query)else emptyList()}}
         }
-        val referenceTask=if(index!="address")async(Dispatchers.IO){try{reference(query,bias,codes)}catch(e:CancellationException){throw e}catch(_:Exception){emptyList()}}else null
+        val referenceTask:Deferred<List<Candidate>>?=if(index!="address")async<List<Candidate>>(Dispatchers.IO){try{reference(query,bias,codes)}catch(e:CancellationException){throw e}catch(_:Exception){emptyList<Candidate>()}}else null
         val batches=tasks.awaitAll();val references=referenceTask?.await().orEmpty()
         if(batches.all{it==null}&&references.isEmpty())error("Recherche indisponible")
         val merged=(batches.filterNotNull().flatten()+references).filter{ item->index=="address"||!item.isPro||
