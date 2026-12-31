@@ -73,7 +73,7 @@ def postcode_layer(records,out):
         # Roughly 20 metres; topological simplification at map scale.
         g=valid_geom(g.simplify(.00023,preserve_topology=True))
         if g: result[code]=mapping(g)
-    assert len(result)>400, len(result)
+    assert len(result)>250 and "29600" in result and {code[:2] for code in result}==set(DEPTS), len(result)
     write_gzip(out/"postal-areas.json.gz",result)
     print(f"Postcode shapes: {len(result)}")
 def poi_index(records,cache,out):

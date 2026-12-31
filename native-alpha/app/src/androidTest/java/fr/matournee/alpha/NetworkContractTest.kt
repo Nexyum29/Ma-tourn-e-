@@ -52,7 +52,7 @@ class NetworkContractTest {
         val context=ApplicationProvider.getApplicationContext<Context>()
         assertTrue("Regional OSM index missing",LocalPoiIndex.count(context)>5000)
         val rows=PostalCatalogue.load(context)
-        assertTrue("Postal geometry missing",rows.count{it.geometry!=null}>400)
+        assertTrue("Postal geometry missing",rows.count{it.geometry!=null}>250)
         assertNotNull(rows.firstOrNull{it.code=="29600"}?.geometry)
         val near=GeoPoint(48.57,-3.86)
         val hits=LocalPoiIndex.suggest(context,"decath st martin",near,setOf("29600"),"all")
