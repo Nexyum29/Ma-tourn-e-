@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import worker,{verifyToken,upstream,nextQuota} from "./worker.mjs";
+import worker,{verifyToken,upstream,nextQuota,authenticate,firebaseLookup} from "./worker.mjs";
 const enc=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
 const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
 const jwk=await crypto.subtle.exportKey("jwk",pair.publicKey);
@@ -40,4 +40,37 @@ test("unconfigured relay fails closed; arbitrary path inaccessible",async()=>{
   assert.equal((await worker.fetch(new Request("https://example.com/v1/route",{method:"POST"}),{})).status,503);
   assert.equal((await worker.fetch(new Request("https://example.com/proxy",{method:"POST"}),{})).status,404);
   assert.equal((await worker.fetch(new Request("https://example.com/health"),{})).status,200);
+});
+
+test("all-verified mode still requires a genuine signed verified Firebase session",async()=>{
+  assert.equal(await verifyToken(await token({...claims,sub:"another"}),"ALL_VERIFIED",()=>jwk,now),"another");
+  await assert.rejects(verifyToken(await token({...claims,sub:"another",email_verified:false}),"ALL_VERIFIED",()=>jwk,now));
+  await assert.rejects(verifyToken(await token({...claims,aud:"another-project"}),"ALL_VERIFIED",()=>jwk,now));
+  const parts=(await token()).split(".");parts[2]="AAAA";
+  await assert.rejects(verifyToken(parts.join("."),"ALL_VERIFIED",()=>jwk,now));
+});
+test("online Firebase fallback only accepts the authorised identity returned by Firebase",async()=>{
+  const t=await token();
+  const failed=async()=>{throw Error("key");};
+  const verified=async(input,uid)=>{assert.equal(input,t);assert.equal(uid,"allowed");return uid;};
+  assert.equal(await authenticate(t,"allowed",failed,verified),"allowed");
+  await assert.rejects(authenticate(t,"someone-else",failed,verified));
+  await assert.rejects(authenticate(await token({...claims,aud:"evil"}),"ALL_VERIFIED",failed,verified));
+  await assert.rejects(authenticate(t,"ALL_VERIFIED",failed,async()=>"wrong-user"));
+  await assert.rejects(authenticate(t,"ALL_VERIFIED",failed,async()=>{throw Error("token");}));
+});
+test("Firebase lookup validates HTTPS destination, exact UID, verified email and successful response",async()=>{
+  const t=await token();
+  const response=(user,status=200)=>async(url,params)=>{
+    assert.equal(url.origin,"https://identitytoolkit.googleapis.com");
+    assert.equal(url.pathname,"/v1/accounts:lookup");assert.equal(params.redirect,"error");
+    assert.equal(params.method,"POST");assert.equal(JSON.parse(params.body).idToken,t);
+    return Response.json({users:[user]},{status});
+  };
+  assert.equal(await firebaseLookup(t,"allowed",response({localId:"allowed",emailVerified:true})),"allowed");
+  for(const user of [{localId:"other",emailVerified:true},{localId:"allowed",emailVerified:false},{localId:"allowed",emailVerified:true,disabled:true}]){
+    await assert.rejects(firebaseLookup(t,"allowed",response(user)));
+  }
+  await assert.rejects(firebaseLookup(t,"allowed",response({},400)));
+  await assert.rejects(firebaseLookup(t,"allowed",response({},503)),/auth_unavailable/);
 });

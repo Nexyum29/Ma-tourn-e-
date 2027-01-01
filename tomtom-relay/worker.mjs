@@ -1,18 +1,19 @@
 // Hent Mat: narrow, authenticated TomTom relay. No customer data logging.
 const issuer = "https://securetoken.google.com/hent-mat";
 const jwksUrl = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+const firebaseClientKey = "AIzaSyBjNZuZ4kRQYympToAEq04kc56QqFkDNi4"; // Same public Firebase client identifier as the Android app.
 const limits = { route:{daily:500,monthly:10000,user:160}, search:{daily:300,monthly:6000,user:120} };
 const json = (body,status=200) => Response.json(body,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const err = (status,code) => json({error:code},status);
 const bytes = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
 const decode = s => JSON.parse(new TextDecoder().decode(bytes(s)));
-let keys = { until:0, values:[] };
+let keys = { until:0, checked:0, values:[] };
 let refresh;
 async function getKey(kid) {
   const now=Date.now();
   if (now>=keys.until || (!keys.values.some(k=>k.kid===kid) && now>=keys.checked+60000)) {
     if(!refresh) refresh=(async()=>{
-      const response=await fetch(jwksUrl,{redirect:"error",signal:AbortSignal.timeout(4500)});
+      const response=await fetch(jwksUrl,{redirect:"error",signal:AbortSignal.timeout(3000)});
       if(!response.ok) throw Error("keys");
       const data=await response.json();
       if(!Array.isArray(data.keys)||data.keys.length>30)throw Error("keys");
@@ -23,23 +24,69 @@ async function getKey(kid) {
   }
   return keys.values.find(k=>k.kid===kid&&k.kty==="RSA");
 }
-export async function verifyToken(token,allowed,resolveKey=getKey,now=Date.now()/1000){
+// A project-scoped identity must be presented even before contacting Firebase.
+// This is only a prefilter, never a proof of authentication.
+function candidate(token) {
   if(typeof token!=="string"||token.length>8192)throw Error("token");
   const parts=token.split(".");
   if(parts.length!==3||parts.some(p=>!p||!/^[A-Za-z0-9_-]+$/.test(p)))throw Error("token");
   const [head,payload,sig]=parts;
   const h=decode(head),p=decode(payload);
-  if(h.alg!=="RS256"||typeof h.kid!=="string"||h.kid.length>128||
-     p.iss!==issuer||p.aud!=="hent-mat"||typeof p.sub!=="string"||!p.sub||p.sub.length>128||
-     !Number.isInteger(p.exp)||p.exp<=now||!Number.isInteger(p.iat)||p.iat>now+5||
+  if(h.alg!=="RS256"||typeof h.kid!=="string"||!h.kid||h.kid.length>128||
+     p.iss!==issuer||p.aud!=="hent-mat"||typeof p.sub!=="string"||!p.sub||p.sub.length>128)
+    throw Error("claims");
+  return {head,payload,sig,h,p};
+}
+function allowedUid(allowed,uid){
+  // All accounts still require a valid Firebase token and verified email.
+  return allowed==="ALL_VERIFIED"||allowed.split(",").map(x=>x.trim()).filter(Boolean).includes(uid);
+}
+export async function verifyToken(token,allowed,resolveKey=getKey,now=Date.now()/1000){
+  const {head,payload,sig,h,p}=candidate(token);
+  if(!allowedUid(allowed,p.sub))throw Error("not allowed");
+  if(!Number.isInteger(p.exp)||p.exp<=now||!Number.isInteger(p.iat)||p.iat>now+5||
      !Number.isInteger(p.auth_time)||p.auth_time>now+5||p.exp-p.iat>3700||
      p.email_verified!==true)throw Error("claims");
-  if(!allowed.split(",").map(x=>x.trim()).filter(Boolean).includes(p.sub))throw Error("not allowed");
   const jwk=await resolveKey(h.kid);
   if(!jwk)throw Error("key");
   const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
   if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,bytes(sig),new TextEncoder().encode(head+"."+payload)))throw Error("signature");
   return p.sub;
+}
+// The Firebase Identity Toolkit accounts:lookup endpoint validates the Firebase
+// ID token and returns the account associated with that authenticated token.
+// Never accept decoded claims alone. The fallback handles key rotation,
+// platform signature issues, or stale verified-email claims.
+// No token, user details, coordinates or raw errors are logged.
+let fallbackWindow=0,fallbackAttempts=0;
+export async function firebaseLookup(token,uid,fetcher=fetch){
+  const url=new URL("https://identitytoolkit.googleapis.com/v1/accounts:lookup");
+  url.searchParams.set("key",firebaseClientKey);
+  let response;
+  try{
+    response=await fetcher(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(3000),
+      headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({idToken:token})});
+  }catch{throw Error("auth_unavailable");}
+  if(response.status===429||response.status>=500)throw Error("auth_unavailable");
+  if(!response.ok)throw Error("token");
+  let data;
+  try{data=await response.json();}catch{throw Error("auth_unavailable");}
+  if(!Array.isArray(data.users)||data.users.length!==1||
+     data.users[0].localId!==uid||data.users[0].emailVerified!==true||data.users[0].disabled===true)throw Error("token");
+  return uid;
+}
+export async function authenticate(token,allowed,local=verifyToken,online=firebaseLookup){
+  const {p}=candidate(token);
+  if(!allowedUid(allowed,p.sub))throw Error("not allowed");
+  try{const validated=await local(token,allowed);if(validated!==p.sub)throw Error("token");return validated;}catch{
+    // Bounded fallback load per isolate. This does not bypass the existing global route quotas.
+    const window=Math.floor(Date.now()/60000);
+    if(window!==fallbackWindow){fallbackWindow=window;fallbackAttempts=0;}
+    if(++fallbackAttempts>20)throw Error("auth_unavailable");
+    const validated=await online(token,p.sub);
+    if(validated!==p.sub)throw Error("token");
+    return validated;
+  }
 }
 function point(p) {
   // The first release is intentionally France metropolitan only.
@@ -100,11 +147,11 @@ export class Quota {
 }
 export default {async fetch(request,env){
   const u=new URL(request.url);
-  if(request.method==="GET"&&u.pathname==="/health")return json({ready:Boolean(env.TOMTOM_API_KEY&&env.ALLOWED_UIDS&&env.QUOTA),version:1});
+  if(request.method==="GET"&&u.pathname==="/health")return json({ready:Boolean(env.TOMTOM_API_KEY&&env.ALLOWED_UIDS&&env.QUOTA),version:2});
   if(request.method!=="POST"||!["/v1/route","/v1/search"].includes(u.pathname)||u.search)return err(404,"not_found");
   if(!env.TOMTOM_API_KEY||!env.ALLOWED_UIDS||!env.QUOTA)return err(503,"not_configured");
   let uid;
-  try{uid=await verifyToken((request.headers.get("authorization")||"").replace(/^Bearer /,""),env.ALLOWED_UIDS);}catch{return err(401,"not_authorized");}
+  try{uid=await authenticate((request.headers.get("authorization")||"").replace(/^Bearer /,""),env.ALLOWED_UIDS);}catch(e){if(e.message==="auth_unavailable")return err(503,"auth_unavailable");return err(e.message==="not allowed"?403:401,"not_authorized");}
   const kind=u.pathname.split("/").pop();
   let url;
   try{url=upstream(kind,await smallBody(request),env.TOMTOM_API_KEY);}catch{return err(400,"invalid_request");}
@@ -112,7 +159,7 @@ export default {async fetch(request,env){
     const budget=await env.QUOTA.get(env.QUOTA.idFromName("hent-mat-v1")).fetch("https://quota.internal/reserve",{method:"POST",body:JSON.stringify({kind,uid})});
     if(budget.status===429)return err(429,"budget_limit");
     if(budget.status!==204)return err(503,"budget_unavailable");
-    const result=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(8000),headers:{Accept:"application/json"}});
+    const result=await fetch(url,{redirect:"error",signal:AbortSignal.timeout(7000),headers:{Accept:"application/json"}});
     if(!result.ok)return err(result.status===429?429:502,"provider_unavailable");
     const body=await result.text();
     if(body.length>3000000)return err(502,"provider_response");

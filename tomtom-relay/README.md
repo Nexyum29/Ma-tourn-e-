@@ -29,3 +29,21 @@ Ne jamais transmettre les secrets dans le chat, les logs, une URL publique ou le
 `node --test worker.test.mjs`
 
 Le test contractuel amont est exécuté par CI avec la clé GitHub déjà existante. Il ne contient que des coordonnées de centres de communes publiques et des noms génériques de commerces. Les réponses et la clé ne sont pas journalisées.
+
+
+## Relais v2 — validation Firebase complémentaire
+La vérification RS256 locale reste prioritaire. En cas d'échec, un jeton de forme
+valide, du projet Hent Mat (iss/aud corrects) et correspondant au mode d'accès
+autorisé est soumis à Identity Toolkit (accounts:lookup) par HTTPS. Le service
+Firebase doit confirmer une identité identique, non désactivée, et une adresse
+vérifiée. Aucun échec ou jeton non signé ne suffit à obtenir un trajet. Le
+relais ne journalise ni jetons ni réponses Firebase. Le code contient le même
+identifiant de client Firebase public que l'APK, pas de clé TomTom.
+
+`ALLOWED_UIDS` reste fermé par défaut. La valeur spéciale `ALL_VERIFIED` permet,
+uniquement après décision du propriétaire, d'autoriser tous les comptes Firebase
+de ce projet ayant une adresse vérifiée, sans accès anonyme et sans modifier les
+quotas. Ce mode peut être annulé en remettant uniquement l'UID pilote. Le mode
+ouvert permet également à de nouveaux inscrits vérifiés d'utiliser leur quota.
+Le test initial avec un ID token invalide contre Identity Toolkit a renvoyé HTTP
+400 INVALID_ID_TOKEN. La validation terrain d'une session réelle reste nécessaire.
