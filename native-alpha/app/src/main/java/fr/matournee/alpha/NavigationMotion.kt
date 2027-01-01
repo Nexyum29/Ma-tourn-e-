@@ -18,6 +18,18 @@ internal object DrivingCamera {
         val near=toNext?.let{((210-it)/180).coerceIn(0.0,1.0)}?:0.0
         return (cruise+(17.15-cruise)*near*.7).coerceIn(14.9,17.2)
     }
+    // Planning remains flat even when the driver prefers perspective in navigation.
+    fun pitch(navigating:Boolean,flat:Boolean):Double=if(navigating&&!flat)50.0 else 0.0
+    fun frameIntervalMs(speed:Float?,restricted:Boolean):Long {
+        val kmh=(speed?:0f)*3.6f
+        return when {
+            restricted&&kmh<5f->125L
+            restricted->66L
+            kmh<3f->100L
+            kmh<15f->50L
+            else->33L
+        }
+    }
     fun paddingTop(height:Int,bottom:Int):Int=((height-bottom).coerceAtLeast(0)*.42).roundToInt()
     fun angle(a:Double,b:Double,t:Double)=(a+(((b-a+540)%360)-180)*t+360)%360
 }

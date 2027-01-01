@@ -70,13 +70,14 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     fun frame(){
         if(framePending)return
         framePending=true
-        val wait=(16L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
+        val wait=(33L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
         if(wait==0L)postInvalidateOnAnimation()else postInvalidateDelayed(wait)
     }
     fun setVehicleFrame(point:LatLng?,bearing:Float?,nav:Boolean){
         if(vehiclePosition==point&&vehicleBearing==bearing&&navigation==nav)return
+        val previousNav=navigation
         vehiclePosition=point;vehicleBearing=bearing;navigation=nav
-        frame()
+        if(nav||previousNav)frame()
     }
     fun updateBounds(rect: RectF, exclusions: List<RectF>) {
         if(area!=rect || blocked!=exclusions) {area=RectF(rect);blocked=exclusions.map{RectF(it)};invalidate()}

@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch{
             model.ui.map{it.guidance?.let{g->g.targetId to g.session}}.distinctUntilChanged().collect{
                 val g=model.ui.value.guidance
+                locator.setNavigation(g!=null)
                 if(g==null){endService();spokenKeys.clear()}
                 else if(visible||NativeGuidanceService.running)updateService(g)
             }
@@ -162,7 +163,7 @@ class MainActivity : ComponentActivity() {
         if(fix!=null){if(model.ui.value.guidance!=null)planner.resumeFollow()else planner.center(fix.point);return}
         waitingCenter=true;handler.removeCallbacks(expireCenter);handler.postDelayed(expireCenter,10000L);locator.start()
     }
-    override fun onStart(){super.onStart();visible=true;planner.start();if(locator.permitted()&&!locator.active)locator.start();model.ui.value.guidance?.let(::updateService)}
+    override fun onStart(){super.onStart();visible=true;planner.start();locator.setNavigation(model.ui.value.guidance!=null);if(locator.permitted()&&!locator.active)locator.start();model.ui.value.guidance?.let(::updateService)}
     override fun onResume(){super.onResume();planner.resume();model.ui.value.guidance?.let(::updateService)}
     override fun onPause(){planner.pause();super.onPause()}
     override fun onStop(){visible=false;waitingCenter=false;handler.removeCallbacks(expireCenter);if(!NativeGuidanceService.running||model.ui.value.guidance==null){locator.stop();model.gpsUnavailable()};planner.stop();super.onStop()}

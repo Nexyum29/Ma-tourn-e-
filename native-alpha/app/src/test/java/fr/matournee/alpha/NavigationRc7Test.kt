@@ -46,6 +46,24 @@ class NavigationRc7Test {
         assertEquals("Tournez à gauche",instruction(p.next))
         assertTrue(p.toNext>60)
     }
+    @Test fun planningCameraAlwaysFlatAndNavigationHasPerspective(){
+        assertEquals(0.0,DrivingCamera.pitch(false,false),0.0)
+        assertEquals(0.0,DrivingCamera.pitch(false,true),0.0)
+        assertEquals(0.0,DrivingCamera.pitch(true,true),0.0)
+        assertEquals(50.0,DrivingCamera.pitch(true,false),0.0)
+    }
+    @Test fun renderBudgetAdaptsToMotionAndHeat(){
+        assertTrue(DrivingCamera.frameIntervalMs(0f,false)>DrivingCamera.frameIntervalMs(20f,false))
+        assertTrue(DrivingCamera.frameIntervalMs(20f,true)>DrivingCamera.frameIntervalMs(20f,false))
+        assertEquals(33L,DrivingCamera.frameIntervalMs(20f,false))
+    }
+    @Test fun locationBudgetKeepsDrivingResponsiveAndFallsBackOnlyWhenNeeded(){
+        assertEquals(1000L,LocationBudget.intervalMs(true,"fused"))
+        assertEquals(2500L,LocationBudget.intervalMs(false,"fused"))
+        assertFalse(LocationBudget.shouldFallback(true,7000,null,Long.MAX_VALUE))
+        assertFalse(LocationBudget.shouldFallback(true,9000,12f,1000))
+        assertTrue(LocationBudget.shouldFallback(true,9000,125f,1000))
+    }
     @Test fun staleGpsFixDoesNotMoveDisplayBackwards(){
         val m=NavigationMotion()
         m.accept(GpsFix(a,5f,2_000_000_000L,15f,0f),a,null,1000L)

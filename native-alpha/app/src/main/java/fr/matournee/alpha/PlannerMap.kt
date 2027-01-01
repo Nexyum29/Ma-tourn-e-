@@ -72,6 +72,26 @@ internal class PlannerMap(
     private var following=false
     private var cameraFramePending=false
     private var lastCameraFrame=0L
+    private var forceCamera=false
+    private var maxRenderFps=0
+    private var restricted=false
+    private var lastPowerCheck=0L
+    private val power by lazy{activity.getSystemService(android.os.PowerManager::class.java)}
+    private fun updateRenderBudget(now:Long,force:Boolean=false){
+        if(!force&&now-lastPowerCheck<5000L)return
+        lastPowerCheck=now
+        restricted=power?.isPowerSaveMode==true||(android.os.Build.VERSION.SDK_INT>=29&&
+            (power?.currentThermalStatus?:0)>=android.os.PowerManager.THERMAL_STATUS_MODERATE)
+        val cap=if(restricted)20 else 30
+        if(cap!=maxRenderFps){maxRenderFps=cap;mapView.setMaximumFps(cap)}
+    }
+    private fun frameInterval()=DrivingCamera.frameIntervalMs(fix?.speed,restricted)
+    private fun applyMapPitch(m:MapLibreMap){
+        val pitch=DrivingCamera.pitch(navigation,_flat.value)
+        m.setMaxPitchPreference(if(navigation&&!_flat.value)50.0 else 0.0)
+        val current=m.cameraPosition
+        if(kotlin.math.abs(current.tilt-pitch)>.1)m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(pitch).build()))
+    }
     private var lastPose:NavigationPose?=null
     private var resumed=false
     private val cameraFrame=object:Runnable{
@@ -79,28 +99,33 @@ internal class PlannerMap(
             cameraFramePending=false
             if(destroyed||!resumed||!navigation)return
             val now=android.os.SystemClock.uptimeMillis()
-            if(now-lastCameraFrame<28){scheduleFrame();return}
+            updateRenderBudget(now)
+            if(!forceCamera&&now-lastCameraFrame<frameInterval()){scheduleFrame();return}
             lastCameraFrame=now
             val pose=motion.pose(now)?:return
             val m=map
-            if(following&&m!=null){
+            if(following&&m!=null&&(pose!=lastPose||forceCamera)){
                 // One camera/vehicle pose, applied in the same frame.
                 val top=DrivingCamera.paddingTop(view.height,viewportBottom).toDouble()
                 m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
                     .target(LatLng(pose.point.latitude,pose.point.longitude)).zoom(pose.zoom)
                     .bearing(pose.bearing?:m.cameraPosition.bearing)
-                    .tilt(if(_flat.value)0.0 else 55.0).padding(0.0,top,0.0,viewportBottom.toDouble()).build()))
+                    .tilt(DrivingCamera.pitch(navigation,_flat.value)).padding(0.0,top,0.0,viewportBottom.toDouble()).build()))
             }
-            overlay.setVehicleFrame(LatLng(pose.point.latitude,pose.point.longitude),pose.bearing?.toFloat(),true)
-            lastPose=pose
+            if(pose!=lastPose)overlay.setVehicleFrame(LatLng(pose.point.latitude,pose.point.longitude),pose.bearing?.toFloat(),true)
+            lastPose=pose;forceCamera=false
             if(motion.moving(now))scheduleFrame()
         }
     }
     private fun scheduleFrame(){
-        if(!cameraFramePending&&!destroyed&&resumed&&navigation){cameraFramePending=true;view.postOnAnimation(cameraFrame)}
+        if(!cameraFramePending&&!destroyed&&resumed&&navigation){
+            cameraFramePending=true
+            val wait=if(forceCamera)0L else (lastCameraFrame+frameInterval()-android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
+            if(wait==0L)view.postOnAnimation(cameraFrame)else view.postDelayed(cameraFrame,wait)
+        }
     }
-    private fun stopMotion(){view.removeCallbacks(cameraFrame);cameraFramePending=false;motion.reset();lastPose=null;following=false}
-    fun resumeFollow(){if(navigation){following=true;scheduleFrame()}}
+    private fun stopMotion(){view.removeCallbacks(cameraFrame);cameraFramePending=false;motion.reset();lastPose=null;following=false;forceCamera=false}
+    fun resumeFollow(){if(navigation){following=true;forceCamera=true;scheduleFrame()}}
     private var zones:List<List<GeoPoint>> = emptyList()
     private var drawing:List<GeoPoint>? = null
     private var postal=emptyList<PostalEntry>()
@@ -135,11 +160,11 @@ internal class PlannerMap(
             map = m
             if(viewportBottom>0)m.setPadding(0,0,0,viewportBottom)
             m.setMaxZoomPreference(19.0)
-            m.setMaxPitchPreference(60.0)
+            m.setMaxPitchPreference(if(navigation&&!_flat.value)50.0 else 0.0)
             val lat = restored?.getDouble("lat", 48.58) ?: 48.58
             val lon = restored?.getDouble("lon", -3.83) ?: -3.83
             val zoom = restored?.getDouble("zoom", 11.5) ?: 11.5
-            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(if(_flat.value)0.0 else 55.0).bearing(0.0).build()
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(DrivingCamera.pitch(navigation,_flat.value)).bearing(0.0).build()
             m.addOnCameraMoveStartedListener { reason ->
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {following=false;onGesture()}
             }
@@ -242,7 +267,8 @@ internal class PlannerMap(
                 s.addLayer(CircleLayer("hent-alpha-preview-dot", "hent-alpha-preview").withProperties(
                     circleRadius(10f), circleColor("#218556"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
                 style = s
-                drawPoints()
+                lastDrawnGps=null;lastDrawnPreview=null
+                drawPoints(true)
                 drawRoutes()
                 drawZones()
                 drawPostal()
@@ -311,8 +337,9 @@ internal class PlannerMap(
     fun toggleFlat()=setFlat(!_flat.value)
     fun setFlat(value:Boolean){
         if(_flat.value==value)return
-        _flat.value=value;val m=map?:return;val current=m.cameraPosition
-        if(navigation&&following)scheduleFrame()else m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(if(value)0.0 else 55.0).build()),300)
+        _flat.value=value;val m=map?:return
+        applyMapPitch(m)
+        if(navigation&&following){forceCamera=true;scheduleFrame()}
     }
     private fun drawZones(){
         val features=JSONArray()
@@ -372,7 +399,10 @@ internal class PlannerMap(
         fix=value;displayPoint=point;displayBearing=bearing;navigation=nav
         if(changedMode){
             if(!_satellite.value)style?.let{applyPalette(it)}
-            if(!nav){stopMotion();map?.let{m->m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).padding(0.0,0.0,0.0,viewportBottom.toDouble()).build()))}}
+            if(!nav){stopMotion();map?.let{m->m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).padding(0.0,0.0,0.0,viewportBottom.toDouble()).build()))}}
+            map?.let(::applyMapPitch)
+            updateRenderBudget(android.os.SystemClock.uptimeMillis(),true)
+            forceCamera=nav
         }
         if(nav&&value!=null&&point!=null&&value.accuracy<=65){
             motion.accept(value,point,guidance?.progress,android.os.SystemClock.uptimeMillis())
@@ -387,9 +417,19 @@ internal class PlannerMap(
         JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(
             JSONObject().put("type", "Feature").put("properties", JSONObject()).put("geometry",
                 JSONObject().put("type", "Point").put("coordinates", JSONArray().put(p.longitude).put(p.latitude))))).toString()
-    private fun drawPoints() {
-        style?.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(if(navigation)null else displayPoint))
-        style?.getSourceAs<GeoJsonSource>("hent-alpha-preview")?.setGeoJson(pointJson(pending))
+    private var lastDrawnGps:GeoPoint?=null
+    private var lastDrawnPreview:GeoPoint?=null
+    private fun drawPoints(force:Boolean=false) {
+        val s=style?:return
+        val gps=if(navigation)null else displayPoint
+        val old=lastDrawnGps
+        if(force||(old==null)!=(gps==null)||(old!=null&&gps!=null&&distanceMeters(old,gps)>=3)){
+            s.getSourceAs<GeoJsonSource>("hent-alpha-gps")?.setGeoJson(pointJson(gps))
+            lastDrawnGps=gps
+        }
+        if(force||lastDrawnPreview!=pending){
+            s.getSourceAs<GeoJsonSource>("hent-alpha-preview")?.setGeoJson(pointJson(pending));lastDrawnPreview=pending
+        }
     }
     private fun lineFeature(route: RoadRoute, index: Int): JSONObject {
         val coords=JSONArray()
@@ -422,13 +462,13 @@ internal class PlannerMap(
     }
     fun followFix(fix:GpsFix?,guidance:Guidance?){
         val next=guidance?.following==true
-        if(next!=following){following=next;if(next)scheduleFrame()}
+        if(next!=following){following=next;if(next){forceCamera=true;scheduleFrame()}}
     }
     private var viewportBottom=0
     fun setViewportPadding(bottom:Int){
         if(viewportBottom==bottom)return
         viewportBottom=bottom.coerceAtLeast(0)
-        if(navigation&&following)scheduleFrame()else map?.setPadding(0,0,0,viewportBottom)
+        if(navigation&&following){forceCamera=true;scheduleFrame()}else map?.setPadding(0,0,0,viewportBottom)
     }
     fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }
     fun center(point: GeoPoint) {
@@ -447,7 +487,7 @@ internal class PlannerMap(
         try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), (56 * activity.resources.displayMetrics.density).toInt()), 350) } catch (_: Exception) {}
     }
     fun start() = mapView.onStart()
-    fun resume(){mapView.onResume();resumed=true;scheduleFrame()}
+    fun resume(){mapView.onResume();resumed=true;forceCamera=true;updateRenderBudget(android.os.SystemClock.uptimeMillis(),true);scheduleFrame()}
     fun pause(){resumed=false;view.removeCallbacks(cameraFrame);cameraFramePending=false;mapView.onPause()}
     fun stop() = mapView.onStop()
     fun lowMemory() = mapView.onLowMemory()

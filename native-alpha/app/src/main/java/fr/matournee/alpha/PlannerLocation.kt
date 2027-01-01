@@ -27,16 +27,41 @@ internal object FixPolicy {
         return gap > 0L && (gap >= 5_000_000_000L || candidate.accuracy <= previous.accuracy * 1.65f + 6f)
     }
 }
+internal object LocationBudget {
+    fun intervalMs(navigating:Boolean,provider:String)=when {
+        provider=="network"->if(navigating)3000L else 5000L
+        navigating->1000L
+        else->2500L
+    }
+    fun shouldFallback(navigating:Boolean,elapsed:Long,accuracy:Float?,age:Long)=
+        elapsed>=(if(navigating)8000L else 12000L) &&
+            (accuracy==null||age>(if(navigating)5000L else 9000L)||accuracy>(if(navigating)65f else 180f))
+}
 internal class PlannerLocation(private val activity: Activity) {
     private val manager get() = activity.getSystemService(LocationManager::class.java)
     private val listeners = mutableMapOf<String, LocationListener>()
-    private var lastFused: GpsFix?=null
+    private var navigating=false
+    private var activeProvider:String?=null
+    private var providerStarted=0L
+    private var providerFix:GpsFix?=null
+    private var available=emptyList<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val expiry = object : Runnable {
         override fun run() {
             if (_fix.value != null && fresh() == null) {
                 _fix.value = null
                 _message.value = "Actualisation GPS…"
+            }
+            val now=SystemClock.elapsedRealtime()
+            val f=providerFix
+            val age=f?.let{(SystemClock.elapsedRealtimeNanos()-it.elapsedNanos)/1_000_000L}?:Long.MAX_VALUE
+            // Do not keep fused, GPS and network running in parallel.
+            // If fused fails to yield a fresh accurate fix, activate GNSS instead.
+            if(activeProvider=="fused"&&LocationManager.GPS_PROVIDER in available&&
+                LocationBudget.shouldFallback(navigating,now-providerStarted,f?.accuracy,age)){
+                if(!subscribe(LocationManager.GPS_PROVIDER) && !subscribe("fused")) {
+                    _message.value = "Position indisponible"
+                }
             }
             if (listeners.isNotEmpty()) handler.postDelayed(this, 2000L)
         }
@@ -58,17 +83,40 @@ internal class PlannerLocation(private val activity: Activity) {
             location.speed.takeIf { location.hasSpeed() && it.isFinite() && it >= 0f },
             location.bearing.takeIf { location.hasBearing() && it.isFinite() && location.speed >= 2f &&
                 (!location.hasBearingAccuracy() || location.bearingAccuracyDegrees <= 30f) })
-        // Do not alternate two independently filtered positions at driving speed.
-        val source=location.provider
+        providerFix=sample
         val previous=_fix.value
-        if(source=="fused"&&sample.accuracy<=35)lastFused=sample
-        val fused=lastFused
-        if(source!="fused"&&fused!=null&&sample.elapsedNanos-fused.elapsedNanos in 0..2_500_000_000L&&fused.accuracy<=35)return
-        if(source==LocationManager.NETWORK_PROVIDER&&previous!=null&&previous.accuracy<=35&&sample.elapsedNanos-previous.elapsedNanos in 0..5_000_000_000L)return
         if (!FixPolicy.preferred(previous, sample)) return
         _fix.value = sample
         _message.value = if (sample.accuracy <= 100f) "GPS ±${sample.accuracy.toInt()} m" else "Position approximative"
         onFreshFix?.invoke(sample)
+    }
+    fun setNavigation(active:Boolean){
+        if(navigating==active)return
+        navigating=active
+        if(this.active)start()
+    }
+    @SuppressLint("MissingPermission")
+    private fun subscribe(provider:String):Boolean{
+        val m=manager?:return false
+        for(listener in listeners.values)runCatching{m.removeUpdates(listener)}
+        listeners.clear();activeProvider=null;providerFix=null
+        val listener=object:LocationListener{
+            override fun onLocationChanged(location:Location){
+                if(listeners[provider]===this)accept(location)
+            }
+            override fun onProviderEnabled(provider:String){}
+            override fun onProviderDisabled(provider:String){
+                if(activeProvider==provider)handler.post{if(activeProvider==provider)start()}
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider:String?,status:Int,extras:Bundle?){}
+        }
+        listeners[provider]=listener;activeProvider=provider;providerStarted=SystemClock.elapsedRealtime()
+        return try{
+            m.requestLocationUpdates(provider,LocationBudget.intervalMs(navigating,provider),0f,listener,Looper.getMainLooper())
+            runCatching { m.getLastKnownLocation(provider) }.getOrNull()?.let(::accept)
+            true
+        } catch(_:Exception){runCatching{m.removeUpdates(listener)};listeners.remove(provider);activeProvider=null;false}
     }
     @SuppressLint("MissingPermission")
     fun start() {
@@ -76,28 +124,14 @@ internal class PlannerLocation(private val activity: Activity) {
         if (!permitted()) { _message.value = "GPS non activé"; return }
         val m = manager ?: return
         if (fresh() == null) _fix.value = null
-        val providers = runCatching { m.getProviders(true) }.getOrDefault(emptyList()).filter {
-            it in listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        }
-        _message.value = "Recherche GPS…"
-        if (providers.isEmpty()) { _message.value = "Localisation désactivée"; return }
-        for (provider in providers) {
-            val listener = object : LocationListener {
-                override fun onLocationChanged(location: Location) {
-                    if (listeners[provider] === this) accept(location)
-                }
-                override fun onProviderEnabled(provider: String) {}
-                override fun onProviderDisabled(provider: String) {}
-                @Deprecated("Deprecated in Java")
-                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-            }
-            listeners[provider] = listener
-            try {
-                m.requestLocationUpdates(provider, if(provider==LocationManager.NETWORK_PROVIDER)2500L else 500L, 0f, listener, Looper.getMainLooper())
-                m.getLastKnownLocation(provider)?.let(::accept)
-            } catch (_: Exception) { listeners.remove(provider) }
-        }
-        if (listeners.isEmpty()) _message.value = "Position indisponible" else handler.post(expiry)
+        val enabled=runCatching{m.getProviders(true)}.getOrDefault(emptyList())
+        val fine=activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        available=listOf("fused",LocationManager.GPS_PROVIDER,LocationManager.NETWORK_PROVIDER)
+            .filter{it in enabled&&(it!=LocationManager.GPS_PROVIDER||fine)}
+        if(available.isEmpty()){_message.value="Localisation désactivée";return}
+        if(fresh()==null)_message.value="Recherche GPS…"
+        val subscribed=available.any{subscribe(it)}
+        if(!subscribed)_message.value="Position indisponible" else handler.post(expiry)
     }
     fun fresh(): GpsFix? = _fix.value?.takeIf {
         FixPolicy.accepts((SystemClock.elapsedRealtimeNanos() - it.elapsedNanos) / 1_000_000L, it.accuracy)
@@ -105,7 +139,7 @@ internal class PlannerLocation(private val activity: Activity) {
     fun stop() {
         handler.removeCallbacks(expiry)
         for (listener in listeners.values) runCatching { manager?.removeUpdates(listener) }
-        listeners.clear();lastFused=null
+        listeners.clear();activeProvider=null;providerFix=null;available=emptyList()
     }
 }
 
