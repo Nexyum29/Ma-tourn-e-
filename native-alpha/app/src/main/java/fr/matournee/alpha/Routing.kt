@@ -13,7 +13,53 @@ import kotlin.math.*
 
 internal data class Maneuver(val atMeters: Double, val type: String, val modifier: String, val road: String, val exit: Int?)
 internal data class RoadLeg(val distance:Double,val seconds:Double)
-internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList())
+internal data class TimedSpan(val endMeters:Double,val seconds:Double)
+internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList(),val timing:List<TimedSpan> = emptyList(),val engine:String="") {
+    /** Use actual provider segment durations when available; no traffic invented. */
+    fun remainingTime(along:Double,totalGeometry:Double):Double?{
+        if(timing.isEmpty()||totalGeometry<=0)return null
+        val end=timing.last().endMeters
+        if(end<=0)return null
+        val at=(along/totalGeometry).coerceIn(0.0,1.0)*end
+        var start=0.0;var left=0.0
+        for(span in timing){
+            val length=span.endMeters-start
+            if(span.endMeters>at&&length>0)left+=span.seconds*((span.endMeters-max(start,at))/length).coerceIn(0.0,1.0)
+            start=span.endMeters
+        }
+        return left.coerceIn(0.0,seconds)
+    }
+}
+internal object RouteChoice {
+    fun distinct(a:RoadRoute,b:RoadRoute):Boolean {
+        if(abs(a.distance-b.distance)>100)return true
+        // Sparse symmetric geometry comparison, not a difference in ETA alone.
+        fun samples(r:RoadRoute):List<GeoPoint>{
+            val stride=max(1,r.points.size/70)
+            return r.points.filterIndexed{i,_->i%stride==0}+r.points.last()
+        }
+        val aa=samples(a);val bb=samples(b)
+        fun deviation(x:List<GeoPoint>,y:List<GeoPoint>):Boolean {
+            if(y.size<2)return false
+            fun cross(p:GeoPoint,a:GeoPoint,b:GeoPoint):Double{
+                val sy=111_195.0;val sx=sy*cos(Math.toRadians(p.latitude))
+                val ax=(a.longitude-p.longitude)*sx;val ay=(a.latitude-p.latitude)*sy
+                val dx=(b.longitude-a.longitude)*sx;val dy=(b.latitude-a.latitude)*sy
+                val den=dx*dx+dy*dy;val f=if(den<.001)0.0 else (-(ax*dx+ay*dy)/den).coerceIn(0.0,1.0)
+                return hypot(ax+dx*f,ay+dy*f)
+            }
+            return x.count{p->y.zipWithNext().minOf{(a,b)->cross(p,a,b)}>65.0}>=3
+        }
+        return deviation(aa,bb)||deviation(bb,aa)
+    }
+    fun rank(routes:List<RoadRoute>):List<RoadRoute>{
+        val valid=routes.filter{it.seconds.isFinite()&&it.seconds>=0&&it.distance>=0&&it.points.size>=2}
+        if(valid.isEmpty())return emptyList()
+        val sorted=valid.sortedWith(compareBy<RoadRoute>{it.seconds}.thenBy{it.distance})
+        val first=sorted.first()
+        return listOf(first)+sorted.drop(1).firstOrNull{distinct(first,it)}.let{listOfNotNull(it)}
+    }
+}
 internal data class RouteMatrix(val minutes: Array<DoubleArray>, val meters: Array<DoubleArray>)
 internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true)
 internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null):Exception(messageSafe)
@@ -31,7 +77,7 @@ internal object Routing {
         require(p.valid);return String.format(Locale.US,"%.6f,%.6f",p.longitude,p.latitude)
     }
     private fun encParam(v:String)=URLEncoder.encode(v,"UTF-8")
-    private suspend fun call(points:List<GeoPoint>,steps:Boolean,optimization:String,resource:String):JSONObject=withContext(Dispatchers.IO){
+    private suspend fun call(points:List<GeoPoint>,steps:Boolean,optimization:String,resource:String,quick:Boolean=false):JSONObject=withContext(Dispatchers.IO){
         require(points.size in 2..12&&points.all{it.valid})
         val params=linkedMapOf("resource" to resource,"start" to coordinate(points.first()),"end" to coordinate(points.last()),"profile" to "car","optimization" to optimization,"geometryFormat" to "geojson","getSteps" to steps.toString(),"distanceUnit" to "meter","timeUnit" to "second","crs" to "EPSG:4326")
         // Bounded multi-waypoint requests, documented POST body. The IGN API
@@ -45,8 +91,8 @@ internal object Routing {
         }
         val c=URL(url).openConnection() as HttpURLConnection
         try{
-            c.connectTimeout=6000;c.readTimeout=16000;c.useCaches=false;c.instanceFollowRedirects=false
-            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc6")
+            c.connectTimeout=if(quick)3500 else 6000;c.readTimeout=if(quick)5500 else 16000;c.useCaches=false;c.instanceFollowRedirects=false
+            c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc7")
             if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}}
             val status=c.responseCode
             if(status==429){requestLock.withLock{rateUntil=android.os.SystemClock.elapsedRealtime()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:10)*1000};throw RoutingFailure("Service routier temporairement limité. Réessaie dans quelques instants.",status)}
@@ -64,7 +110,7 @@ internal object Routing {
     private fun scaleDistance(unit:String)=when(unit.lowercase(Locale.ROOT)){"meter","m"->1.0;"kilometer","km"->1000.0;else->error("Unité de distance inconnue")}
     private fun scaleTime(unit:String)=when(unit.lowercase(Locale.ROOT)){"second","s"->1.0;"minute","min"->60.0;"hour","h"->3600.0;else->error("Unité de durée inconnue")}
     private fun roadName(step:JSONObject):String{
-        val attr=step.optJSONObject("attributes")?:return ""
+        val attr=step.optJSONObject("attributes")?:return step.optString("name").takeIf{it!="null"}.orEmpty()
         val name=attr.optJSONObject("name")
         return (if(name!=null)listOf("cpx_numero","nom_1_gauche","nom_1_droite","cpx_toponyme").map{name.optString(it)}.firstOrNull{it.isNotBlank()&&it!="null"}.orEmpty()else attr.optString("name")).takeIf{it!="null"}.orEmpty()
     }
@@ -75,7 +121,7 @@ internal object Routing {
             val line=geometry(data.optJSONObject("geometry"))
             require(distance.isFinite()&&duration.isFinite()&&distance>=0&&duration>=0&&line.size>=2)
             val portions=data.getJSONArray("portions");require(portions.length()==expectedLegs)
-            val legs=mutableListOf<RoadLeg>();val instructions=mutableListOf<Maneuver>();var at=0.0
+            val legs=mutableListOf<RoadLeg>();val instructions=mutableListOf<Maneuver>();val timing=mutableListOf<TimedSpan>();var at=0.0;var validTiming=true
             for(i in 0 until portions.length()){
                 val leg=portions.getJSONObject(i);val d=leg.getDouble("distance")*ds;val t=leg.getDouble("duration")*ts
                 require(d.isFinite()&&t.isFinite()&&d>=0&&t>=0);legs.add(RoadLeg(d,t))
@@ -89,7 +135,12 @@ internal object Routing {
                     val recognized=type.takeIf{it in validTypes}?:"unknown"
                     instructions.add(Maneuver(at,recognized,modifier,roadName(st),ins?.optInt("exit",0)?.takeIf{it>0}))
                     val geom=geometry(st.optJSONObject("geometry"));val segment=geom.zipWithNext().sumOf{(a,b)->distanceMeters(a,b)}
-                    at+=if(geom.size>=2)segment else st.optDouble("distance",0.0).coerceAtLeast(0.0)*ds
+                    val length=if(geom.size>=2)segment else st.optDouble("distance",0.0).coerceAtLeast(0.0)*ds
+                    at+=length
+                    if(length>0.01){
+                        val time=st.optDouble("duration",Double.NaN)*ts
+                        if(!time.isFinite()||time<0)validTiming=false else timing.add(TimedSpan(at,time))
+                    }
                 }
             }
             require(abs(legs.sumOf{it.seconds}-duration)<=max(4.0,duration*.015)&&abs(legs.sumOf{it.distance}-distance)<=max(10.0,distance*.015))
@@ -97,24 +148,27 @@ internal object Routing {
                 val actual=line.zipWithNext().sumOf{(a,b)->distanceMeters(a,b)}
                 // No fabricated turns. The final arrival is tied to the real end of the line.
                 if(instructions.none{it.type=="arrive"})instructions.add(Maneuver(actual,"arrive","","",null))
-                if(instructions.none{it.type !in listOf("depart","arrive","unknown")}&&actual>250)throw RoutingFailure("Instructions de guidage IGN non reconnues.")
+                if(instructions.none{it.type!="unknown"})throw RoutingFailure("Instructions de guidage IGN non reconnues.")
             }
-            return RoadRoute(line,distance,duration,instructions,legs)
+            val timedTotal=timing.sumOf{it.seconds}
+            val profile=if(validTiming&&timedTotal>0&&abs(timedTotal-duration)<=max(10.0,duration*.08)&&timing.lastOrNull()?.endMeters?.let{it>0}==true)
+                timing.map{it.copy(seconds=it.seconds*duration/timedTotal)} else emptyList()
+            return RoadRoute(line,distance,duration,instructions,legs,profile)
         }catch(e:RoutingFailure){throw e}catch(_:Exception){throw RoutingFailure("Réponse routière IGN incomplète. Aucun itinéraire fictif affiché.",canSplit=expectedLegs>1)}
     }
     private data class CachedRoute(val route:RoadRoute,val at:Long)
     private val recentRoutes=object:LinkedHashMap<String,CachedRoute>(48,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,CachedRoute>?)=size>48
     }
-    private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest"):RoadRoute{
-        val key=points.joinToString(";"){String.format(Locale.US,"%.7f,%.7f",it.latitude,it.longitude)}+"|$steps|$optimization"
+    private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest",resource:String?=null,quick:Boolean=false):RoadRoute{
+        val key=points.joinToString(";"){String.format(Locale.US,"%.7f,%.7f",it.latitude,it.longitude)}+"|$steps|$optimization|${resource.orEmpty()}"
         synchronized(recentRoutes){recentRoutes[key]?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<300_000L}}?.let{return it.route}
-        val result=uncachedRoute(points,steps,optimization)
+        val result=withContext(Dispatchers.IO){if(resource==null)uncachedRoute(points,steps,optimization)else decodeIgn(call(points,steps,optimization,resource,quick),points.size-1,steps).copy(engine=resource)}
         if(result.points.size<30_000)synchronized(recentRoutes){recentRoutes[key]=CachedRoute(result,android.os.SystemClock.elapsedRealtime())}
         return result
     }
     private suspend fun uncachedRoute(points:List<GeoPoint>,steps:Boolean,optimization:String):RoadRoute{
-        try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm"),points.size-1,steps)}
+        try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm"),points.size-1,steps).copy(engine="bdtopo-osrm")}
         catch(e:CancellationException){throw e}catch(e:RoutingFailure){
             // Batch rejection: split first instead of repeating an identical
             // large request. For one real leg, try the other official engine.
@@ -122,12 +176,25 @@ internal object Routing {
             val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
             if(points.size>2&&splittable)throw e
             if(e.status in 400..499&&e.status !in setOf(400,404,422))throw e
-            return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla"),points.size-1,steps)
+            return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla"),points.size-1,steps).copy(engine="bdtopo-valhalla")
         }
     }
-    suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = listOf(route(listOf(a,b),true))
+    suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = supervisorScope {
+        // Compare two independent official car-route engines before driving.
+        // Each candidate is a complete validated road route; never splice them.
+        suspend fun candidate(engine:String,quick:Boolean):Result<RoadRoute>{
+            return try{Result.success(route(listOf(a,b),true,resource=engine,quick=quick))}
+            catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
+        }
+        val primary=async{candidate("bdtopo-osrm",false)}
+        val other=async{candidate("bdtopo-valhalla",true)}
+        val results=listOf(primary.await(),other.await())
+        val choices=RouteChoice.rank(results.mapNotNull{it.getOrNull()})
+        if(choices.isEmpty())throw (results.firstNotNullOfOrNull{it.exceptionOrNull() as? RoutingFailure}?:RoutingFailure("Aucun itinéraire routier disponible."))
+        choices
+    }
     suspend fun alternative(a:GeoPoint,b:GeoPoint,first:RoadRoute):RoadRoute? {
-        return try{route(listOf(a,b),true,"shortest").takeIf{abs(it.distance-first.distance)>70||abs(it.seconds-first.seconds)>25}}
+        return try{route(listOf(a,b),true,"shortest",resource=first.engine.ifBlank{"bdtopo-osrm"},quick=true).takeIf{RouteChoice.distinct(first,it)}}
         catch(e:CancellationException){throw e}catch(_:Exception){null}
     }
     fun estimateMatrix(points:List<GeoPoint>):RouteMatrix{

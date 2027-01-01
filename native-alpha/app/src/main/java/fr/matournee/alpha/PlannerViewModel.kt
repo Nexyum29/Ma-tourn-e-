@@ -128,7 +128,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun goNow(id:Long,fix:GpsFix?){
         val current=_ui.value
-        if(current.optimizing!=null||current.processing||current.committing||current.saving)return
+        if(current.optimizing!=null||current.processing||current.committing||current.saving||current.guidance==null)return
         val f=recent(latestFix)?:recent(fix)
         if(f==null){_ui.update{it.copy(notice="Attends une position GPS précise avant de lancer le guidage.")};return}
         _ui.update{it.copy(processing=true)}
@@ -178,6 +178,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private var latestFix:GpsFix?=null
     private var tracker:RouteTracker?=null
     private var offRoute=0
+    private var offRouteSince=0L
     private var lastAlong: Double?=null
     private var lastRequestAt=0L
     private val limits=RoadLimits()
@@ -490,7 +491,8 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun cancelOptimization(){if(_ui.value.committing)return;++revision;optimizationJob?.cancel();_ui.update{it.copy(optimizing=null,committing=false)}}
     fun startNavigation(fix:GpsFix?){
-        if(_ui.value.optimizing!=null||_ui.value.processing)return
+        if(_ui.value.optimizing!=null||_ui.value.processing||_ui.value.committing||_ui.value.saving)return
+        if(_ui.value.plan==null){_ui.update{it.copy(notice="Optimise la tournée avant de lancer le GPS.")};return}
         val f=recent(latestFix)?:recent(fix)
         if(f==null){_ui.update{it.copy(notice="Attends une position GPS précise avant de lancer le guidage.")};return}
         latestFix=f
@@ -505,7 +507,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         loadLeg(target,f)
     }
     private fun loadLeg(target:StopEntity,fix:GpsFix){
-        eta.reset();val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime()
+        eta.reset();val token=++routeToken;routeJob?.cancel();tracker=null;offRoute=0;offRouteSince=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime()
         val old=_ui.value.guidance
         val follow=old?.following?:true
         val session=old?.takeIf{it.targetId==target.id}?.session?:java.util.UUID.randomUUID().toString()
@@ -514,10 +516,10 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             try{
                 val routes=Routing.leg(fix.point,target.point)
                 if(routeToken!=token||_ui.value.guidance?.targetId!=target.id)return@launch
-                tracker=RouteTracker(routes[0]);_ui.update{it.copy(guidance=it.guidance?.copy(routes=routes,selected=0,busy=false,message="GPS actif"))}
+                tracker=withContext(Dispatchers.Default){RouteTracker(routes[0])};if(routeToken!=token)return@launch;_ui.update{it.copy(guidance=it.guidance?.copy(routes=routes,selected=0,busy=false,message="GPS actif"))}
                 recent(latestFix)?.let{onFix(it)}
                 // The first real route is displayed before fetching an optional alternative.
-                val alternative=Routing.alternative(fix.point,target.point,routes.first())
+                val alternative=if(routes.size<2)Routing.alternative(fix.point,target.point,routes.first())else null
                 if(alternative!=null&&routeToken==token&&_ui.value.guidance?.targetId==target.id)
                     _ui.update{it.copy(guidance=it.guidance?.copy(routes=routes+alternative))}
             }catch(e:CancellationException){throw e}catch(e:Exception){
@@ -530,7 +532,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val g=_ui.value.guidance?:return
         val route=g.routes.getOrNull(index)?:return
         if(g.selected==index)return
-        eta.reset();tracker=RouteTracker(route);offRoute=0;lastAlong=null;clearLimit()
+        eta.reset();tracker=RouteTracker(route);offRoute=0;offRouteSince=0;lastAlong=null;clearLimit()
         _ui.update{it.copy(guidance=g.copy(selected=index,progress=null,speedLimit=null,estimatedSeconds=null))}
         recent(latestFix)?.let{onFix(it)}
     }
@@ -550,15 +552,19 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        val progress=tracker?.project(fix.point,lastAlong,max(180.0,(fix.speed?:0f)*6.0+70))?:return
-        if(progress.cross>max(35.0,fix.accuracy*1.6)){
+        val progress=tracker?.project(fix.point,lastAlong,max(250.0,(fix.speed?:0f)*10.0+100),fix.bearing?.toDouble()?.takeIf{(fix.speed?:0f)>3f&&fix.accuracy<25})?:return
+        val inaccurate=progress.cross>max(24.0,fix.accuracy*1.6)
+        val contrary=progress.cross>10&&progress.toNext>45&&(fix.speed?:0f)>4&&fix.accuracy<20&&fix.bearing!=null&&progress.routeBearing!=null&&DisplayLocation.headingDelta(fix.bearing.toDouble(),progress.routeBearing)>110
+        if(inaccurate||contrary){
+            val now=SystemClock.elapsedRealtime()
+            if(offRoute==0)offRouteSince=now
             offRoute++;clearLimit()
             _ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Vérification de la route…"))}
-            if(offRoute>=3&&SystemClock.elapsedRealtime()-lastRequestAt>8000){
+            if(offRoute>=2&&now-offRouteSince>=850&&now-lastRequestAt>3500&&fix.accuracy<=40){
                 stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
             }
         }else{
-            offRoute=0;lastAlong=progress.along
+            offRoute=0;offRouteSince=0;lastAlong=progress.along
             val estimate=eta.update(g.route?.seconds?:0.0,tracker?.total?:0.0,progress,fix.elapsedNanos)
             _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,estimatedSeconds=estimate,message="GPS actif",speedLimit=it.guidance?.speedLimit?.takeIf{_display.value.speedLimit&&fix.accuracy<=18&&progress.cross<=12}))}
             updateLimit(fix,progress,g)

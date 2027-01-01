@@ -82,3 +82,9 @@ Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès
 - Postcode layer: indicative groupings of commune contours from API Découpage administratif (https://geo.api.gouv.fr/decoupage-administratif/communes), not official postcode boundaries; where codes overlap use the list. Retain normal map pan/zoom and selected green sectors.
 - Separate tour/general settings; hide Optimize after a valid route. Fixed Optimize reappears when the route is invalidated.
 - GPS: interpolate only display marker between fixes, camera follows at constant speed. Guidance and rerouting still use actual fixes; road testing required.
+
+### Native RC7 – navigation
+- One bounded display interpolation clock drives arrow and camera; no predicted position feeds actual navigation. GPS fused samples preferred while fresh, with GNSS/network fallback. Target 30 frames/s during motion, no continuous render loop when stationary; device performance remains to be verified.
+- Dynamic speed/turn zoom, lower-third arrow framing, 55° perspective in the selected 3D mode; 2D preference retained. Distinct Hent Mat map palette, wider selected/alternate path, compact speed and limit block and delivery panel.
+- Compare validated IGN OSRM and Valhalla fastest car routes, choose lowest provider duration, retain a geometrically different alternative where available; optional shortest route only if no second geometry. No traffic source or claimed live traffic, no guarantee of matching Google Maps.
+- Current road and next meaningful maneuver, per-step provider travel duration if complete, adaptive ETA and earlier deviation detection. GPS launch only after completed optimization; manual modification invalidates the plan.

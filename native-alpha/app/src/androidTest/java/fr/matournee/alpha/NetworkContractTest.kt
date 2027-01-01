@@ -98,6 +98,16 @@ class NetworkContractTest {
         assertEquals(0.0,route.legs[11].seconds,.001)
         assertTrue(route.distance>100&&route.seconds>0&&route.points.size>2)
     }
+    @Test fun regionalGuidanceReturnsSortedRealRoutes()=runBlocking{
+        // Public test coordinates in the Morlaix area, not a customer's address.
+        val a=GeoPoint(48.65,-3.63);val b=GeoPoint(48.57,-3.86)
+        val routes=Routing.leg(a,b)
+        assertTrue(routes.isNotEmpty())
+        assertTrue(routes.all{it.points.size>2&&it.distance>100&&it.seconds>0&&it.legs.size==1})
+        assertTrue(routes.zipWithNext().all{(first,next)->first.seconds<=next.seconds})
+        if(routes.size>1)assertTrue(RouteChoice.distinct(routes[0],routes[1]))
+        android.util.Log.i("HentRC7","Public regional route benchmarks: "+routes.joinToString { "${it.engine}=${it.distance.toInt()}m/${it.seconds.toInt()}s" })
+    }
     @Test fun publicRoadRoute()=runBlocking{
         val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776)
         val route=Routing.leg(a,b).first();assertTrue(route.distance>100);assertTrue(route.seconds>0&&route.points.size>2&&route.maneuvers.isNotEmpty());assertEquals(1,route.legs.size)

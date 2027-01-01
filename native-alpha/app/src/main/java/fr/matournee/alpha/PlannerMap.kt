@@ -68,7 +68,39 @@ internal class PlannerMap(
     private var activeIndex = -1
     private var startPoint: GeoPoint? = null
     private var endPoint: GeoPoint? = null
-    private var lastFollowFix = 0L
+    private val motion=NavigationMotion()
+    private var following=false
+    private var cameraFramePending=false
+    private var lastCameraFrame=0L
+    private var lastPose:NavigationPose?=null
+    private var resumed=false
+    private val cameraFrame=object:Runnable{
+        override fun run(){
+            cameraFramePending=false
+            if(destroyed||!resumed||!navigation)return
+            val now=android.os.SystemClock.uptimeMillis()
+            if(now-lastCameraFrame<28){scheduleFrame();return}
+            lastCameraFrame=now
+            val pose=motion.pose(now)?:return
+            val m=map
+            if(following&&m!=null){
+                // One camera/vehicle pose, applied in the same frame.
+                val top=DrivingCamera.paddingTop(view.height,viewportBottom).toDouble()
+                m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+                    .target(LatLng(pose.point.latitude,pose.point.longitude)).zoom(pose.zoom)
+                    .bearing(pose.bearing?:m.cameraPosition.bearing)
+                    .tilt(if(_flat.value)0.0 else 55.0).padding(0.0,top,0.0,viewportBottom.toDouble()).build()))
+            }
+            overlay.setVehicleFrame(LatLng(pose.point.latitude,pose.point.longitude),pose.bearing?.toFloat(),true)
+            lastPose=pose
+            if(motion.moving(now))scheduleFrame()
+        }
+    }
+    private fun scheduleFrame(){
+        if(!cameraFramePending&&!destroyed&&resumed&&navigation){cameraFramePending=true;view.postOnAnimation(cameraFrame)}
+    }
+    private fun stopMotion(){view.removeCallbacks(cameraFrame);cameraFramePending=false;motion.reset();lastPose=null;following=false}
+    fun resumeFollow(){if(navigation){following=true;scheduleFrame()}}
     private var zones:List<List<GeoPoint>> = emptyList()
     private var drawing:List<GeoPoint>? = null
     private var postal=emptyList<PostalEntry>()
@@ -103,13 +135,13 @@ internal class PlannerMap(
             map = m
             if(viewportBottom>0)m.setPadding(0,0,0,viewportBottom)
             m.setMaxZoomPreference(19.0)
-            m.setMaxPitchPreference(45.0)
+            m.setMaxPitchPreference(60.0)
             val lat = restored?.getDouble("lat", 48.58) ?: 48.58
             val lon = restored?.getDouble("lon", -3.83) ?: -3.83
             val zoom = restored?.getDouble("zoom", 11.5) ?: 11.5
-            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(if(_flat.value)0.0 else 35.0).bearing(0.0).build()
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(if(_flat.value)0.0 else 55.0).bearing(0.0).build()
             m.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) onGesture()
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {following=false;onGesture()}
             }
             m.addOnCameraMoveListener { overlay.frame() }
             m.addOnCameraIdleListener { overlay.invalidate() }
@@ -164,6 +196,7 @@ internal class PlannerMap(
                 true
             }
             loadStyle()
+            if(navigation)scheduleFrame()
             deferredCenter?.let { center(it); deferredCenter = null }
         }
     }
@@ -198,9 +231,9 @@ internal class PlannerMap(
                 s.addSource(GeoJsonSource("hent-beta-route", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-alt", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-anchors", EMPTY))
-                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-alt-line", "hent-beta-alt").withProperties(lineColor("#79B8EF"),lineWidth(6f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-outline", "hent-beta-route").withProperties(lineColor("#FFFFFF"),lineWidth(9f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-line", "hent-beta-route").withProperties(lineColor("#0865C8"),lineWidth(6f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-alt-line", "hent-beta-alt").withProperties(lineColor("#6FA8D8"),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-outline", "hent-beta-route").withProperties(lineColor("#F7FAFF"),lineWidth(14f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-line", "hent-beta-route").withProperties(lineColor("#1067C9"),lineWidth(10f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addLayer(CircleLayer("hent-beta-anchor", "hent-beta-anchors").withProperties(circleRadius(8f),circleColor(org.maplibre.android.style.expressions.Expression.get("color")),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)))
                 s.addSource(GeoJsonSource("hent-alpha-gps", EMPTY))
                 s.addSource(GeoJsonSource("hent-alpha-preview", EMPTY))
@@ -247,17 +280,19 @@ internal class PlannerMap(
                             id=="park"->p.park
                             id.contains("wood")||id.contains("forest")->p.wood
                             id.contains("grass")||id.contains("wetland")||id.contains("cemetery")||id.contains("pitch")->p.grass
-                            id.startsWith("landuse")||id.startsWith("landcover")||id.contains("farmland")->p.land
+                            navigation&&!p.dark&&(id.contains("farmland")||id.contains("agriculture")||id.contains("meadow"))->"#E7EADB"
+                            navigation&&!p.dark&&(id.contains("residential")||id.contains("suburb"))->"#F5F3EE"
+                            id.startsWith("landuse")||id.startsWith("landcover")||id.contains("farmland")->if(navigation&&!p.dark&&id.contains("landcover"))"#E7ECDE"else p.land
                             else->null
                         }
                         if(color!=null)layer.setProperties(fillColor(color),fillOutlineColor(if(source=="building"||id=="building")p.roadEdge else color))
                     }
                     is org.maplibre.android.style.layers.LineLayer -> {
-                        if(id.startsWith("road_")||id.startsWith("bridge_")||id.startsWith("tunnel_")){
+                        if(id.startsWith("road_")||id.startsWith("bridge_")||id.startsWith("tunnel_")||layer.sourceLayer=="transportation"){
                             if(!id.contains("rail")&&!id.contains("path")&&!id.contains("track")){
                                 val major=id.contains("motorway")||id.contains("trunk")||id.contains("primary")||id.contains("secondary")||id.contains("tertiary")
                                 val edge=id.contains("casing")
-                                layer.setProperties(lineColor(if(major){if(edge)p.roadEdge else p.road}else{if(edge)p.minorEdge else p.minor}))
+                                layer.setProperties(lineColor(if(major){if(edge)p.roadEdge else p.road}else{if(edge)p.minorEdge else if(navigation&&!p.dark)"#FFFFFF"else p.minor}))
                             }
                         }else if(id.startsWith("waterway"))layer.setProperties(lineColor(p.water))
                     }
@@ -277,7 +312,7 @@ internal class PlannerMap(
     fun setFlat(value:Boolean){
         if(_flat.value==value)return
         _flat.value=value;val m=map?:return;val current=m.cameraPosition
-        m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(if(value)0.0 else 35.0).build()),300)
+        if(navigation&&following)scheduleFrame()else m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(if(value)0.0 else 55.0).build()),300)
     }
     private fun drawZones(){
         val features=JSONArray()
@@ -332,10 +367,21 @@ internal class PlannerMap(
         val nav=guidance!=null
         val point=value?.let{ if(nav)DisplayLocation.roadPoint(it,guidance?.progress)else it.point }
         val bearing=if(nav)value?.bearing?:displayBearing else null
-        if(value==fix&&point==displayPoint&&bearing==displayBearing&&nav==navigation)return
-        fix=value; displayPoint=point;displayBearing=bearing;navigation=nav
-        overlay.setVehicle(point?.let { LatLng(it.latitude, it.longitude) },bearing,nav,value?.elapsedNanos?:0L)
-        drawPoints()
+        val changedMode=navigation!=nav
+        if(value==fix&&point==displayPoint&&bearing==displayBearing&&!changedMode)return
+        fix=value;displayPoint=point;displayBearing=bearing;navigation=nav
+        if(changedMode){
+            if(!_satellite.value)style?.let{applyPalette(it)}
+            if(!nav){stopMotion();map?.let{m->m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).padding(0.0,0.0,0.0,viewportBottom.toDouble()).build()))}}
+        }
+        if(nav&&value!=null&&point!=null&&value.accuracy<=65){
+            motion.accept(value,point,guidance?.progress,android.os.SystemClock.uptimeMillis())
+            scheduleFrame()
+        }else{
+            if(value==null||!nav||value.accuracy>65){motion.reset();lastPose=null}
+            overlay.setVehicleFrame(point?.let{LatLng(it.latitude,it.longitude)},bearing,nav)
+        }
+        if(changedMode||!nav)drawPoints()
     }
     private fun pointJson(p: GeoPoint?): String = if (p == null || !p.valid) EMPTY else
         JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(
@@ -372,25 +418,17 @@ internal class PlannerMap(
             activeRoute=next;navigationRoutes=alternatives;activeIndex=idx;drawRoutes()
         }
         if(startPoint!=start||endPoint!=end){startPoint=start;endPoint=end;drawAnchors()}
-        if(guidance==null)lastFollowFix=0L
+        if(guidance==null)following=false
     }
     fun followFix(fix:GpsFix?,guidance:Guidance?){
-        if(fix==null||fix.accuracy>65||guidance?.following!=true||fix.elapsedNanos<=lastFollowFix)return
-        val m=map?:return
-        val first=lastFollowFix==0L
-        val interval=if(first)650L else ((fix.elapsedNanos-lastFollowFix)/1_000_000L).coerceIn(250L,1600L)
-        lastFollowFix=fix.elapsedNanos
-        val current=m.cameraPosition
-        val heading=fix.bearing?.toDouble()?.let{b->if(first)b else (current.bearing+(((b-current.bearing+540)%360)-180)*.75+360)%360}?:current.bearing
-        val point=DisplayLocation.roadPoint(fix,guidance.progress)
-        m.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(point.latitude,point.longitude))
-            .zoom(if(first)17.0 else current.zoom).bearing(heading).tilt(if(_flat.value)0.0 else 35.0).build()),interval.toInt(),false,null)
+        val next=guidance?.following==true
+        if(next!=following){following=next;if(next)scheduleFrame()}
     }
     private var viewportBottom=0
     fun setViewportPadding(bottom:Int){
         if(viewportBottom==bottom)return
         viewportBottom=bottom.coerceAtLeast(0)
-        map?.setPadding(0,0,0,viewportBottom)
+        if(navigation&&following)scheduleFrame()else map?.setPadding(0,0,0,viewportBottom)
     }
     fun camera(): GeoPoint? = map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) }
     fun center(point: GeoPoint) {
@@ -409,8 +447,8 @@ internal class PlannerMap(
         try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(builder.build(), (56 * activity.resources.displayMetrics.density).toInt()), 350) } catch (_: Exception) {}
     }
     fun start() = mapView.onStart()
-    fun resume() = mapView.onResume()
-    fun pause() = mapView.onPause()
+    fun resume(){mapView.onResume();resumed=true;scheduleFrame()}
+    fun pause(){resumed=false;view.removeCallbacks(cameraFrame);cameraFramePending=false;mapView.onPause()}
     fun stop() = mapView.onStop()
     fun lowMemory() = mapView.onLowMemory()
     fun save(out: Bundle) {
@@ -418,6 +456,6 @@ internal class PlannerMap(
         if (c != null) { c.target?.let { out.putDouble("lat", it.latitude); out.putDouble("lon", it.longitude) }; out.putDouble("zoom", c.zoom) }
         val bundle = Bundle(); mapView.onSaveInstanceState(bundle); out.putBundle("map", bundle)
     }
-    fun destroy() { destroyed = true; ++generation; handler.removeCallbacksAndMessages(null); mapView.onDestroy() }
+    fun destroy() { destroyed = true;stopMotion(); ++generation; handler.removeCallbacksAndMessages(null); mapView.onDestroy() }
 }
 

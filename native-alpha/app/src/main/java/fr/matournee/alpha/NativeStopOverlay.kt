@@ -44,22 +44,6 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var vehiclePosition:LatLng?=null
     private var vehicleBearing:Float?=null
     private var navigation=false
-    private var vehicleTarget:LatLng?=null
-    private var vehicleStart:LatLng?=null
-    private var headingStart:Float?=null
-    private var headingTarget:Float?=null
-    private var motionStart=0L
-    private var motionDuration=0L
-    private var lastFixTime=0L
-    private fun updateVehicle(now:Long):Boolean{
-        val end=vehicleTarget?:return false
-        val start=vehicleStart?:end
-        val fraction=if(motionDuration<=0)1.0 else ((now-motionStart).toDouble()/motionDuration).coerceIn(0.0,1.0)
-        vehiclePosition=LatLng(start.latitude+(end.latitude-start.latitude)*fraction,start.longitude+(end.longitude-start.longitude)*fraction)
-        val a=headingStart;val b=headingTarget
-        vehicleBearing=if(a!=null&&b!=null)((a+(((b-a+540)%360)-180)*fraction+360)%360).toFloat() else b
-        return fraction<1.0
-    }
     private var lastDraw=0L
     private var framePending=false
     private val candidates = (0..14).flatMap { ring ->
@@ -67,6 +51,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
             val theta=k*Math.PI/6; PointF((cos(theta)*ring*5).roundToInt().toFloat()*dp,(sin(theta)*ring*5).roundToInt().toFloat()*dp)
         }
     }
+    private val navigationCandidates=candidates.take(37)
     init { isClickable=false; isFocusable=false; importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO }
     fun setStops(items: JSONArray, labels: String) {
         mode = labels
@@ -88,23 +73,9 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         val wait=(16L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
         if(wait==0L)postInvalidateOnAnimation()else postInvalidateDelayed(wait)
     }
-    fun setVehicle(point:LatLng?,bearing:Float?,nav:Boolean,fixNanos:Long=0L){
-        val now=SystemClock.uptimeMillis()
-        if(point==vehicleTarget&&bearing==headingTarget&&nav==navigation)return
-        updateVehicle(now)
-        val from=vehiclePosition
-        val moving=nav&&navigation&&point!=null&&from!=null&&distanceMeters(GeoPoint(from.latitude,from.longitude),GeoPoint(point.latitude,point.longitude))<110
-        val cadence=if(lastFixTime>0&&fixNanos>lastFixTime)((fixNanos-lastFixTime)/1_000_000L).coerceIn(250L,1600L)else 650L
-        if(fixNanos>lastFixTime)lastFixTime=fixNanos
-        vehicleStart=if(moving)from else point
-        vehicleTarget=point
-        headingStart=if(moving)vehicleBearing else bearing
-        headingTarget=bearing
-        motionStart=now
-        motionDuration=if(moving)cadence else 0L
-        navigation=nav
-        if(point==null){vehiclePosition=null;vehicleBearing=null;lastFixTime=0L}
-        else updateVehicle(now)
+    fun setVehicleFrame(point:LatLng?,bearing:Float?,nav:Boolean){
+        if(vehiclePosition==point&&vehicleBearing==bearing&&navigation==nav)return
+        vehiclePosition=point;vehicleBearing=bearing;navigation=nav
         frame()
     }
     fun updateBounds(rect: RectF, exclusions: List<RectF>) {
@@ -140,7 +111,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         framePending=false;lastDraw=SystemClock.uptimeMillis()
-        val moving=updateVehicle(lastDraw)
+        
         val map=nativeMap()?:return
         if(width<=0||height<=0)return
         val projection=map.projection
@@ -158,7 +129,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
             if(!p.x.isFinite()||!p.y.isFinite()||p.x<viewport.left-maxShift||p.x>viewport.right+maxShift||p.y<viewport.top-maxShift||p.y>viewport.bottom+maxShift)continue
             val box=rect(p.x,p.y+baseY,sz,h)
             var best=box;var bestScore=Float.POSITIVE_INFINITY
-            for(o in candidates){
+            for(o in if(navigation)navigationCandidates else candidates){
                 val distance=hypot(o.x,o.y);if(distance>maxShift)continue
                 val q=rect(p.x+o.x,p.y+baseY+o.y,sz,h)
                 val n=occupied.count(q,2*dp)
@@ -168,7 +139,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
             }
             occupied.add(best);pins.add(Pin(s,p,best))
         }
-        val displayNames=mode!="numbers-only"&&z>=(if(mode=="names")15.0 else 16.0)
+        val displayNames=!navigation&&mode!="numbers-only"&&z>=(if(mode=="names")15.0 else 16.0)
         if(displayNames)for(b in blocked)occupied.add(b)
         val drawn=if(!displayNames)pins else pins.map { pin ->
             if(pin.stop.processed||pin.stop.name.isBlank())pin else {
@@ -239,7 +210,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         }}
         canvas.restore()
         hits=drawn.map{Hit(it.stop.index,it.badge,it.label)}
-        if(moving&&isShown)frame()
+        
     }
 }
 

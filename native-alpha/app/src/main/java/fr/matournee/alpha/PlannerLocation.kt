@@ -24,12 +24,13 @@ internal object FixPolicy {
     fun preferred(previous: GpsFix?, candidate: GpsFix): Boolean {
         if (previous == null) return true
         val gap = candidate.elapsedNanos - previous.elapsedNanos
-        return gap >= 0L && (gap >= 5_000_000_000L || candidate.accuracy <= previous.accuracy * 1.65f + 6f)
+        return gap > 0L && (gap >= 5_000_000_000L || candidate.accuracy <= previous.accuracy * 1.65f + 6f)
     }
 }
 internal class PlannerLocation(private val activity: Activity) {
     private val manager get() = activity.getSystemService(LocationManager::class.java)
     private val listeners = mutableMapOf<String, LocationListener>()
+    private var lastFused: GpsFix?=null
     private val handler = Handler(Looper.getMainLooper())
     private val expiry = object : Runnable {
         override fun run() {
@@ -57,7 +58,14 @@ internal class PlannerLocation(private val activity: Activity) {
             location.speed.takeIf { location.hasSpeed() && it.isFinite() && it >= 0f },
             location.bearing.takeIf { location.hasBearing() && it.isFinite() && location.speed >= 2f &&
                 (!location.hasBearingAccuracy() || location.bearingAccuracyDegrees <= 30f) })
-        if (!FixPolicy.preferred(_fix.value, sample)) return
+        // Do not alternate two independently filtered positions at driving speed.
+        val source=location.provider
+        val previous=_fix.value
+        if(source=="fused"&&sample.accuracy<=35)lastFused=sample
+        val fused=lastFused
+        if(source!="fused"&&fused!=null&&sample.elapsedNanos-fused.elapsedNanos in 0..2_500_000_000L&&fused.accuracy<=35)return
+        if(source==LocationManager.NETWORK_PROVIDER&&previous!=null&&previous.accuracy<=35&&sample.elapsedNanos-previous.elapsedNanos in 0..5_000_000_000L)return
+        if (!FixPolicy.preferred(previous, sample)) return
         _fix.value = sample
         _message.value = if (sample.accuracy <= 100f) "GPS ±${sample.accuracy.toInt()} m" else "Position approximative"
         onFreshFix?.invoke(sample)
@@ -85,7 +93,7 @@ internal class PlannerLocation(private val activity: Activity) {
             }
             listeners[provider] = listener
             try {
-                m.requestLocationUpdates(provider, if(provider==LocationManager.NETWORK_PROVIDER)2000L else 600L, 0f, listener, Looper.getMainLooper())
+                m.requestLocationUpdates(provider, if(provider==LocationManager.NETWORK_PROVIDER)2500L else 500L, 0f, listener, Looper.getMainLooper())
                 m.getLastKnownLocation(provider)?.let(::accept)
             } catch (_: Exception) { listeners.remove(provider) }
         }
@@ -97,7 +105,7 @@ internal class PlannerLocation(private val activity: Activity) {
     fun stop() {
         handler.removeCallbacks(expiry)
         for (listener in listeners.values) runCatching { manager?.removeUpdates(listener) }
-        listeners.clear()
+        listeners.clear();lastFused=null
     }
 }
 

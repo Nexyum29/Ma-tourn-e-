@@ -140,10 +140,10 @@ internal fun PlannerScreen(
           val budget=maxHeight
           val density=LocalDensity.current
           // Never let an expanded navigation panel cut through the maneuver banner.
-          val maxPanel=(budget-(if(guidance!=null)160.dp else 86.dp)).coerceAtLeast(120.dp)
+          val maxPanel=(budget-(if(guidance!=null)136.dp else 86.dp)).coerceAtLeast(120.dp)
           val basePanel=(when{ui.plan!=null->290.dp;stops.isNotEmpty()->220.dp;else->158.dp}).coerceAtMost(maxPanel)
           val middlePanel=(basePanel+200.dp).coerceAtMost(maxPanel)
-          val navBase=318.dp.coerceAtMost(maxPanel)
+          val navBase=(if(guidance?.route==null||density.fontScale>1.15f)318.dp else 300.dp).coerceAtMost(maxPanel)
           val detailHeight=if(guidance!=null)240.dp else 384.dp
           val anchor=if(selected!=null&&!searchOpen)minOf(detailHeight,maxPanel)else if(searchOpen)maxPanel
             else if(guidance!=null)when(navLevel){0->navBase;1->minOf(navBase+160.dp,maxPanel);else->maxPanel}
@@ -236,18 +236,22 @@ internal fun PlannerScreen(
                         HentIconButton("locate","Ma position",recenter)
                     }
                 }else if(maxHeight>90.dp)HentIconButton("locate","Ma position",recenter,Modifier.align(Alignment.BottomEnd).padding(bottom=26.dp,end=8.dp))
-                if(guidance!=null&&maxHeight>180.dp)Surface(Modifier.align(Alignment.BottomStart).padding(start=12.dp,bottom=30.dp),
+                if(guidance!=null&&maxHeight>180.dp)Surface(Modifier.align(Alignment.BottomStart).padding(start=12.dp,bottom=29.dp),
                     shape=RoundedCornerShape(15.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=4.dp){
-                    Column(Modifier.padding(horizontal=13.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                        Text(fix?.speed?.let{(it*3.6).roundToInt().toString()}?:"—",fontWeight=FontWeight.Bold,fontSize=27.sp)
-                        Text("km/h",style=MaterialTheme.typography.labelSmall)
+                    Row(Modifier.padding(horizontal=9.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Column(horizontalAlignment=Alignment.CenterHorizontally){
+                            Text(fix?.speed?.let{(it*3.6).roundToInt().toString()}?:"—",fontWeight=FontWeight.Bold,fontSize=25.sp)
+                            Text("km/h",fontSize=10.sp)
+                        }
                         if(display.speedLimit){
                             val limit=guidance.speedLimit
-                            Box(Modifier.padding(top=6.dp).size(44.dp).clip(CircleShape).background(Color.White)
-                                .border(3.dp,if(limit==null)Color(0xFF89949A)else Color(0xFFD52B31),CircleShape),contentAlignment=Alignment.Center){
-                                Text(limit?.toString()?:"—",color=Color(0xFF20252B),fontWeight=FontWeight.Bold,fontSize=18.sp)
+                            Column(horizontalAlignment=Alignment.CenterHorizontally){
+                                Box(Modifier.size(37.dp).clip(CircleShape).background(Color.White)
+                                    .border(3.dp,if(limit==null)Color(0xFF89949A)else Color(0xFFD52B31),CircleShape),contentAlignment=Alignment.Center){
+                                    Text(limit?.toString()?:"—",color=Color(0xFF20252B),fontWeight=FontWeight.Bold,fontSize=16.sp)
+                                }
+                                Text("OSM · indic.",fontSize=8.sp)
                             }
-                            Text("OSM · indicatif",fontSize=9.sp)
                         }
                     }
                 }
@@ -281,7 +285,7 @@ internal fun PlannerScreen(
                             guidance=guidance,processing=ui.processing||ui.committing)
                     }
                 }else if(guidance!=null){
-                    Column(Modifier.fillMaxSize().padding(horizontal=14.dp).padding(bottom=7.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                    Column(Modifier.fillMaxSize().padding(horizontal=14.dp).padding(bottom=7.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
                         SheetGrip(navLevel,{navLevel=it})
                         if(searchOpen)InlineAddressSearch(model,ui,searchOpen,searchMode,{searchMode=it},searchFrance,{searchFrance=it},map::camera,::openSearch,::closeSearch,
                             resultHeight=(panelHeight-180.dp).coerceIn(65.dp,350.dp))
@@ -356,7 +360,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC6 : recherche prédictive, panneaux tactiles et navigation améliorée. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC7 : recherche prédictive, navigation routière comparée et caméra synchronisée. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -544,10 +548,11 @@ internal fun formatClock(minute:Double):String{
 @Composable
 private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,palette:HentPalette,modifier:Modifier=Modifier){
     val p=g.progress
+    val next=p?.next
+    val cruise=p!=null&&p.toNext>600&&p.currentRoad.isNotBlank()
     Surface(modifier.fillMaxWidth(),color=Color(palette.command),contentColor=Color(palette.commandInk),shape=RoundedCornerShape(18.dp),shadowElevation=4.dp){
-        Column(Modifier.padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(11.dp)){
-                val next=p?.next
+        Column(Modifier.padding(horizontal=12.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 val symbol=when{
                     next?.type=="arrive"->"⚑"
                     next?.type?.contains("roundabout")==true||next?.type=="rotary"->"⟳"
@@ -556,21 +561,28 @@ private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,palette:
                     next?.modifier?.contains("right")==true->"↱"
                     else->"↑"
                 }
-                Text(symbol,fontSize=44.sp,fontWeight=FontWeight.Bold)
+                Text(if(cruise)"↑"else symbol,fontSize=38.sp,fontWeight=FontWeight.Bold)
                 Column(Modifier.weight(1f)){
                     if(p!=null){
-                        Text(if(p.toNext<1000)"${(p.toNext/10).roundToInt()*10} m"else formatKm(p.toNext),fontSize=26.sp,fontWeight=FontWeight.Bold)
-                        Text(instruction(next),fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=2)
-                        next?.road?.takeIf{it.isNotBlank()}?.let{Text(it,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)}
+                        val distance=if(p.toNext<1000)"${(p.toNext/10).roundToInt()*10} m"else formatKm(p.toNext)
+                        if(cruise){
+                            Text("Sur ${p.currentRoad}",fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text("$symbol Dans $distance · ${instruction(next)}",fontWeight=FontWeight.SemiBold,fontSize=14.sp,maxLines=2)
+                        }else{
+                            Text("$distance · ${instruction(next)}",fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            val road=next?.road?.takeIf{it.isNotBlank()}?:p.currentRoad
+                            if(road.isNotBlank())Text(road,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
                     }else Text(g.message,fontWeight=FontWeight.SemiBold,fontSize=17.sp,maxLines=2)
+                }
+                TextButton(onClick=toggleMute,colors=ButtonDefaults.textButtonColors(contentColor=Color(palette.commandInk)),
+                    modifier=Modifier.height(36.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=0.dp)){
+                    Text(if(muted)"Son coupé"else"Son actif",fontSize=11.sp)
                 }
             }
             if(g.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Text(g.message,Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                TextButton(onClick=toggleMute,colors=ButtonDefaults.textButtonColors(contentColor=Color(palette.commandInk)),
-                    modifier=Modifier.height(32.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)){Text(if(muted)"Son coupé"else"Son actif",fontSize=12.sp)}
-            }
+            if(!cruise&&p!=null&&p.currentRoad.isNotBlank()&&p.currentRoad!=next?.road)
+                Text("Route actuelle : ${p.currentRoad}",fontSize=11.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
     }
 }
@@ -579,7 +591,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     val target=stops.firstOrNull{it.id==g.targetId}
     val remaining=stops.count{it.status=="pending"};val done=stops.size-remaining
     val p=g.progress;val r=g.route
-    val seconds=g.estimatedSeconds ?: if(p!=null&&r!=null&&r.distance>0)r.seconds*(p.remaining/r.distance).coerceIn(0.0,1.0)else null
+    val seconds=g.estimatedSeconds?:p?.providerRemainingSeconds?:if(p!=null&&r!=null&&r.distance>0)r.seconds*(p.remaining/r.distance).coerceIn(0.0,1.0)else null
     val arrival=seconds?.let{delay->java.time.LocalTime.now().plusSeconds(delay.toLong()).let{formatClock(it.hour*60.0+it.minute)}}
     Row(verticalAlignment=Alignment.CenterVertically){
         Text("$done / ${stops.size} arrêts traités",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold)
@@ -588,14 +600,14 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     }
     LinearProgressIndicator(progress={if(stops.isEmpty())0f else done.toFloat()/stops.size},modifier=Modifier.fillMaxWidth().padding(vertical=4.dp))
     Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(12.dp)){
-        Row(Modifier.fillMaxWidth().padding(vertical=8.dp)){
+        Row(Modifier.fillMaxWidth().padding(vertical=5.dp)){
             MetricCell("Temps estimé",seconds?.let(::formatDuration)?:"—",Modifier.weight(1f))
             MetricCell("Distance",p?.let{formatKm(it.remaining)}?:"—",Modifier.weight(1f))
             MetricCell("Arrivée",arrival?:"—",Modifier.weight(1f))
         }
     }
-    Spacer(Modifier.height(6.dp))
-    Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+    Spacer(Modifier.height(2.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(target?.let{Color(parseColor(it.mapColor))}?:MaterialTheme.colorScheme.primary),contentAlignment=Alignment.Center){
             Text((stops.indexOfFirst{it.id==g.targetId}+1).takeIf{it>0}?.toString()?:"—",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp)
         }
@@ -607,8 +619,8 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     if(arrivalMode&&p!=null&&p.remaining<50&&p.cross<35&&(fix?.accuracy?:100f)<40)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
     if(!g.busy&&g.route==null)TextButton(onClick=model::retryNavigation){Text("Réessayer l’itinéraire")}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-        FilledTonalButton(onClick={model.mark("absent")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(1f).height(48.dp),shape=RoundedCornerShape(12.dp)){Text("Absent")}
-        Button(onClick={model.mark("delivered")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(2f).height(48.dp),shape=RoundedCornerShape(12.dp)){Text(if(target?.kind=="pickup")"✓ Ramassé"else"✓ Livré")}
+        FilledTonalButton(onClick={model.mark("absent")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(1f).height(44.dp),shape=RoundedCornerShape(12.dp)){Text("Absent")}
+        Button(onClick={model.mark("delivered")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(2f).height(44.dp),shape=RoundedCornerShape(12.dp)){Text(if(target?.kind=="pickup")"✓ Ramassé"else"✓ Livré")}
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
         TextButton(onClick=add,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)){Text("+ Adresse",fontSize=12.sp)}

@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
         locator=PlannerLocation(this)
         locator.onFreshFix={fix->
             model.onFix(fix)
-            if(waitingCenter){waitingCenter=false;handler.removeCallbacks(expireCenter);planner.center(fix.point)}
+            if(waitingCenter){waitingCenter=false;handler.removeCallbacks(expireCenter);if(model.ui.value.guidance!=null)planner.resumeFollow()else planner.center(fix.point)}
         }
         tts=TextToSpeech(this){result->if(result==TextToSpeech.SUCCESS){val language=tts?.setLanguage(Locale.FRANCE);ttsReady=language!=null&&language!=TextToSpeech.LANG_NOT_SUPPORTED&&language!=TextToSpeech.LANG_MISSING_DATA}}
         NativeGuidanceService.channel(this)
@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
         model.setFollow(true)
         if(!locator.permitted()){permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION));return}
         val fix=locator.fresh()
-        if(fix!=null){planner.center(fix.point);return}
+        if(fix!=null){if(model.ui.value.guidance!=null)planner.resumeFollow()else planner.center(fix.point);return}
         waitingCenter=true;handler.removeCallbacks(expireCenter);handler.postDelayed(expireCenter,10000L);locator.start()
     }
     override fun onStart(){super.onStart();visible=true;planner.start();if(locator.permitted()&&!locator.active)locator.start();model.ui.value.guidance?.let(::updateService)}

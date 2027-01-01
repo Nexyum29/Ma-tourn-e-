@@ -116,7 +116,7 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
             }
         }
         Surface(color=MaterialTheme.colorScheme.surface.copy(alpha=.96f),shape=RoundedCornerShape(9.dp)){
-            Text("v30 RC6",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
+            Text("v30 RC7",Modifier.padding(horizontal=7.dp,vertical=5.dp),style=MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -289,17 +289,11 @@ internal fun HomeTourSheet(
             if(plan.schedule.lateCount>0)Text("${plan.schedule.lateCount} contrainte(s) horaire(s) non respectée(s)",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error)
         }
         if(remaining>0){
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                if(ui.plan==null)Button(onClick=onOptimize,modifier=Modifier.weight(1f).height(48.dp).testTag("optimize-fixed"),shape=RoundedCornerShape(13.dp),
-                    enabled=ui.optimizing==null,contentPadding=PaddingValues(horizontal=4.dp)){
-                    Text("Optimiser",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
-                }
-                if(ui.plan!=null)Button(onClick=onLaunch,modifier=Modifier.weight(1f).height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp)){
-                    Text("➤ Lancer le GPS",fontWeight=FontWeight.Bold)
-                }else FilledTonalButton(onClick=onLaunch,modifier=Modifier.weight(1f).height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp),
-                    contentPadding=PaddingValues(horizontal=4.dp)){
-                    Text("➤ Lancer GPS",fontWeight=FontWeight.Bold,fontSize=13.sp,maxLines=1)
-                }
+            if(ui.plan==null||ui.optimizing!=null)Button(onClick=onOptimize,modifier=Modifier.fillMaxWidth().height(48.dp).testTag("optimize-fixed"),shape=RoundedCornerShape(13.dp),
+                enabled=ui.optimizing==null&&!ui.committing&&!ui.processing&&!ui.saving,contentPadding=PaddingValues(horizontal=4.dp)){
+                Text("Optimiser la tournée",fontWeight=FontWeight.Bold,maxLines=1)
+            }else Button(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp),enabled=!ui.committing&&!ui.processing&&!ui.saving){
+                Text("➤ Lancer le GPS",fontWeight=FontWeight.Bold)
             }
         }else if(stops.isNotEmpty())Button(onClick=onArchive,modifier=Modifier.fillMaxWidth().height(48.dp)){Text("Clôturer la tournée")}
     }
