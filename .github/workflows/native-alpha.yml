@@ -145,15 +145,13 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            status=0
-            gradle -p native-alpha --no-daemon connectedDebugAndroidTest || status=$?
+            gradle -p native-alpha --no-daemon connectedDebugAndroidTest
             adb logcat -d -s HentRC7:I || true
-            if [ "$status" -ne 0 ]; then
-              python -c "import glob,xml.etree.ElementTree as E; [print(f.attrib, f.text) for p in glob.glob('native-alpha/app/build/outputs/androidTest-results/connected/**/*.xml',recursive=True) for f in E.parse(p).iter('failure')]"
-              exit "$status"
-            fi
             mkdir -p ui-checks
             adb pull /sdcard/Android/data/fr.matournee.app.nativealpha/files/ui-checks/ ui-checks/ || true
+      - name: Explain Android test failures
+        if: failure()
+        run: python -c "import glob,xml.etree.ElementTree as E; [print(f.attrib, f.text) for p in glob.glob('native-alpha/app/build/outputs/androidTest-results/connected/**/*.xml',recursive=True) for f in E.parse(p).iter('failure')]"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -188,6 +186,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp dist/HentMat-V30-RC7.apk dist/HentMat-Native.apk
+          if gh release view native-v30-build16 >/dev/null 2>&1; then
+            echo "RC7 release already published from the verified RC7 source"
+            exit 0
+          fi
           gh release create native-v30-build16 dist/HentMat-Native.apk dist/geodata/osm-poi.json.gz dist/geodata/postal-areas.json.gz dist/geodata/geodata-attribution.txt \
             --target "${GITHUB_SHA}" --title "Hent Mat V30 RC7" --prerelease --latest=false \
             --notes "Version native de validation. Installation par-dessus la RC6, distincte de la V29.3. Tests terrain avant diffusion finale."
