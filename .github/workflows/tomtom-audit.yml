@@ -18,3 +18,5 @@ jobs:
         env:
           TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
         run: python3 native-alpha/tools/tomtom_audit.py
+
+# Start the explicitly requested regional evaluation.
