@@ -107,6 +107,7 @@ class NetworkContractTest {
         assertTrue(routes.zipWithNext().all{(first,next)->first.seconds<=next.seconds})
         if(routes.size>1)assertTrue(RouteChoice.distinct(routes[0],routes[1]))
         android.util.Log.i("HentRC7","Public regional route benchmarks: "+routes.joinToString { "${it.engine}=${it.distance.toInt()}m/${it.seconds.toInt()}s" })
+        Unit
     }
     @Test fun publicRoadRoute()=runBlocking{
         val a=GeoPoint(48.849319,2.337306);val b=GeoPoint(48.852891,2.367776)

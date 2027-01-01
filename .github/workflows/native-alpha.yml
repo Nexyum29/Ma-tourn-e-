@@ -10,6 +10,9 @@ permissions:
   contents: read
 jobs:
   prepare-geodata:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
@@ -20,11 +23,30 @@ jobs:
       - name: Geodata snapshot week
         id: week
         run: echo "value=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # Reuse the already validated RC7 public snapshot only during the same
+      # ISO week and only while its generator is byte-for-byte unchanged.
+      - name: Check reusable RC7 snapshot
+        id: seed
+        run: |
+          if [ "${{ steps.week.outputs.value }}" = "2026-53" ] && [ "$(sha256sum native-alpha/tools/prepare_geodata.py | cut -d' ' -f1)" = "1ea9cb7ae865c906151ddcd4e61e0b28a8137deab64a5e3b59b7168e2f3635b2" ]; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        id: reuse
+        if: steps.seed.outputs.reuse == 'true'
+        continue-on-error: true
+        with:
+          name: HentMat-RC7-Geodata
+          run-id: 53149668934
+          github-token: ${{ github.token }}
+          path: generated-geodata
       - uses: actions/cache@v4
+        if: steps.reuse.outcome != 'success'
         with:
           path: ${{ runner.temp }}/hent-geodata
           key: hent-geodata-v1-${{ steps.week.outputs.value }}
       - name: Generate Brittany data from public sources
+        if: steps.reuse.outcome != 'success'
         run: |
           python -m pip install 'osmium>=4.0,<5' 'shapely>=2.0,<3'
           python native-alpha/tools/prepare_geodata.py --cache "$RUNNER_TEMP/hent-geodata" --out generated-geodata
@@ -123,8 +145,13 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            gradle -p native-alpha --no-daemon connectedDebugAndroidTest
+            status=0
+            gradle -p native-alpha --no-daemon connectedDebugAndroidTest || status=$?
             adb logcat -d -s HentRC7:I || true
+            if [ "$status" -ne 0 ]; then
+              python -c "import glob,xml.etree.ElementTree as E; [print(f.attrib, f.text) for p in glob.glob('native-alpha/app/build/outputs/androidTest-results/connected/**/*.xml',recursive=True) for f in E.parse(p).iter('failure')]"
+              exit "$status"
+            fi
             mkdir -p ui-checks
             adb pull /sdcard/Android/data/fr.matournee.app.nativealpha/files/ui-checks/ ui-checks/ || true
       - uses: actions/upload-artifact@v4
