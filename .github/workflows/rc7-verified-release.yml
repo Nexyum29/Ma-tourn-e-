@@ -71,7 +71,7 @@ jobs:
           unzip -l "$APK" | grep "assets/osm-index.bin"
           unzip -l "$APK" | grep "assets/postal-areas.bin"
           cp "$APK" dist/HentMat-Native.apk
-      - name: Publish RC7 explicitly from the tested commit
+      - name: Publish RC7 from the verified identical app source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -79,7 +79,7 @@ jobs:
             echo "RC7 already released"
           else
             gh release create native-v30-build16 dist/HentMat-Native.apk dist/geodata/osm-poi.json.gz dist/geodata/postal-areas.json.gz dist/geodata/geodata-attribution.txt \
-              --target 210b5d4aab341badf9ef79f09413715a11f03093 --title "Hent Mat V30 RC7" --prerelease --latest=false \
+              --target "${GITHUB_SHA}" --title "Hent Mat V30 RC7" --prerelease --latest=false \
               --notes "Navigation RC7. Tous les tests unitaires et les 22 tests Android ont réussi; le script de diagnostic post-test avait échoué, pas les tests. APK vérifié issu du build 53150807222. Validation terrain requise."
           fi
           gh release view native-v30-build16 --json url,assets --jq '{url,assets:[.assets[].name]}'
