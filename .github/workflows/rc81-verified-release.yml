@@ -1,0 +1,94 @@
+name: RC8.1 — publish signed tested prerelease
+on:
+  push:
+    branches: [v30-rc8-staging]
+    paths: ['.github/workflows/rc81-verified-release.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish-verified-rc81:
+    if: github.ref == 'refs/heads/v30-rc8-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require successful completion of the exact pilot build and device tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch 53189014220 --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+          gh run view 53189014220 --repo "$GITHUB_REPOSITORY" --json headSha,status,conclusion --jq '.headSha + " " + .status + " " + .conclusion' | grep -Fx 'b21fd73038c0dc19f46cef1b14ceb8789a6fe64f completed success' 
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm exact Android source from the validated RC8.1 build
+        run: git diff --exit-code b21fd73038c0dc19f46cef1b14ceb8789a6fe64f HEAD -- native-alpha/
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-V30-RC81-staging
+          run-id: 53189014220
+          github-token: ${{ github.token }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-RC7-Geodata
+          run-id: 53189014220
+          github-token: ${{ github.token }}
+          path: dist/geodata
+      - uses: actions/download-artifact@v4
+        with:
+          name: Native-Beta-Device-Tests
+          run-id: 53189014220
+          github-token: ${{ github.token }}
+          path: checks/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: Native-Alpha-Test-Results
+          run-id: 53189014220
+          github-token: ${{ github.token }}
+          path: checks/unit
+      - name: Verify the actual test reports
+        run: |
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          def verified(directory, expected):
+              files=list(pathlib.Path(directory).rglob('*.xml'))
+              assert files, f'No test report: {directory}'
+              cases=[]
+              for p in files:
+                  root=ET.parse(p).getroot()
+                  assert not list(root.iter('failure')) and not list(root.iter('error')) and not list(root.iter('skipped')), p
+                  cases.extend(c.attrib.get('name','') for c in root.iter('testcase'))
+              for name in expected:
+                  assert any(name in c for c in cases), (name,cases)
+              print(directory, len(cases), 'passed tests')
+              return len(cases)
+          assert verified('checks/android', ['liveProviderRouteContract','relayHttpDiagnostic','liveRouteDecode','incompleteTrafficNotInvented','professionalSearchFiltersSector','regionalGuidanceReturnsSortedRealRoutes','regionalCatalogueAndPostalShapes','madeleineBusinessAndAddress','homeMenuSearchAndStatsAreReachable']) >= 27
+          assert verified('checks/unit', ['motionDoesNotJumpOrExtrapolate','remainingTimeUsesSegmentSpeeds','routeChoicePrefersActualProviderTimeAndDoesNotInventAlternatives']) >= 6
+          PY
+      - name: Verify the APK certificate and version before publishing
+        run: |
+          APK=dist/HentMat-V30-RC81-staging.apk
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --print-certs "$APK" | tee certs.txt
+          grep -qi 0cc3f5785ca5aa4f7023316153f74b38508fff53ca8c2fac0e21853ff461d9b9 certs.txt
+          "$TOOLS/aapt" dump badging "$APK" > apk.txt
+          head -1 apk.txt
+          grep -q "versionCode='18'" apk.txt
+          grep -q "versionName='30.0-rc8.1'" apk.txt
+          unzip -l "$APK" | grep "assets/osm-index.bin"
+          unzip -l "$APK" | grep "assets/postal-areas.bin"
+          sha256sum "$APK"
+          cp "$APK" dist/HentMat-Native.apk
+      - name: Publish RC8.1 prerelease, retaining RC7 and RC8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view native-v30-build18 >/dev/null 2>&1; then
+            echo "RC8.1 already exists; verify manually instead of overwriting."
+            exit 1
+          fi
+          gh release create native-v30-build18 dist/HentMat-Native.apk dist/geodata/osm-poi.json.gz dist/geodata/postal-areas.json.gz dist/geodata/geodata-attribution.txt \
+            --target b21fd73038c0dc19f46cef1b14ceb8789a6fe64f --title "Hent Mat V30 RC8.1 — diagnostic TomTom" --prerelease --latest=false \
+            --notes "APK signé de validation terrain issu du build 53189014220. Affichage automatique de la version, diagnostic visible du moteur routier et du motif de secours, renouvellement ponctuel de la session Firebase, délais route/recherche séparés. Réponses TomTom réelles testées sur des trajets publics. Le relais reste réservé au compte pilote, IGN en secours. Vérification sur téléphone nécessaire."
+          gh release view native-v30-build18 --json url,assets --jq '{url,assets:[.assets[]|{name,url}]}'
