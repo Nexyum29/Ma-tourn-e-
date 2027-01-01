@@ -295,11 +295,18 @@ internal object Geocoding {
         }
         val referenceTask:Deferred<List<Candidate>>?=if(index!="address")async<List<Candidate>>(Dispatchers.IO){try{requestSlots.withPermit{reference(query,bias,codes)}}catch(e:CancellationException){throw e}catch(_:Exception){emptyList<Candidate>()}}else null
         val batches=tasks.awaitAll();val references=referenceTask?.await().orEmpty()
-        if(batches.all{it==null}&&references.isEmpty())error("Recherche indisponible")
         val merged=(batches.filterNotNull().flatten()+references).filter{ item->index=="address"||!item.isPro||
             (SearchRank.professionMatches(rawShort,item)||SearchRank.professionMatches(short,item))&&
             (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" ")) }
-        SearchRank.deduplicate(query,merged,bias).also(::rememberResults)
+        // Preserve the local/official index even when the optional service is offline.
+        val ordinary=SearchRank.deduplicate(query,merged,bias).also(::rememberResults)
+        val remote=if(index!="address" && ordinary.count{it.isPro&&SearchRank.professionMatches(short,it)}<3)
+            TomTomRelay.search(canonical,bias,codes).filter{item->
+                (SearchRank.professionMatches(rawShort,item)||SearchRank.professionMatches(short,item))&&
+                    (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" "))
+            }else emptyList()
+        if(batches.all{it==null}&&references.isEmpty()&&remote.isEmpty())error("Recherche indisponible")
+        SearchRank.deduplicate(query,ordinary+remote,bias)
     }
     private fun companies(brand:String,center:GeoPoint?,codes:Set<String>,fullQuery:String,activity:Set<String> = emptySet()):List<Candidate>{
         if(System.currentTimeMillis()<backoffUntil)error("Recherche entreprises temporairement limitée")

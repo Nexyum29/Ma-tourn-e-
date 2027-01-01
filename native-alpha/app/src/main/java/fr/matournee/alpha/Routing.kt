@@ -11,10 +11,11 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.*
 
-internal data class Maneuver(val atMeters: Double, val type: String, val modifier: String, val road: String, val exit: Int?)
+internal data class Maneuver(val atMeters: Double, val type: String, val modifier: String, val road: String, val exit: Int?, val providerText:String?=null)
 internal data class RoadLeg(val distance:Double,val seconds:Double)
 internal data class TimedSpan(val endMeters:Double,val seconds:Double)
-internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList(),val timing:List<TimedSpan> = emptyList(),val engine:String="") {
+internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList(),val timing:List<TimedSpan> = emptyList(),val engine:String="",val speedSections:List<RouteSpeed> = emptyList(),val trafficSections:List<RouteTraffic> = emptyList(),val trafficDelaySeconds:Int?=null) {
+    fun speedAt(along:Double):Int?=speedSections.filter{along>=it.startMeters+3&&along<it.endMeters-3}.map{it.kmh}.distinct().singleOrNull()
     /** Use actual provider segment durations when available; no traffic invented. */
     fun remainingTime(along:Double,totalGeometry:Double):Double?{
         if(timing.isEmpty()||totalGeometry<=0)return null
@@ -180,6 +181,8 @@ internal object Routing {
         }
     }
     suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = supervisorScope {
+        val live=TomTomRelay.routes(a,b)
+        if(live.isNotEmpty())return@supervisorScope live
         // Compare two independent official car-route engines before driving.
         // Each candidate is a complete validated road route; never splice them.
         suspend fun candidate(engine:String,quick:Boolean):Result<RoadRoute>{
@@ -194,6 +197,7 @@ internal object Routing {
         choices
     }
     suspend fun alternative(a:GeoPoint,b:GeoPoint,first:RoadRoute):RoadRoute? {
+        if(first.engine=="tomtom")return null
         return try{route(listOf(a,b),true,"shortest",resource=first.engine.ifBlank{"bdtopo-osrm"},quick=true).takeIf{RouteChoice.distinct(first,it)}}
         catch(e:CancellationException){throw e}catch(_:Exception){null}
     }

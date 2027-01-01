@@ -47,6 +47,7 @@ internal fun meaningfulManeuver(m:Maneuver):Boolean=when(m.type){
 }
 internal fun instruction(m: Maneuver?): String = when {
     m == null || m.type=="unknown" -> "Suivez la signalisation"
+    m.providerText!=null -> m.providerText
     m.type == "arrive" -> "Arrivée au prochain arrêt"
     m.type == "roundabout" || m.type == "rotary" || m.type == "roundabout turn" ->
         m.exit?.let { "Rond-point, sortie $it" } ?: "Rond-point"

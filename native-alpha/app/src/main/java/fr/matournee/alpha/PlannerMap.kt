@@ -260,6 +260,9 @@ internal class PlannerMap(
                 s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-outline", "hent-beta-route").withProperties(lineColor("#F7FAFF"),lineWidth(14f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-line", "hent-beta-route").withProperties(lineColor("#1067C9"),lineWidth(10f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addLayer(CircleLayer("hent-beta-anchor", "hent-beta-anchors").withProperties(circleRadius(8f),circleColor(org.maplibre.android.style.expressions.Expression.get("color")),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)))
+                s.addSource(GeoJsonSource("hent-traffic", EMPTY))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-traffic-line","hent-traffic").withProperties(
+                    lineColor(org.maplibre.android.style.expressions.Expression.get("color")),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addSource(GeoJsonSource("hent-alpha-gps", EMPTY))
                 s.addSource(GeoJsonSource("hent-alpha-preview", EMPTY))
                 s.addLayer(CircleLayer("hent-alpha-gps-dot", "hent-alpha-gps").withProperties(
@@ -443,6 +446,14 @@ internal class PlannerMap(
         val b=JSONArray();navigationRoutes.forEachIndexed{i,r->if(i!=activeIndex)b.put(lineFeature(r,i))}
         style?.getSourceAs<GeoJsonSource>("hent-beta-route")?.setGeoJson(collection(a))
         style?.getSourceAs<GeoJsonSource>("hent-beta-alt")?.setGeoJson(collection(b))
+        val traffic=JSONArray()
+        activeRoute?.let{r->r.trafficSections.forEach{incident->
+            val coords=JSONArray()
+            r.points.subList(incident.first,incident.last+1).forEach{coords.put(JSONArray().put(it.longitude).put(it.latitude))}
+            traffic.put(JSONObject().put("type","Feature").put("properties",JSONObject().put("color",if(incident.severity>=2)"#D02C34"else"#E89018"))
+                .put("geometry",JSONObject().put("type","LineString").put("coordinates",coords)))
+        }}
+        style?.getSourceAs<GeoJsonSource>("hent-traffic")?.setGeoJson(collection(traffic))
     }
     private fun drawAnchors(){
         val a=JSONArray()

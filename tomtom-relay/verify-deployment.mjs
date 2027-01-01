@@ -9,8 +9,16 @@ try{
   const j=await r.json(); const sub=j.result?.subdomain;
   if(!j.success||typeof sub!=="string"||!/^[-a-z0-9]+$/.test(sub))throw Error("missing subdomain");
   const base="https://hent-mat-tomtom."+sub+".workers.dev";
-  const h=await request(base+"/health");
-  if(!h.ok||!(await h.json()).ready)throw Error("health not ready");
+  let ready=false,last="not ready";
+  for(let i=0;i<8;i++){
+    try {
+      const h=await request(base+"/health");
+      if(h.ok&&(await h.json()).ready){ready=true;break;}
+      last="health HTTP "+h.status;
+    } catch(e){last=String(e.cause?.code||e.message).slice(0,80);}
+    if(i<7)await new Promise(r=>setTimeout(r,15000));
+  }
+  if(!ready)throw Error("health not ready ("+last+")");
   const deny=await request(base+"/v1/route",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({points:[[48.57,-3.85],[48.60,-3.82]]})});
   if(deny.status!==401)throw Error("anonymous access not rejected");
   console.log("RELAY_READY "+base);

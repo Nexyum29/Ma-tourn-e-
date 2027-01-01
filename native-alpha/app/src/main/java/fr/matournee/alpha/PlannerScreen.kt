@@ -250,7 +250,7 @@ internal fun PlannerScreen(
                                     .border(3.dp,if(limit==null)Color(0xFF89949A)else Color(0xFFD52B31),CircleShape),contentAlignment=Alignment.Center){
                                     Text(limit?.toString()?:"—",color=Color(0xFF20252B),fontWeight=FontWeight.Bold,fontSize=16.sp)
                                 }
-                                Text("OSM · indic.",fontSize=8.sp)
+                                Text(if(guidance.route?.engine=="tomtom")"TomTom · indic."else"OSM · indic.",fontSize=8.sp)
                             }
                         }
                     }
@@ -606,6 +606,9 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
             MetricCell("Arrivée",arrival?:"—",Modifier.weight(1f))
         }
     }
+    if(r?.engine=="tomtom")Text(
+        when{r.trafficDelaySeconds==null->"TomTom · trafic non renseigné";r.trafficDelaySeconds>0->"Trafic TomTom · +${formatDuration(r.trafficDelaySeconds.toDouble())} inclus";else->"Trafic TomTom · actualisé au calcul"},
+        color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp)
     Spacer(Modifier.height(2.dp))
     Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(target?.let{Color(parseColor(it.mapColor))}?:MaterialTheme.colorScheme.primary),contentAlignment=Alignment.Center){

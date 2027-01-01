@@ -2,7 +2,7 @@ name: Hent Mat — déploiement relais TomTom
 on:
   push:
     branches: [v30-rc8-staging]
-    paths: ['.github/workflows/tomtom-relay-deploy.yml']
+    paths: ['.github/workflows/tomtom-relay-deploy.yml', 'tomtom-relay/verify-deployment.mjs']
   workflow_dispatch:
 permissions:
   contents: read

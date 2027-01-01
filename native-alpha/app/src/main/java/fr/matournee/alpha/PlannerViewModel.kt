@@ -192,6 +192,12 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     private fun updateLimit(fix:GpsFix,p:Progress,g:Guidance){
         if(!_display.value.speedLimit||fix.accuracy>18||fix.bearing==null||p.cross>12||p.routeBearing==null){clearLimit();return}
+        if(g.route?.engine=="tomtom"){
+            limitJob?.cancel();limitJob=null
+            val limit=g.route?.speedAt(p.along)
+            _ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=limit))}
+            return
+        }
         if(limitPoint?.let{distanceMeters(it,fix.point)>25}!=false&&_ui.value.guidance?.speedLimit!=null)_ui.update{it.copy(guidance=it.guidance?.copy(speedLimit=null))}
         if(limitJob?.isActive==true)return
         limitJob=viewModelScope.launch{
@@ -206,6 +212,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val writes = Mutex()
     init {
+        TomTomRelay.initialize(app,account?.uid)
         Geocoding.initialize(app)
         viewModelScope.launch(Dispatchers.IO){delay(1000);LocalPoiIndex.count(app)}
         viewModelScope.launch{
