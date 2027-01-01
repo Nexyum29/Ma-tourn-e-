@@ -126,11 +126,11 @@ internal object NativeAccount {
     fun saved(c:Context)=SessionVault.read(c)
     fun scope(c:Context)=saved(c)?.let{sha256(it.uid)}?:"guest"
     suspend fun activate(c:Context,s:NativeSession)=lock.withLock{withContext(Dispatchers.IO){SessionVault.save(c,s)};memory=s}
-    suspend fun token(c:Context,expectedUid:String):NativeSession=lock.withLock{
+    suspend fun token(c:Context,expectedUid:String,forceRefresh:Boolean=false):NativeSession=lock.withLock{
         val saved=withContext(Dispatchers.IO){SessionVault.read(c)}?:throw CloudFailure("UNAUTHENTICATED")
         if(saved.uid!=expectedUid)throw CloudFailure("UNAUTHENTICATED")
         val old=memory?.takeIf{it.uid==expectedUid&&it.expiresAt>System.currentTimeMillis()+90000&&it.verified}
-        if(old!=null)return@withLock old
+        if(old!=null&&!forceRefresh)return@withLock old
         val next=FirebaseAuthRest.refresh(saved);if(!next.verified)throw CloudFailure("EMAIL_NOT_VERIFIED")
         withContext(Dispatchers.IO){SessionVault.save(c,next)};memory=next;next
     }

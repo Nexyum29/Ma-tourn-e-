@@ -609,6 +609,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     if(r?.engine=="tomtom")Text(
         when{r.trafficDelaySeconds==null->"TomTom · trafic non renseigné";r.trafficDelaySeconds>0->"Trafic TomTom · +${formatDuration(r.trafficDelaySeconds.toDouble())} inclus";else->"Trafic TomTom · actualisé au calcul"},
         color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp)
+    else if(r!=null)Text("IGN · TomTom : "+(r.relayState?.caption?:"non actif"),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp)
     Spacer(Modifier.height(2.dp))
     Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(target?.let{Color(parseColor(it.mapColor))}?:MaterialTheme.colorScheme.primary),contentAlignment=Alignment.Center){

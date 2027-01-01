@@ -111,55 +111,105 @@ internal object TomTomDecoder {
         }.getOrNull()}
     }
 }
+internal enum class RelayState(val caption:String) {
+    ACTIVE("TomTom actif"),
+    GUEST("compte non connecté"),
+    CONFIG("configuration indisponible"),
+    SESSION("session Firebase à vérifier"),
+    FORBIDDEN("authentification refusée (401/403)"),
+    QUOTA("quota temporaire (429)"),
+    REQUEST("requête refusée (400)"),
+    NETWORK("connexion au relais impossible"),
+    SERVER("service TomTom indisponible (5xx)"),
+    INVALID("réponse TomTom non exploitable"),
+    NO_ROUTE("aucun itinéraire TomTom"),
+    NEARBY("arrêt très proche")
+}
+internal data class RelayAttempt(val routes:List<RoadRoute>,val state:RelayState)
+internal data class RelayReply(val data:JSONObject?,val state:RelayState)
 internal object TomTomRelay {
     @Volatile private var context:Context?=null
     @Volatile private var uid:String?=null
-    @Volatile private var blockedUntil=0L
+    private data class Cooldown(val until:Long=0,val state:RelayState=RelayState.NETWORK)
+    @Volatile private var routeCooldown=Cooldown()
+    @Volatile private var searchCooldown=Cooldown()
     private val requestMutex=Mutex()
     private var lastSearchAt=0L
-    val enabled:Boolean get()=uid!=null&&TomTomConfig.RELAY.startsWith("https://")&&SystemClock.elapsedRealtime()>=blockedUntil
     fun initialize(app:Context,accountUid:String?){
-        context=app.applicationContext;uid=accountUid;blockedUntil=0L
+        context=app.applicationContext;uid=accountUid;routeCooldown=Cooldown();searchCooldown=Cooldown()
     }
-    private suspend fun call(path:String,body:JSONObject):JSONObject?=withContext(Dispatchers.IO){
-        if(!enabled)return@withContext null
-        val app=context?:return@withContext null
-        val account=uid?:return@withContext null
-        // Search is the only frequent operation: rate limited and never called by GPS fixes.
+    private fun cooldown(path:String)=if(path=="route")routeCooldown else searchCooldown
+    private fun block(path:String,state:RelayState){
+        val period=when(state){
+            RelayState.FORBIDDEN->600_000L
+            RelayState.QUOTA->900_000L
+            RelayState.NETWORK,RelayState.SERVER,RelayState.SESSION->60_000L
+            else->0L
+        }
+        if(period==0L)return
+        val next=Cooldown(SystemClock.elapsedRealtime()+period,state)
+        if(path=="route")routeCooldown=next else searchCooldown=next
+    }
+    internal fun classifyHttp(status:Int)=when(status){
+        200->RelayState.ACTIVE
+        400->RelayState.REQUEST
+        401,403->RelayState.FORBIDDEN
+        429->RelayState.QUOTA
+        in 500..599->RelayState.SERVER
+        else->RelayState.CONFIG
+    }
+    private fun request(path:String,body:JSONObject,id:String):RelayReply{
+        val c=URL(TomTomConfig.RELAY+"/v1/"+path).openConnection() as HttpURLConnection
+        try{
+            // The first Worker call can include public-key discovery, quota reservation and provider IO.
+            c.requestMethod="POST";c.connectTimeout=4000;c.readTimeout=14500;c.instanceFollowRedirects=false;c.useCaches=false
+            c.setRequestProperty("Authorization","Bearer $id");c.setRequestProperty("Accept","application/json")
+            c.setRequestProperty("Content-Type","application/json");c.doOutput=true
+            c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}
+            val status=classifyHttp(c.responseCode)
+            if(status!=RelayState.ACTIVE)return RelayReply(null,status)
+            val raw=c.inputStream.bufferedReader(Charsets.UTF_8).use{r->val out=StringBuilder();val buff=CharArray(8192);while(true){val n=r.read(buff);if(n<0)break;if(out.length+n>3_000_000)error("oversize");out.append(buff,0,n)};out.toString()}
+            return RelayReply(runCatching{JSONObject(raw)}.getOrNull(),RelayState.ACTIVE)
+        }finally{c.disconnect()}
+    }
+    private suspend fun call(path:String,body:JSONObject):RelayReply=withContext(Dispatchers.IO){
+        val app=context?:return@withContext RelayReply(null,RelayState.CONFIG)
+        val account=uid?:return@withContext RelayReply(null,RelayState.GUEST)
+        if(!TomTomConfig.RELAY.startsWith("https://"))return@withContext RelayReply(null,RelayState.CONFIG)
+        val recent=cooldown(path)
+        if(SystemClock.elapsedRealtime()<recent.until)return@withContext RelayReply(null,recent.state)
+        // Search failures cannot silently disable navigation, and vice versa.
         if(path=="search")requestMutex.withLock{
             val now=SystemClock.elapsedRealtime();delay((lastSearchAt+800-now).coerceAtLeast(0));lastSearchAt=SystemClock.elapsedRealtime()
         }
-        try{
-            val id=NativeAccount.token(app,account).idToken
-            if(id.isBlank()||uid!=account)return@withContext null
-            val c=URL(TomTomConfig.RELAY+"/v1/"+path).openConnection() as HttpURLConnection
-            try{
-                c.requestMethod="POST";c.connectTimeout=3500;c.readTimeout=8500;c.instanceFollowRedirects=false;c.useCaches=false
-                c.setRequestProperty("Authorization","Bearer $id");c.setRequestProperty("Accept","application/json")
-                c.setRequestProperty("Content-Type","application/json");c.doOutput=true
-                c.outputStream.use{it.write(body.toString().toByteArray(Charsets.UTF_8))}
-                val status=c.responseCode
-                if(status!=200){
-                    blockedUntil=SystemClock.elapsedRealtime()+when(status){401,403->3_600_000L;429->900_000L;else->60_000L}
-                    return@withContext null
-                }
-                val raw=c.inputStream.bufferedReader(Charsets.UTF_8).use{r->val out=StringBuilder();val buff=CharArray(8192);while(true){val n=r.read(buff);if(n<0)break;if(out.length+n>3_000_000)error("oversize");out.append(buff,0,n)};out.toString()}
-                ensureActive()
-                JSONObject(raw)
-            }finally{c.disconnect()}
-        }catch(e:CancellationException){throw e}catch(_:Exception){blockedUntil=SystemClock.elapsedRealtime()+60_000L;null}
+        var result=RelayReply(null,RelayState.NETWORK)
+        for(attempt in 0..1){
+            val id=try {NativeAccount.token(app,account,forceRefresh=attempt==1).idToken}
+                catch(e:CancellationException){throw e}
+                catch(_:Exception){block(path,RelayState.SESSION);return@withContext RelayReply(null,RelayState.SESSION)}
+            if(id.isBlank()||uid!=account)return@withContext RelayReply(null,RelayState.SESSION)
+            result=try{request(path,body,id)}catch(e:CancellationException){throw e}catch(_:Exception){RelayReply(null,RelayState.NETWORK)}
+            ensureActive()
+            // Once, renew the legitimate Firebase credential. Never bypass server authorization.
+            if(result.state!=RelayState.FORBIDDEN||attempt==1)break
+        }
+        block(path,result.state)
+        if(result.state==RelayState.ACTIVE&&result.data==null)RelayReply(null,RelayState.INVALID)else result
     }
     private fun point(p:GeoPoint)=JSONArray().put(p.latitude).put(p.longitude)
-    suspend fun routes(a:GeoPoint,b:GeoPoint):List<RoadRoute> {
-        if(!enabled||distanceMeters(a,b)<4)return emptyList()
+    suspend fun routes(a:GeoPoint,b:GeoPoint):RelayAttempt{
+        if(distanceMeters(a,b)<4)return RelayAttempt(emptyList(),RelayState.NEARBY)
         val body=JSONObject().put("points",JSONArray().put(point(a)).put(point(b)))
-        val data=call("route",body)?:return emptyList()
-        return withContext(Dispatchers.Default){TomTomDecoder.decode(data,a,b)}
+        val reply=call("route",body)
+        val data=reply.data?:return RelayAttempt(emptyList(),reply.state)
+        val routes=withContext(Dispatchers.Default){TomTomDecoder.decode(data,a,b)}
+        val state=if(routes.isNotEmpty())RelayState.ACTIVE else if(data.optJSONArray("routes")?.length()==0)RelayState.NO_ROUTE else RelayState.INVALID
+        return RelayAttempt(routes,state)
     }
     suspend fun search(query:String,center:GeoPoint?,codes:Set<String>):List<Candidate>{
-        if(!enabled||query.trim().length<3)return emptyList()
+        if(uid==null||query.trim().length<3)return emptyList()
         val body=JSONObject().put("query",query.take(140));center?.let{body.put("center",point(it))}
-        val data=call("search",body)?:return emptyList()
+        val data=call("search",body).data?:return emptyList()
         return TomTomDecoder.places(data,codes)
     }
 }

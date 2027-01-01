@@ -14,7 +14,7 @@ import kotlin.math.*
 internal data class Maneuver(val atMeters: Double, val type: String, val modifier: String, val road: String, val exit: Int?, val providerText:String?=null)
 internal data class RoadLeg(val distance:Double,val seconds:Double)
 internal data class TimedSpan(val endMeters:Double,val seconds:Double)
-internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList(),val timing:List<TimedSpan> = emptyList(),val engine:String="",val speedSections:List<RouteSpeed> = emptyList(),val trafficSections:List<RouteTraffic> = emptyList(),val trafficDelaySeconds:Int?=null) {
+internal data class RoadRoute(val points: List<GeoPoint>, val distance: Double, val seconds: Double, val maneuvers: List<Maneuver> = emptyList(),val legs:List<RoadLeg> = emptyList(),val timing:List<TimedSpan> = emptyList(),val engine:String="",val speedSections:List<RouteSpeed> = emptyList(),val trafficSections:List<RouteTraffic> = emptyList(),val trafficDelaySeconds:Int?=null,val relayState:RelayState?=null) {
     fun speedAt(along:Double):Int?=speedSections.filter{along>=it.startMeters+3&&along<it.endMeters-3}.map{it.kmh}.distinct().singleOrNull()
     /** Use actual provider segment durations when available; no traffic invented. */
     fun remainingTime(along:Double,totalGeometry:Double):Double?{
@@ -182,7 +182,7 @@ internal object Routing {
     }
     suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = supervisorScope {
         val live=TomTomRelay.routes(a,b)
-        if(live.isNotEmpty())return@supervisorScope live
+        if(live.routes.isNotEmpty())return@supervisorScope live.routes
         // Compare two independent official car-route engines before driving.
         // Each candidate is a complete validated road route; never splice them.
         suspend fun candidate(engine:String,quick:Boolean):Result<RoadRoute>{
@@ -194,11 +194,11 @@ internal object Routing {
         val results=listOf(primary.await(),other.await())
         val choices=RouteChoice.rank(results.mapNotNull{it.getOrNull()})
         if(choices.isEmpty())throw (results.firstNotNullOfOrNull{it.exceptionOrNull() as? RoutingFailure}?:RoutingFailure("Aucun itinéraire routier disponible."))
-        choices
+        choices.map{it.copy(relayState=live.state)}
     }
     suspend fun alternative(a:GeoPoint,b:GeoPoint,first:RoadRoute):RoadRoute? {
         if(first.engine=="tomtom")return null
-        return try{route(listOf(a,b),true,"shortest",resource=first.engine.ifBlank{"bdtopo-osrm"},quick=true).takeIf{RouteChoice.distinct(first,it)}}
+        return try{route(listOf(a,b),true,"shortest",resource=first.engine.ifBlank{"bdtopo-osrm"},quick=true).takeIf{RouteChoice.distinct(first,it)}?.copy(relayState=first.relayState)}
         catch(e:CancellationException){throw e}catch(_:Exception){null}
     }
     fun estimateMatrix(points:List<GeoPoint>):RouteMatrix{

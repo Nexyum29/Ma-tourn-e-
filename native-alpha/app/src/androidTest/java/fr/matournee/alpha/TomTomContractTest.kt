@@ -1,6 +1,8 @@
 package fr.matournee.alpha
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,5 +45,28 @@ class TomTomContractTest {
         assertEquals(1,results.size);assertTrue(results.single().isPro)
         assertTrue(results.single().name.contains("Commerce Test"))
         assertTrue(results.single().name.contains("29600 Morlaix"))
+    }
+
+    @Test fun liveProviderRouteContract() {
+        val assets=InstrumentationRegistry.getInstrumentation().context.assets
+        val fixture=assets.open("tomtom-live-route-contract.json").bufferedReader().use{it.readText()}
+        val rows=JSONArray(fixture);assertTrue(rows.length()>=3)
+        for(i in 0 until rows.length()){
+            val row=rows.getJSONObject(i);val pair=row.getJSONArray("points")
+            fun point(k:Int)=pair.getJSONArray(k).let{GeoPoint(it.getDouble(0),it.getDouble(1))}
+            val routes=TomTomDecoder.decode(row.getJSONObject("data"),point(0),point(1))
+            assertTrue("Real TomTom response #${i+1} rejected",routes.isNotEmpty())
+            assertTrue(routes.all{it.engine=="tomtom"&&it.seconds>0&&it.distance>0&&it.maneuvers.isNotEmpty()&&it.trafficDelaySeconds!=null})
+            assertTrue(routes.zipWithNext().all{(a,b)->a.seconds<=b.seconds})
+        }
+    }
+
+    @Test fun relayHttpDiagnostic() {
+        assertEquals(RelayState.ACTIVE,TomTomRelay.classifyHttp(200))
+        assertEquals(RelayState.FORBIDDEN,TomTomRelay.classifyHttp(401))
+        assertEquals(RelayState.FORBIDDEN,TomTomRelay.classifyHttp(403))
+        assertEquals(RelayState.QUOTA,TomTomRelay.classifyHttp(429))
+        assertEquals(RelayState.SERVER,TomTomRelay.classifyHttp(503))
+        assertEquals(RelayState.REQUEST,TomTomRelay.classifyHttp(400))
     }
 }
