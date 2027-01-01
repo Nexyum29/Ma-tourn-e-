@@ -47,3 +47,14 @@ quotas. Ce mode peut être annulé en remettant uniquement l'UID pilote. Le mode
 ouvert permet également à de nouveaux inscrits vérifiés d'utiliser leur quota.
 Le test initial avec un ID token invalide contre Identity Toolkit a renvoyé HTTP
 400 INVALID_ID_TOKEN. La validation terrain d'une session réelle reste nécessaire.
+
+## Relais v5 — correction des erreurs réseau Cloudflare
+Un test dans l'aperçu du Worker a établi que les appels externes avec
+`redirect: "error"` échouaient, tandis que `redirect: "manual"` fonctionnait.
+Le relais ne suit désormais aucune redirection et rejette explicitement les
+réponses 3xx ou redirigées. Les délais bornés et le cache de clés publiques
+terminées évitent les I/O partagées entre requêtes. Le diagnostic ne contient
+que des catégories d'erreur, sans données personnelles ou secrets.
+Test d'aperçu : JWKS Firebase HTTP 200, jeton volontairement invalide refusé
+par Identity Toolkit HTTP 400, trajet TomTom public HTTP 200 avec itinéraire.
+Aucun contournement de la vérification Firebase et aucun changement de quota.

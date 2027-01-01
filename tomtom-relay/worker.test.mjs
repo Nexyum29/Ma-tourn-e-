@@ -62,8 +62,8 @@ test("online Firebase fallback only accepts the authorised identity returned by 
 test("Firebase lookup validates HTTPS destination, exact UID, verified email and successful response",async()=>{
   const t=await token();
   const response=(user,status=200)=>async(url,params)=>{
-    assert.equal(url.origin,"https://identitytoolkit.googleapis.com");
-    assert.equal(url.pathname,"/v1/accounts:lookup");assert.equal(params.redirect,"error");
+    assert.equal(new URL(url).origin,"https://identitytoolkit.googleapis.com");
+    assert.equal(new URL(url).pathname,"/v1/accounts:lookup");assert.equal(params.redirect,"manual");
     assert.equal(params.method,"POST");assert.equal(JSON.parse(params.body).idToken,t);
     return Response.json({users:[user]},{status});
   };
@@ -73,4 +73,15 @@ test("Firebase lookup validates HTTPS destination, exact UID, verified email and
   }
   await assert.rejects(firebaseLookup(t,"allowed",response({},400)));
   await assert.rejects(firebaseLookup(t,"allowed",response({},503)),/auth_unavailable/);
+});
+
+test("Firebase transport failures are classified without exposing raw errors",async()=>{
+ const t=await token();
+ await assert.rejects(firebaseLookup(t,"allowed",async()=>{throw new Error("private diagnostic");}),e=>e.message==="auth_unavailable"&&e.cause==="lookup_network");
+ await assert.rejects(firebaseLookup(t,"allowed",async()=>Response.json({},{status:503})),e=>e.message==="auth_unavailable"&&e.cause==="lookup_http_503");
+});
+
+test("a redirect is never followed or treated as an authenticated response",async()=>{
+ const t=await token();
+ await assert.rejects(firebaseLookup(t,"allowed",async(url,params)=>{assert.equal(params.redirect,"manual");return Response.redirect("https://example.com",302);}),e=>e.message==="auth_unavailable"&&e.cause==="lookup_redirect");
 });
