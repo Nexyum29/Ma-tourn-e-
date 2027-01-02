@@ -78,7 +78,7 @@ internal fun PlannerScreen(
     val arrivalTarget=stops.firstOrNull{it.id==guidance?.targetId}
     val arrivalAge=fix?.let{(android.os.SystemClock.elapsedRealtimeNanos()-it.elapsedNanos)/1_000_000L}?:Long.MAX_VALUE
     val nearArrival=display.arrivalMode&&guidance!=null&&!guidance.busy&&ArrivalPolicy.near(fix,arrivalTarget?.point,guidance.progress,arrivalAge)
-    val entranceReady=nearArrival&&fix!=null&&arrivalTarget!=null&&EntranceMemory.canRemember(fix,arrivalTarget.point,arrivalAge)
+    val entranceReady=nearArrival&&(arrivalTarget?.let{target->fix?.let{sample->EntranceMemory.canRemember(sample,target.point,arrivalAge)}}==true)
     LaunchedEffect(guidance?.session,nearArrival){
         if(guidance==null||!nearArrival){arrivalVisible=false}
         else if(arrivedSession!=guidance.session){
