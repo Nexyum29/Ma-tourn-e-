@@ -1,0 +1,110 @@
+name: Hent Mat — upload signing (no publication)
+on:
+  push:
+    branches: [play-store-preparation]
+    paths: ['play-store/sign-upload.sh', '.github/workflows/play-store-sign-candidate.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Successful Play candidate build run ID'
+        required: true
+      head_sha:
+        description: 'Exact validated source commit SHA'
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signing-self-test:
+    if: github.ref == 'refs/heads/play-store-preparation'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test with disposable key only
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          export HENT_PLAY_UPLOAD_STORE_PASSWORD="$(openssl rand -hex 24)"
+          export HENT_PLAY_UPLOAD_KEY_PASSWORD="$HENT_PLAY_UPLOAD_STORE_PASSWORD"
+          export HENT_PLAY_UPLOAD_KEY_ALIAS="temporary-fixture"
+          keytool -genkeypair -storetype PKCS12 -keystore "$dir/demo.p12" \
+            -storepass:env HENT_PLAY_UPLOAD_STORE_PASSWORD -keypass:env HENT_PLAY_UPLOAD_KEY_PASSWORD \
+            -alias "$HENT_PLAY_UPLOAD_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable CI test"
+          export HENT_PLAY_UPLOAD_KEYSTORE_B64="$(base64 -w0 "$dir/demo.p12")"
+          keytool -exportcert -rfc -keystore "$dir/demo.p12" -storepass:env HENT_PLAY_UPLOAD_STORE_PASSWORD -alias "$HENT_PLAY_UPLOAD_KEY_ALIAS" > "$dir/cert.pem"
+          export HENT_PLAY_UPLOAD_CERT_SHA256="$(openssl x509 -in "$dir/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)"
+          echo 'not a real bundle' > "$dir/demo.txt"
+          (cd "$dir"; zip -q unsigned.aab demo.txt)
+          bash play-store/sign-upload.sh "$dir/unsigned.aab" "$dir/signed.aab"
+          test -s "$dir/signed.aab"
+          if HENT_PLAY_UPLOAD_CERT_SHA256="$(printf '%064d' 0)" bash play-store/sign-upload.sh "$dir/unsigned.aab" "$dir/rejected.aab"; then exit 1; fi
+          test ! -e "$dir/rejected.aab"
+          if bash play-store/sign-upload.sh "$dir/signed.aab" "$dir/double.aab"; then exit 1; fi
+          test ! -e "$dir/double.aab"
+  signed-candidate:
+    if: github.ref == 'refs/heads/play-store-preparation' && github.event_name == 'workflow_dispatch'
+    needs: signing-self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the exact candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg sha "$HEAD_SHA" '
+            .head_sha == $sha and .head_branch == "play-store-preparation" and
+            .path == ".github/workflows/play-store-preparation.yml" and .conclusion == "success" and .status == "completed"'
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-Play-UNSIGNED-candidate
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify bundle digest, content and package before signing
+        run: |
+          set -euo pipefail
+          expected=$(awk 'NR==1 {print $1}' candidate/sha256.txt)
+          actual=$(sha256sum candidate/HentMat-Play-UNSIGNED.aab | cut -d' ' -f1)
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]]
+          curl --fail --location --silent --show-error https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$RUNNER_TEMP/bundletool.jar"
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle=candidate/HentMat-Play-UNSIGNED.aab
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle=candidate/HentMat-Play-UNSIGNED.aab > "$RUNNER_TEMP/manifest.xml"
+          python - <<'PY'
+          import os,xml.etree.ElementTree as ET
+          r=ET.parse(os.environ['RUNNER_TEMP']+'/manifest.xml').getroot()
+          assert r.attrib['package']=='fr.hentmat.app'
+          assert r.find('uses-sdk').attrib['{http://schemas.android.com/apk/res/android}targetSdkVersion']=='36'
+          assert r.find('application').get('{http://schemas.android.com/apk/res/android}debuggable','false')=='false'
+          PY
+      - name: Sign verified candidate; no publishing token
+        env:
+          HENT_PLAY_UPLOAD_KEYSTORE_B64: ${{ secrets.HENT_PLAY_UPLOAD_KEYSTORE_B64 }}
+          HENT_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.HENT_PLAY_UPLOAD_STORE_PASSWORD }}
+          HENT_PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.HENT_PLAY_UPLOAD_KEY_PASSWORD }}
+          HENT_PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.HENT_PLAY_UPLOAD_KEY_ALIAS }}
+          HENT_PLAY_UPLOAD_CERT_SHA256: ${{ vars.HENT_PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          mkdir -p signed
+          bash play-store/sign-upload.sh candidate/HentMat-Play-UNSIGNED.aab signed/HentMat-Play-SIGNED.aab
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle=signed/HentMat-Play-SIGNED.aab
+          sha256sum signed/HentMat-Play-SIGNED.aab > signed/sha256.txt
+          cp candidate/sha256.txt signed/source-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HentMat-Play-SIGNED-candidate
+          path: signed/
+          if-no-files-found: error

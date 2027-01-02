@@ -1,4 +1,5 @@
 import {eraseAccount} from "./delete-core.mjs";
+import {firebaseDeletionDependencies} from "./delete-firebase.mjs";
 const $=id=>document.getElementById(id);
 const status=message=>{$("delete-status").textContent=message};
 let busy=false;
@@ -25,9 +26,6 @@ if(window.HENT_ACCOUNT_DELETION_ENABLED===true){
       $("password").value="";
       setBusy(false);
     }
-    function ensure(uid){
-      if(auth.currentUser?.uid!==uid||account?.uid!==uid)throw Error("session_changed");
-    }
     async function signIn(operation){
       if(busy)return;
       setBusy(true);status("Vérification de ton identité…");
@@ -39,31 +37,8 @@ if(window.HENT_ACCOUNT_DELETION_ENABLED===true){
         show(null);status("Connexion impossible. Vérifie ton compte ou contacte l’assistance.");
       }finally{$("password").value="";setBusy(false)}
     }
-    const source=(uid,kind)=>kind==="legacy-stats"
-      ? F.query(F.collection(db,"hmStatsEvents"),F.where("uid","==",uid),F.limit(100))
-      : F.query(F.collection(db,"users",uid,kind),F.limit(100));
-    const deps={
-      currentUid:()=>auth.currentUser?.uid,
-      authTime:async uid=>{ensure(uid);return Date.parse((await A.getIdTokenResult(account,true)).authTime)},
-      lock:async uid=>{
-        ensure(uid);
-        const ref=F.doc(db,"users",uid,"meta","deletion");
-        await F.runTransaction(db,async tx=>{ensure(uid);const snap=await tx.get(ref);if(!snap.exists())tx.set(ref,{startedAt:F.serverTimestamp()})});
-      },
-      list:async(uid,kind)=>{ensure(uid);return (await F.getDocsFromServer(source(uid,kind))).docs},
-      remove:async(uid,kind,rows)=>{
-        ensure(uid);
-        const batch=F.writeBatch(db);
-        for(const row of rows){
-          const expected=kind==="legacy-stats"?"hmStatsEvents/":"users/"+uid+"/"+kind+"/";
-          if(!row.ref.path.startsWith(expected)||(kind==="legacy-stats"&&row.data().uid!==uid))throw Error("wrong_owner");
-          batch.delete(row.ref);
-        }
-        ensure(uid);await batch.commit();
-      },
-      closeIdentity:async uid=>{ensure(uid);await A.deleteUser(account)},
-      report:kind=>status(kind==="closing"?"Clôture du compte…":"Suppression des données sauvegardées…")
-    };
+    const deps=firebaseDeletionDependencies(auth,db,A,F,
+      kind=>status(kind==="closing"?"Clôture du compte…":"Suppression des données sauvegardées…"));
     $("self-service").hidden=false;
     show(null);status("Connecte-toi au compte à supprimer.");
     $("login").addEventListener("submit",event=>{
