@@ -18,6 +18,7 @@ internal data class PlannerUi(
     val selectedId: Long? = null,
     val notice: String? = null,
     val completedTour:Boolean=false,
+    val returnPending:Boolean=false,
     val rememberedEntranceId:Long?=null,
     val searching: Boolean = false,
     val results: List<Candidate> = emptyList(),
@@ -79,7 +80,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val a=org.json.JSONArray();zones.forEach{poly->val row=org.json.JSONArray();poly.forEach{row.put(org.json.JSONArray().put(it.latitude).put(it.longitude))};a.put(row)}
         prefs.edit().putString("zones",a.toString()).apply()
     }
-    private val _ui = MutableStateFlow(PlannerUi(departure=savedPoint("departure"),end=savedPoint("end"),
+    private val _ui = MutableStateFlow(PlannerUi(departure=savedPoint("departure"),end=savedPoint("end"),returnPending=prefs.getBoolean("returnPending",false)&&savedPoint("end")!=null,
         defaultService=prefs.getInt("defaultService",2).coerceIn(0,180),postcodeFilter=prefs.getString("postcodeFilter","").orEmpty(),muted=prefs.getBoolean("muted",true),zones=savedZones(),favorites=runCatching{LocalPlaces.decode(org.json.JSONArray(prefs.getString("favorites","[]")))}.getOrDefault(emptyList())))
     val ui = _ui.asStateFlow()
     private val _appearance=MutableStateFlow(HentPalette.normalize(prefs.getString("appearanceTheme","auto")))
@@ -146,7 +147,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                     if(ids.firstOrNull()!=id)dao.setManualOrder(ids,listOf(id)+ids.filter{it!=id})
                     stop
                 }?:return@launch
-                invalidatePlan()
+                invalidatePlan();setReturnPending(false)
                 _ui.update{it.copy(selectedId=null,guidance=Guidance(target.id))}
                 val fresh=recent(latestFix)?:recent(f)
                 if(fresh!=null)loadLeg(target,fresh)
@@ -164,6 +165,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             var restored=false
             try{
                 val ids=writes.withLock{dao.reuseArchive(id,archiveCurrent);dao.snapshot().map{it.id}}
+                setReturnPending(false)
                 saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null,editingZone=null,lastMark=null,selectedId=null,notice=null)}
                 // Wait for Room's observable list to reflect the committed transaction.
                 withTimeoutOrNull(2500L){stops.first{rows->rows.map{it.id}==ids}}
@@ -179,7 +181,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun changeStopStatus(id:Long,status:String){
         if(_ui.value.guidance!=null||_ui.value.optimizing!=null||status !in listOf("pending","delivered","absent"))return
-        write(true){if(status=="pending")dao.undo(id)else dao.mark(id,status)}
+        write(true){if(status=="pending"){dao.undo(id);setReturnPending(false)}else dao.mark(id,status)}
     }
 
     private var pointToken = 0L
@@ -421,6 +423,22 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         return TourSolution(input,order,chosen.first,chosen.second,depart,SystemClock.elapsedRealtime(),other?.first,other?.second,
             if(other==null)null else if(useAlternative)proposed else alternativeOrder,fullyCompared)
     }
+    private val returnArrival=ReturnArrival()
+    private fun setReturnPending(value:Boolean){
+        prefs.edit().putBoolean("returnPending",value).apply()
+        _ui.update{it.copy(returnPending=value)}
+    }
+    private fun completeTour(){
+        setReturnPending(false)
+        stopNavigation()
+        _ui.update{it.copy(completedTour=true)}
+    }
+    private fun confirmReturn(g:Guidance,fix:GpsFix,progress:Progress?):Boolean{
+        val destination=g.returnDestination?.point?:return false
+        if(_ui.value.processing||!g.isReturn||!returnArrival.accept(fix,destination,progress,g.route!=null,fixAge(fix)))return false
+        completeTour()
+        return true
+    }
     private var routeJob: Job? = null
     private var trafficJob:Job?=null
     private var lastTrafficRequest=0L
@@ -442,11 +460,11 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(today!=trafficDay){trafficDay=today;trafficRequests=0}
         if(trafficJob?.isActive==true||manualRoute||g.route?.engine!="tomtom"||
             !TrafficRefreshPolicy.shouldRequest(now-lastTrafficRequest,trafficRequests,p,fix))return
-        val target=stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?:return
+        val destination=g.destination(stops.value)?:return
         val token=routeToken;lastTrafficRequest=now;trafficRequests++
         trafficJob=viewModelScope.launch{
             try{
-                val reply=TomTomRelay.routes(fix.point,target.point)
+                val reply=TomTomRelay.routes(fix.point,destination)
                 val route=reply.routes.firstOrNull()?:return@launch
                 val active=_ui.value.guidance?:return@launch
                 val fresh=recent(latestFix)?:return@launch
@@ -457,7 +475,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 val matched=nextTracker.project(fresh.point,null,heading=fresh.bearing?.toDouble())
                 if(!TrafficRefreshPolicy.accept(fresh,matched))return@launch
                 tracker=nextTracker;lastAlong=matched.along;eta.reset();offRoute=0;offRouteSince=0
-                _ui.update{it.copy(guidance=it.guidance?.copy(routes=reply.routes,selected=0,progress=matched,
+                _ui.update{it.copy(guidance=it.guidance?.copy(routes=RouteChoice.visible(reply.routes),selected=0,progress=matched,
                     speedLimit=null,estimatedSeconds=null,message="GPS actif",trafficUpdatedAt=System.currentTimeMillis()))}
                 onFix(fresh)
             }catch(e:CancellationException){throw e}catch(_:Exception){/* Keep the active road route on failure. */}
@@ -574,6 +592,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             dao.restoreCloud(next.stops,next.archives,meta)
             try{recoverCloudSettings()}catch(e:Exception){_account.update{it.copy(ready=false)};throw e}
         }
+        setReturnPending(false)
         prepareLoadedTour()
         _account.update{it.copy(message="${if(legacy)"Copie V29.3 importée"else"Sauvegarde V30 restaurée"} : ${next.stops.size} arrêts, ${next.archives.size} tournées, ${next.settings.favorites.size} favoris. La V29.3 est intacte.",checkedAt=System.currentTimeMillis())}
     }}
@@ -608,6 +627,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun clearPoint(purpose:String) {
         if(purpose !in listOf("departure","end")||_ui.value.committing)return
         invalidatePlan();savePoint(purpose,null)
+        if(purpose=="end"){if(_ui.value.guidance?.isReturn==true)stopNavigation();setReturnPending(false)}
         _ui.update{if(purpose=="departure")it.copy(departure=null,picking="stop")else it.copy(end=null,picking="stop")}
     }
     fun settings(service:Int,postcodes:String) {
@@ -638,8 +658,13 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         reverseJob?.cancel();invalidatePlan();_ui.update{it.copy(saving=true)}
         viewModelScope.launch{
             try{
-                if(p.purpose=="stop")writes.withLock{dao.add(p.candidate,_display.value.defaultColor)}
-                else savePoint(p.purpose,p.candidate)
+                if(p.purpose=="stop"){
+                    writes.withLock{dao.add(p.candidate,_display.value.defaultColor)}
+                    if(_ui.value.returnPending){if(_ui.value.guidance?.isReturn==true)stopNavigation();setReturnPending(false)}
+                }else {
+                    if(p.purpose=="end"&&_ui.value.guidance?.isReturn==true)stopNavigation()
+                    savePoint(p.purpose,p.candidate)
+                }
                 _ui.update{it.copy(pending=null,saving=false,picking="stop",notice=null,
                     departure=if(p.purpose=="departure")p.candidate else it.departure,
                     end=if(p.purpose=="end")p.candidate else it.end)}
@@ -792,36 +817,43 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelOptimization(){if(_ui.value.committing)return;++revision;optimizationJob?.cancel();_ui.update{it.copy(optimizing=null,committing=false)};startPreparation()}
     fun startNavigation(fix:GpsFix?){
         if(_ui.value.optimizing!=null||_ui.value.processing||_ui.value.committing||_ui.value.saving)return
-        if(_ui.value.plan==null){_ui.update{it.copy(notice="Optimise la tournée avant de lancer le GPS.")};return}
+        if(_ui.value.plan==null&&!(_ui.value.returnPending&&_ui.value.end!=null&&stops.value.isNotEmpty()&&stops.value.none{it.status=="pending"})){_ui.update{it.copy(notice="Optimise la tournée avant de lancer le GPS.")};return}
         val f=recent(latestFix)?:recent(fix)
         if(f==null){_ui.update{it.copy(notice="Attends une position GPS précise avant de lancer le guidage.")};return}
         latestFix=f
         viewModelScope.launch{restartNavigation()}
     }
     private suspend fun restartNavigation(){
-        val target=writes.withLock{dao.snapshot().firstOrNull{it.status=="pending"}}
-        if(target==null){stopNavigation();_ui.update{it.copy(completedTour=true)};return}
+        val rows=writes.withLock{dao.snapshot()}
+        val target=rows.firstOrNull{it.status=="pending"}
+        val destination=if(target==null&&rows.isNotEmpty())_ui.value.end else null
+        if(target==null&&destination==null){completeTour();return}
         stopPreparation()
-        _ui.update{it.copy(guidance=Guidance(target.id),selectedId=null,completedTour=false)}
+        setReturnPending(destination!=null)
+        val newGuidance=if(target!=null)Guidance(target.id)else Guidance(RETURN_TARGET_ID,returnDestination=destination)
+        returnArrival.reset()
+        _ui.update{it.copy(guidance=newGuidance,selectedId=null,completedTour=false)}
         val f=recent(latestFix)
         if(f==null){_ui.update{it.copy(guidance=it.guidance?.copy(busy=false,message="Recherche GPS…"))};return}
-        loadLeg(target,f)
+        val point=target?.point?:destination!!.point
+        loadLeg(newGuidance.targetId,point,f,destination)
     }
-    private fun loadLeg(target:StopEntity,fix:GpsFix){
-        eta.reset();val token=++routeToken;routeJob?.cancel();trafficJob?.cancel();manualRoute=false;tracker=null;offRoute=0;offRouteSince=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime();lastTrafficRequest=lastRequestAt
+    private fun loadLeg(target:StopEntity,fix:GpsFix)=loadLeg(target.id,target.point,fix)
+    private fun loadLeg(targetId:Long,point:GeoPoint,fix:GpsFix,returnDestination:Candidate?=null){
+        returnArrival.reset();eta.reset();val token=++routeToken;routeJob?.cancel();trafficJob?.cancel();manualRoute=false;tracker=null;offRoute=0;offRouteSince=0;lastAlong=null;clearLimit();lastRequestAt=SystemClock.elapsedRealtime();lastTrafficRequest=lastRequestAt
         val old=_ui.value.guidance
         val follow=old?.following?:true
-        val session=old?.takeIf{it.targetId==target.id}?.session?:java.util.UUID.randomUUID().toString()
-        _ui.update{it.copy(guidance=Guidance(target.id,message="Calcul du parcours…",following=follow,session=session))}
+        val session=old?.takeIf{it.targetId==targetId}?.session?:java.util.UUID.randomUUID().toString()
+        _ui.update{it.copy(guidance=Guidance(targetId,message="Calcul du parcours…",following=follow,session=session,returnDestination=returnDestination))}
         routeJob=viewModelScope.launch{
             try{
-                val routes=Routing.leg(fix.point,target.point)
-                if(routeToken!=token||_ui.value.guidance?.targetId!=target.id)return@launch
+                val routes=Routing.leg(fix.point,point)
+                if(routeToken!=token||_ui.value.guidance?.targetId!=targetId)return@launch
                 tracker=withContext(Dispatchers.Default){RouteTracker(routes[0])};if(routeToken!=token)return@launch;_ui.update{it.copy(guidance=it.guidance?.copy(routes=routes,selected=0,busy=false,message="GPS actif",trafficUpdatedAt=if(routes[0].engine=="tomtom")System.currentTimeMillis()else null))}
                 recent(latestFix)?.let{onFix(it)}
                 // The first real route is displayed before fetching an optional alternative.
-                val alternative=if(routes.size<2)Routing.alternative(fix.point,target.point,routes.first())else null
-                if(alternative!=null&&routeToken==token&&_ui.value.guidance?.targetId==target.id)
+                val alternative=if(routes.size<2)Routing.alternative(fix.point,point,routes.first())else null
+                if(alternative!=null&&routeToken==token&&_ui.value.guidance?.targetId==targetId)
                     _ui.update{it.copy(guidance=it.guidance?.copy(routes=routes+alternative))}
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 val message=(e as? RoutingFailure)?.messageSafe?:"Itinéraire indisponible. Réessaie."
@@ -833,7 +865,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val g=_ui.value.guidance?:return
         val route=g.routes.getOrNull(index)?:return
         if(g.selected==index)return
-        manualRoute=true;trafficJob?.cancel();eta.reset();tracker=RouteTracker(route);offRoute=0;offRouteSince=0;lastAlong=null;clearLimit()
+        returnArrival.reset();manualRoute=true;trafficJob?.cancel();eta.reset();tracker=RouteTracker(route);offRoute=0;offRouteSince=0;lastAlong=null;clearLimit()
         _ui.update{it.copy(guidance=g.copy(selected=index,progress=null,speedLimit=null,estimatedSeconds=null))}
         recent(latestFix)?.let{onFix(it)}
     }
@@ -841,15 +873,16 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun notificationAction(target:Long,token:String?,status:String?) { if(DeliveryAction.valid(_ui.value.guidance,target,token,status)&&status!=null)mark(status) }
     fun setFollow(follow:Boolean){_ui.update{it.copy(guidance=it.guidance?.copy(following=follow))}}
     fun retryNavigation(){val g=_ui.value.guidance?:return;val f=recent(latestFix)?:return
-        val stop=stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?:return;loadLeg(stop,f)}
+        val point=g.destination(stops.value)?:return;loadLeg(g.targetId,point,f,g.returnDestination)}
     fun onFix(fix:GpsFix){
         latestFix=fix
         val g=_ui.value.guidance?:return
-        if(recent(fix)==null){clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Précision GPS insuffisante"))};return}
+        if(recent(fix)==null){returnArrival.reset();clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Précision GPS insuffisante"))};return}
+        if(g.isReturn&&g.route==null&&confirmReturn(g,fix,null))return
         if(g.busy)return
         if(g.route==null){
             if(SystemClock.elapsedRealtime()-lastRequestAt>10000){
-                stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
+                g.destination(stops.value)?.let{loadLeg(g.targetId,it,fix,g.returnDestination)}
             }
             return
         }
@@ -857,25 +890,27 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         val inaccurate=progress.cross>max(24.0,fix.accuracy*1.6)
         val contrary=progress.cross>10&&progress.toNext>45&&(fix.speed?:0f)>4&&fix.accuracy<20&&fix.bearing!=null&&progress.routeBearing!=null&&DisplayLocation.headingDelta(fix.bearing.toDouble(),progress.routeBearing)>110
         if(inaccurate||contrary){
+            returnArrival.reset()
             val now=SystemClock.elapsedRealtime()
             if(offRoute==0)offRouteSince=now
             offRoute++;clearLimit()
             _ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Vérification de la route…"))}
             if(offRoute>=2&&now-offRouteSince>=(if(fix.accuracy<=20&&progress.cross>45)650L else 850L)&&now-lastRequestAt>3500&&fix.accuracy<=40){
-                stops.value.firstOrNull{it.id==g.targetId&&it.status=="pending"}?.let{loadLeg(it,fix)}
+                g.destination(stops.value)?.let{loadLeg(g.targetId,it,fix,g.returnDestination)}
             }
         }else{
             offRoute=0;offRouteSince=0;lastAlong=progress.along
+            if(g.isReturn&&confirmReturn(g,fix,progress))return
             val estimate=eta.update(g.route?.seconds?:0.0,tracker?.total?:0.0,progress,fix.elapsedNanos,g.route?.engine=="tomtom")
             _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,estimatedSeconds=estimate,message="GPS actif",speedLimit=it.guidance?.speedLimit?.takeIf{_display.value.speedLimit&&fix.accuracy<=18&&progress.cross<=12}))}
             updateLimit(fix,progress,g)
             refreshTraffic(g,fix,progress)
         }
     }
-    fun gpsUnavailable(){latestFix=null;clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Actualisation GPS…"))}}
+    fun gpsUnavailable(){returnArrival.reset();latestFix=null;clearLimit();_ui.update{it.copy(guidance=it.guidance?.copy(progress=null,estimatedSeconds=null,message="Actualisation GPS…"))}}
     fun mark(status:String){
         val g=_ui.value.guidance?:return
-        if(status !in listOf("delivered","absent")||_ui.value.processing||_ui.value.committing)return
+        if(g.isReturn||status !in listOf("delivered","absent")||_ui.value.processing||_ui.value.committing)return
         _ui.update{it.copy(processing=true)}
         viewModelScope.launch{
             try{
@@ -891,16 +926,16 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(_ui.value.processing)return
         _ui.update{it.copy(processing=true)}
         viewModelScope.launch{
-            try{writes.withLock{dao.undo(id)};invalidatePlan();_ui.update{it.copy(lastMark=null,processing=false)};if(_ui.value.guidance!=null)restartNavigation()}
+            try{writes.withLock{dao.undo(id)};setReturnPending(false);invalidatePlan();_ui.update{it.copy(lastMark=null,processing=false)};if(_ui.value.guidance!=null)restartNavigation()}
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Annulation non enregistrée.")}}
         }
     }
-    fun stopNavigation(){eta.reset();clearLimit();++routeToken;routeJob?.cancel();trafficJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null,selectedId=null)};startPreparation()}
+    fun stopNavigation(){returnArrival.reset();eta.reset();clearLimit();++routeToken;routeJob?.cancel();trafficJob?.cancel();tracker=null;offRoute=0;_ui.update{it.copy(guidance=null,selectedId=null)};startPreparation()}
     fun archive(){
         if(_ui.value.processing||_ui.value.committing)return
         stopNavigation();invalidatePlan();stopPreparation();tourCache.clear();prepared=null;_ui.update{it.copy(processing=true,completedTour=false)}
         viewModelScope.launch{
-            try{writes.withLock{dao.archive()};saveZones(emptyList());_ui.update{it.copy(processing=false,lastMark=null,selectedId=null,zones=emptyList(),drawing=null)}}
+            try{writes.withLock{dao.archive()};setReturnPending(false);saveZones(emptyList());_ui.update{it.copy(processing=false,lastMark=null,selectedId=null,zones=emptyList(),drawing=null)}}
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Archivage impossible, la tournée est conservée.")}}
             finally{startPreparation()}
         }

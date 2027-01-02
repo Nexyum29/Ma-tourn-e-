@@ -37,7 +37,11 @@ internal object DrivingCamera {
         navigating&&speed!=null&&speed<.9f->15
         else->30
     }
-    fun paddingTop(height:Int,bottom:Int):Int=((height-bottom).coerceAtLeast(0)*.42).roundToInt()
+    // Put the vehicle at ~79% of the unobstructed map, keeping more road ahead.
+    fun paddingTop(height:Int,bottom:Int):Int {
+        val visible=(height-bottom.coerceAtLeast(0)).coerceAtLeast(0)
+        return min((visible*.58).roundToInt(),(visible-100).coerceAtLeast(0))
+    }
     fun angle(a:Double,b:Double,t:Double)=(a+(((b-a+540)%360)-180)*t+360)%360
 }
 internal class NavigationMotion {

@@ -20,7 +20,9 @@ class NavigationRc7Test {
         val slow=DrivingCamera.zoom(5f,1500.0);val fast=DrivingCamera.zoom(22f,1500.0)
         assertTrue(fast<slow)
         assertTrue(DrivingCamera.zoom(22f,40.0)>fast)
-        assertEquals(252,DrivingCamera.paddingTop(1000,400))
+        assertEquals(348,DrivingCamera.paddingTop(1000,400))
+        assertEquals(0,DrivingCamera.paddingTop(100,400))
+        assertEquals(20,DrivingCamera.paddingTop(1000,880))
     }
     @Test fun routeChoicePrefersActualProviderTimeAndDoesNotInventAlternatives(){
         val left=GeoPoint(48.59,-3.85);val right=GeoPoint(48.59,-3.80)
@@ -29,6 +31,40 @@ class NavigationRc7Test {
         assertEquals(listOf(fast,slow),RouteChoice.rank(listOf(slow,fast)))
         val same=fast.copy(seconds=570.0)
         assertEquals(listOf(fast),RouteChoice.rank(listOf(same,fast)))
+    }
+    @Test fun alternateOnlyWhenUsefulAndPrimaryAlwaysRetained(){
+        val first=RoadRoute(listOf(a,b),10000.0,1200.0,engine="tomtom")
+        val tenMinutesSlower=first.copy(distance=9500.0,seconds=1800.0)
+        val slightlySlower=first.copy(distance=11000.0,seconds=1240.0)
+        val shorter=first.copy(distance=8500.0,seconds=1290.0)
+        assertEquals(listOf(first),RouteChoice.visible(listOf(first,tenMinutesSlower)))
+        assertEquals(listOf(first,slightlySlower),RouteChoice.visible(listOf(first,slightlySlower)))
+        assertEquals(listOf(first,shorter),RouteChoice.visible(listOf(first,shorter)))
+        val wasteful=first.copy(distance=11000.0,seconds=1280.0)
+        assertEquals(listOf(first,shorter),RouteChoice.rankUseful(listOf(wasteful,shorter,first)))
+        assertEquals(listOf(first),RouteChoice.visible(listOf(first,first.copy(seconds=1100.0))))
+        assertTrue(RouteChoice.usefulAlternative(first,first.copy(distance=10500.0,seconds=1080.0)))
+        assertEquals(emptyList<RoadRoute>(),RouteChoice.visible(emptyList()))
+    }
+    @Test fun fixedReturnRequiresTwoDistinctSlowFixesAndRejectsDetours(){
+        val gate=ReturnArrival()
+        val fix=GpsFix(a,10f,1_000_000_000L,0f)
+        val near=Progress(100.0,4.0,a,null,5.0,12.0)
+        assertFalse(gate.accept(fix,a,near,true,100L))
+        assertFalse(gate.accept(fix,a,near,true,100L))
+        assertTrue(gate.accept(fix.copy(elapsedNanos=2_000_000_000L),a,near,true,100L))
+        gate.reset()
+        assertFalse(gate.accept(fix,a,near.copy(remaining=400.0),true,100L))
+        assertFalse(gate.accept(fix.copy(elapsedNanos=2_000_000_000L),a,near.copy(remaining=400.0),true,100L))
+        assertFalse(gate.accept(fix.copy(speed=12f),a,near,true,100L))
+        assertFalse(gate.accept(fix.copy(accuracy=45f),a,near,true,100L))
+        assertFalse(gate.accept(fix,b,null,false,100L))
+        assertFalse(gate.accept(fix,a,null,false,100L))
+        assertTrue(gate.accept(fix.copy(elapsedNanos=2_000_000_000L),a,null,false,100L))
+        val ret=Guidance(RETURN_TARGET_ID,returnDestination=Candidate(a,"Retour"))
+        assertTrue(ret.isReturn)
+        assertEquals(a,ret.destination(emptyList()))
+        assertFalse(DeliveryAction.valid(ret,RETURN_TARGET_ID,ret.session,"delivered"))
     }
     @Test fun remainingTimeUsesSegmentSpeeds(){
         val route=RoadRoute(listOf(a,b),1000.0,120.0,timing=listOf(TimedSpan(500.0,90.0),TimedSpan(1000.0,30.0)))

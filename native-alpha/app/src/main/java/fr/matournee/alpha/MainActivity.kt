@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
         if(!spokenKeys.add(key))return
         if(spokenKeys.size>200)spokenKeys.remove(spokenKeys.first())
         val distance=(p.toNext/10).toInt()*10
-        val msg=if(m.type=="arrive"&&distance<40)"Vous arrivez au prochain arrêt" else "Dans $distance mètres, ${instruction(m).lowercase(Locale.FRANCE)}"
+        val msg=if(m.type=="arrive"&&distance<40){if(g.isReturn)"Vous arrivez au point de retour"else"Vous arrivez au prochain arrêt"} else "Dans $distance mètres, ${instruction(m).lowercase(Locale.FRANCE)}"
         tts?.speak(msg,TextToSpeech.QUEUE_FLUSH,null,key)
     }
     private fun updateService(g:Guidance){

@@ -298,7 +298,7 @@ internal fun PlannerScreen(
                         else {
                             NavigationPanel(guidance,stops,fix,ui,model,nearArrival,notificationsAllowed,entranceReady,add=::openSearch,
                                 optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
-                            if(navLevel>0){
+                            if(navLevel>0&&!guidance.isReturn){
                                 val now=java.time.LocalTime.now().let{it.hour*60.0+it.minute+it.second/60.0}
                                 val arrivals=NavigationArrivals.predict(stops,guidance.targetId,NavigationArrivals.remaining(guidance),now,ui.defaultService,ui.navigationForecast)
                                 StopList(stops.filter{it.status=="pending"},{model.select(it.id)},active=guidance.targetId,
@@ -623,11 +623,11 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     Spacer(Modifier.height(2.dp))
     Row(Modifier.fillMaxWidth().padding(vertical=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(target?.let{Color(parseColor(it.mapColor))}?:MaterialTheme.colorScheme.primary),contentAlignment=Alignment.Center){
-            Text((stops.indexOfFirst{it.id==g.targetId}+1).takeIf{it>0}?.toString()?:"—",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp)
+            Text(if(g.isReturn)"↩"else (stops.indexOfFirst{it.id==g.targetId}+1).takeIf{it>0}?.toString()?:"—",color=Color.White,fontWeight=FontWeight.Bold,fontSize=20.sp)
         }
         Column(Modifier.weight(1f)){
-            Text(if(target?.kind=="pickup")"Prochaine ramasse"else"Prochain arrêt",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(target?.label?:"Actualisation…",fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text(if(g.isReturn)"Retour au point d’arrivée"else if(target?.kind=="pickup")"Prochaine ramasse"else"Prochain arrêt",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(g.returnDestination?.name?:target?.label?:"Actualisation…",fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
     }
     if(nearArrival)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
@@ -641,14 +641,16 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
             modifier=Modifier.heightIn(min=32.dp),contentPadding=PaddingValues(horizontal=2.dp)){Text("Activer les notifications GPS",fontSize=12.sp)}
     }
     if(!g.busy&&g.route==null)TextButton(onClick=model::retryNavigation){Text("Réessayer l’itinéraire")}
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+    if(!g.isReturn)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
         FilledTonalButton(onClick={model.mark("absent")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(1f).height(44.dp),shape=RoundedCornerShape(12.dp)){Text("Absent")}
         Button(onClick={model.mark("delivered")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(2f).height(44.dp),shape=RoundedCornerShape(12.dp)){Text(if(target?.kind=="pickup")"✓ Ramassé"else"✓ Livré")}
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
-        TextButton(onClick=add,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)){Text("+ Adresse",fontSize=12.sp)}
-        TextButton(onClick=optimize,enabled=ui.optimizing==null,modifier=Modifier.weight(1.25f),contentPadding=PaddingValues(horizontal=2.dp)){Text("↻ Réoptimiser",fontSize=12.sp)}
-        TextButton(onClick=model::stopNavigation,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)){Text("Quitter",fontSize=12.sp)}
+        if(!g.isReturn){
+            TextButton(onClick=add,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)){Text("+ Adresse",fontSize=12.sp)}
+            TextButton(onClick=optimize,enabled=ui.optimizing==null,modifier=Modifier.weight(1.25f),contentPadding=PaddingValues(horizontal=2.dp)){Text("↻ Réoptimiser",fontSize=12.sp)}
+        }
+        TextButton(onClick=model::stopNavigation,modifier=Modifier.weight(1f),contentPadding=PaddingValues(horizontal=2.dp)){Text(if(g.isReturn)"Mettre le retour en pause"else"Quitter",fontSize=12.sp)}
     }
 }
 @Composable

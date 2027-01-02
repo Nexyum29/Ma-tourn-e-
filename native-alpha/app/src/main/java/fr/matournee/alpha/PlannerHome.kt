@@ -371,6 +371,8 @@ internal fun HomeTourSheet(
             }else Button(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(48.dp).testTag("gps-fixed"),shape=RoundedCornerShape(13.dp),enabled=!ui.committing&&!ui.processing&&!ui.saving){
                 Text("➤ Lancer le GPS",fontWeight=FontWeight.Bold)
             }
+        }else if(stops.isNotEmpty()&&ui.returnPending&&ui.end!=null){
+            Button(onClick=onLaunch,modifier=Modifier.fillMaxWidth().height(48.dp).testTag("resume-return"),enabled=!ui.processing&&!ui.saving){Text("Reprendre le retour")}
         }else if(stops.isNotEmpty())Button(onClick=onArchive,modifier=Modifier.fillMaxWidth().height(48.dp)){Text("Clôturer la tournée")}
     }
 }

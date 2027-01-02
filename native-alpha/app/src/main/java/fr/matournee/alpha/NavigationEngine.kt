@@ -58,6 +58,7 @@ internal fun instruction(m: Maneuver?): String = when {
     m.modifier=="straight" || m.type=="continue" -> "Continuez tout droit"
     else -> "Suivez la signalisation"
 }
+internal const val RETURN_TARGET_ID = -1L
 internal data class Guidance(
     val targetId: Long,
     val routes: List<RoadRoute> = emptyList(),
@@ -69,9 +70,13 @@ internal data class Guidance(
     val session: String = java.util.UUID.randomUUID().toString(),
     val speedLimit:Int?=null,
     val estimatedSeconds:Double?=null,
-    val trafficUpdatedAt:Long?=null
+    val trafficUpdatedAt:Long?=null,
+    val returnDestination:Candidate?=null
 ) {
     val route get() = routes.getOrNull(selected)
+    val isReturn get() = targetId==RETURN_TARGET_ID&&returnDestination!=null
+    fun destination(stops:List<StopEntity>):GeoPoint? =
+        if(isReturn)returnDestination?.point else stops.firstOrNull{it.id==targetId&&it.status=="pending"}?.point
 }
 
 /** Adjust only the displayed position and only with positive motion, good
@@ -101,6 +106,29 @@ internal object ArrivalPolicy{
         if(progress!=null&&progress.remaining<75&&progress.cross<35)return true
         // Do not announce arrival from direct distance if the route still has a detour.
         return progress==null&&distance<=25&&fix.accuracy<=20f&&(fix.speed?:0f)<=5f
+    }
+}
+
+/** Require two consecutive, distinct, accurate slow fixes at the chosen return.
+ * A known route must also be almost finished; proximity alone cannot skip a detour. */
+internal class ReturnArrival {
+    private var lastNanos:Long?=null
+    fun reset(){lastNanos=null}
+    fun accept(fix:GpsFix,target:GeoPoint,progress:Progress?,routeKnown:Boolean,ageMs:Long):Boolean{
+        val speed=fix.speed
+        val distance=distanceMeters(fix.point,target)
+        val valid=fix.point.valid&&target.valid&&ageMs in 0L..15000L&&fix.accuracy in 0f..25f&&
+            speed!=null&&speed in 0f..3f&&distance<=30.0&&
+            (if(routeKnown)progress!=null&&progress.remaining<=40.0&&progress.cross<=25.0
+                else distance<=15.0&&fix.accuracy<=15f)
+        if(!valid){reset();return false}
+        val previous=lastNanos
+        if(previous==null){lastNanos=fix.elapsedNanos;return false}
+        if(fix.elapsedNanos<=previous)return false
+        val gap=fix.elapsedNanos-previous
+        if(gap<500_000_000L)return false
+        lastNanos=fix.elapsedNanos
+        return gap<=15_000_000_000L
     }
 }
 

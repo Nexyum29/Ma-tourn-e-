@@ -41,7 +41,7 @@ internal object TomTomDecoder {
         val rows=data.optJSONArray("routes")?:return emptyList()
         return (0 until minOf(rows.length(),3)).mapNotNull{ i->
             runCatching{route(rows.getJSONObject(i),a,b)}.getOrNull()
-        }.let(RouteChoice::rank)
+        }.let(RouteChoice::rankUseful)
     }
     private fun route(j:JSONObject,a:GeoPoint,b:GeoPoint):RoadRoute{
         val summary=j.getJSONObject("summary")

@@ -17,7 +17,7 @@ internal object DeliveryAction {
     const val KEY_SESSION = "session"
     const val KEY_STATUS = "status"
     fun valid(g:Guidance?,target:Long,token:String?,status:String?):Boolean =
-        g!=null && target==g.targetId && token==g.session && status in listOf("delivered","absent")
+        g!=null && !g.isReturn && target==g.targetId && token==g.session && status in listOf("delivered","absent")
 }
 class NativeGuidanceService:Service(){
     companion object{
@@ -49,9 +49,10 @@ class NativeGuidanceService:Service(){
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         val token=intent?.getStringExtra(DeliveryAction.KEY_SESSION)
-        val target=intent?.getLongExtra(DeliveryAction.KEY_TARGET,-1)?:-1
+        val target=intent?.getLongExtra(DeliveryAction.KEY_TARGET,0)?:0
+        val returning=target==RETURN_TARGET_ID
         val currentOwner=owner
-        if(token.isNullOrBlank()||target<1||currentOwner==null){stopSelf();return START_NOT_STICKY}
+        if(token.isNullOrBlank()||(target<1&&!returning)||currentOwner==null){stopSelf();return START_NOT_STICKY}
         serviceOwner=currentOwner
         try{
             channel(this)
@@ -65,12 +66,13 @@ class NativeGuidanceService:Service(){
             }
             val open=pending("open",401)
             val builder=Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_hent_delivery)
-                .setContentTitle("Hent Mat · GPS actif").setContentText("Tournée en cours")
+                .setContentTitle("Hent Mat · GPS actif").setContentText(if(returning)"Retour au point d’arrivée"else"Tournée en cours")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_NAVIGATION)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false).setLocalOnly(true)
+            if(!returning)builder
                 .addAction(Notification.Action.Builder(android.R.drawable.checkbox_on_background,"Livré",pending("delivered",402)).build())
                 .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Absent",pending("absent",403)).build())
-                .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_mylocation,"Réouvrir",open).build())
+            builder.addAction(Notification.Action.Builder(android.R.drawable.ic_menu_mylocation,"Réouvrir",open).build())
             if(Build.VERSION.SDK_INT>=31)builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             val notice=builder.build()
             if(Build.VERSION.SDK_INT>=29)startForeground(ID,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)else startForeground(ID,notice)

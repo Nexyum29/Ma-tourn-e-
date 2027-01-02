@@ -53,6 +53,25 @@ internal object RouteChoice {
         }
         return deviation(aa,bb)||deviation(bb,aa)
     }
+    /** Display a meaningful alternative, not every route returned by a provider.
+     * Always preserve the chosen primary even if all alternatives are rejected. */
+    fun usefulAlternative(primary:RoadRoute,other:RoadRoute):Boolean {
+        if(listOf(primary,other).any{!it.seconds.isFinite()||it.seconds<=0||!it.distance.isFinite()||it.distance<=0||it.points.size<2})return false
+        if(!distinct(primary,other))return false
+        val extra=other.seconds-primary.seconds
+        if(extra<=60.0)return true
+        // A slightly slower but meaningfully shorter route may still be useful.
+        val shorter=primary.distance-other.distance
+        return extra<=min(180.0,max(60.0,primary.seconds*.12))&&shorter>=max(300.0,primary.distance*.08)
+    }
+    fun visible(routes:List<RoadRoute>):List<RoadRoute>{
+        val first=routes.firstOrNull()?:return emptyList()
+        return listOf(first)+listOfNotNull(routes.drop(1).filter{usefulAlternative(first,it)}.minByOrNull{it.seconds})
+    }
+    fun rankUseful(routes:List<RoadRoute>):List<RoadRoute>{
+        val valid=routes.filter{it.seconds.isFinite()&&it.seconds>0&&it.distance.isFinite()&&it.distance>0&&it.points.size>=2}
+        return visible(valid.sortedWith(compareBy<RoadRoute>{it.seconds}.thenBy{it.distance}))
+    }
     fun rank(routes:List<RoadRoute>):List<RoadRoute>{
         val valid=routes.filter{it.seconds.isFinite()&&it.seconds>=0&&it.distance>=0&&it.points.size>=2}
         if(valid.isEmpty())return emptyList()
@@ -203,7 +222,7 @@ internal object Routing {
     }
     suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = supervisorScope {
         val live=TomTomRelay.routes(a,b)
-        if(live.routes.isNotEmpty())return@supervisorScope live.routes
+        if(live.routes.isNotEmpty())return@supervisorScope RouteChoice.visible(live.routes)
         // Compare two independent official car-route engines before driving.
         // Each candidate is a complete validated road route; never splice them.
         suspend fun candidate(engine:String,quick:Boolean):Result<RoadRoute>{
@@ -215,11 +234,11 @@ internal object Routing {
         val results=listOf(primary.await(),other.await())
         val choices=RouteChoice.rank(results.mapNotNull{it.getOrNull()})
         if(choices.isEmpty())throw (results.firstNotNullOfOrNull{it.exceptionOrNull() as? RoutingFailure}?:RoutingFailure("Aucun itinéraire routier disponible."))
-        choices.map{it.copy(relayState=live.state)}
+        RouteChoice.visible(choices).map{it.copy(relayState=live.state)}
     }
     suspend fun alternative(a:GeoPoint,b:GeoPoint,first:RoadRoute):RoadRoute? {
         if(first.engine=="tomtom")return null
-        return try{route(listOf(a,b),true,"shortest",resource=first.engine.ifBlank{"bdtopo-osrm"},quick=true).takeIf{RouteChoice.distinct(first,it)}?.copy(relayState=first.relayState)}
+        return try{route(listOf(a,b),true,"shortest",resource=first.engine.ifBlank{"bdtopo-osrm"},quick=true).takeIf{RouteChoice.usefulAlternative(first,it)}?.copy(relayState=first.relayState)}
         catch(e:CancellationException){throw e}catch(_:Exception){null}
     }
     fun estimateMatrix(points:List<GeoPoint>):RouteMatrix{
