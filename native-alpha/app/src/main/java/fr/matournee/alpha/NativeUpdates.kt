@@ -30,6 +30,7 @@ internal object NativeUpdates{
         }.maxByOrNull{it.build}
     }
     suspend fun check(current:Int):NativeUpdate?=withContext(Dispatchers.IO){
+        check(!BuildConfig.PLAY_BUILD){"Les mises à jour sont gérées par Google Play"}
         val con=URL("https://api.github.com/repos/$REPO/releases?per_page=50").openConnection() as HttpURLConnection
         try{
             con.connectTimeout=6000;con.readTimeout=7000;con.instanceFollowRedirects=false
@@ -39,6 +40,11 @@ internal object NativeUpdates{
             parse(raw,current)
         }finally{con.disconnect()}
     }
+    fun openPlay(context:Context):Boolean=runCatching{
+        context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id="+context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true
+    }.getOrElse{runCatching{
+        context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/apps/details?id="+context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));true
+    }.getOrDefault(false)}
     fun displayVersion(context:Context):String{
         val raw=context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()
         val match=Regex("""^(\d+)\.0-rc([\d.]+)$""",RegexOption.IGNORE_CASE).matchEntire(raw)

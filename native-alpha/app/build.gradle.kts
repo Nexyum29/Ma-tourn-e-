@@ -4,16 +4,20 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+// Independent distribution: default build remains RC17.
+val playBuild = providers.gradleProperty("hentPlay").map { it == "true" }.orElse(false).get()
 android {
     namespace = "fr.matournee.alpha"
     compileSdk = 36
     defaultConfig {
-        applicationId = "fr.matournee.app.nativealpha"
+        applicationId = if (playBuild) "fr.hentmat.app" else "fr.matournee.app.nativealpha"
+        manifestPlaceholders["hentAppLabel"] = if (playBuild) "Hent Mat" else "Hent Mat Bêta"
+        buildConfigField("boolean", "PLAY_BUILD", playBuild.toString())
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 27
-        versionName = "30.0-rc17"
+        versionCode = if (playBuild) 1 else 27
+        versionName = if (playBuild) "30.0-beta.1" else "30.0-rc17"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -30,7 +34,7 @@ android {
             keyPassword = "android"
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isReturnDefaultValues = false }
 }
 kotlin { jvmToolchain(17) }

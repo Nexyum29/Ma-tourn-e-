@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +86,9 @@ internal fun AccountPanel(model:PlannerViewModel,close:()->Unit,restart:()->Unit
     val state by model.accountUi.collectAsStateWithLifecycle()
     var email by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};var create by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf<String?>(null)}
+    val context=LocalContext.current
+    var externalError by remember{mutableStateOf(false)}
+    fun openSite(page:String){externalError=!runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://nexyum29.github.io/Ma-tourn-e-/play-store/site/"+page)));true}.getOrDefault(false)}
     fun dismiss(){if(!state.busy){password="";close()}}
     MotionDialog(onDismissRequest={dismiss()}){
         Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface){
@@ -96,6 +102,10 @@ internal fun AccountPanel(model:PlannerViewModel,close:()->Unit,restart:()->Unit
                     verticalArrangement=Arrangement.spacedBy(8.dp)){
                     if(state.email!=null){
                         ConnectedAccountSettings(state,model::setFirstName,{model.syncCloud()},model::setAutoCloud,{confirm=it})
+                        if(BuildConfig.PLAY_BUILD){
+                            HentPreferenceDivider()
+                            HentPreferenceRow("person","Supprimer mon compte","Suppression définitive en ligne",{openSite("delete.html")},enabled=!state.busy,destructive=true)
+                        }
                     }else if(state.verifiedPending!=null){
                         Text("Vérification de ${state.verifiedPending}",fontWeight=FontWeight.SemiBold)
                         Text("Clique sur le lien reçu par e-mail pour autoriser l’accès à ta sauvegarde.",style=MaterialTheme.typography.bodySmall)
@@ -113,6 +123,7 @@ internal fun AccountPanel(model:PlannerViewModel,close:()->Unit,restart:()->Unit
                             TextButton(onClick={model.resetPassword(email)},enabled=!state.busy&&email.contains('@'),modifier=Modifier.weight(1f)){Text("Mot de passe oublié")}
                         }
                     }
+                    if(BuildConfig.PLAY_BUILD){TextButton(onClick={openSite("privacy.html")}){Text("Confidentialité")};if(externalError)Text("Impossible d’ouvrir la page.",color=MaterialTheme.colorScheme.error)}
                     if(state.busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Opération en cours…",style=MaterialTheme.typography.bodySmall)}
                     if(state.message.isNotBlank())Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(12.dp)){
                         Text(state.message,Modifier.padding(12.dp),style=MaterialTheme.typography.bodyMedium)

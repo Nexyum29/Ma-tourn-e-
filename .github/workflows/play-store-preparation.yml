@@ -1,0 +1,126 @@
+name: Hent Mat — Play Store candidate (no publication)
+on:
+  push:
+    branches: [play-store-preparation]
+    paths: ['native-alpha/**', 'play-store/**', '.github/workflows/play-store-preparation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bundle:
+    if: github.ref == 'refs/heads/play-store-preparation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-RC7-Geodata
+          run-id: 53289833174
+          github-token: ${{ github.token }}
+          path: generated-geodata
+      - name: Install same validated RC17 public geodata
+        run: |
+          mkdir -p native-alpha/app/src/main/assets
+          cp generated-geodata/{osm-index.bin,postal-areas.bin,geodata-attribution.txt} native-alpha/app/src/main/assets/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile Play candidate and run unit tests
+        working-directory: native-alpha
+        run: gradle --no-daemon -PhentPlay=true testDebugUnitTest bundleRelease
+      - name: Validate AAB, package, target and native alignment
+        run: |
+          mkdir -p dist
+          cp native-alpha/app/build/outputs/bundle/release/app-release.aab dist/HentMat-Play-UNSIGNED.aab
+          curl --fail --location --silent --show-error https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$RUNNER_TEMP/bundletool.jar"
+          java -jar "$RUNNER_TEMP/bundletool.jar" validate --bundle=dist/HentMat-Play-UNSIGNED.aab
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle=dist/HentMat-Play-UNSIGNED.aab > dist/manifest.xml
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump config --bundle=dist/HentMat-Play-UNSIGNED.aab > dist/bundle-config.txt
+          grep -q PAGE_ALIGNMENT_16K dist/bundle-config.txt
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          r=ET.parse("dist/manifest.xml").getroot()
+          a="{http://schemas.android.com/apk/res/android}"
+          assert r.attrib["package"]=="fr.hentmat.app"
+          assert r.attrib[a+"versionCode"]=="1"
+          assert r.find("uses-sdk").attrib[a+"targetSdkVersion"]=="36"
+          assert r.find("application").get(a+"debuggable","false")=="false"
+          assert r.find("application").get(a+"allowBackup","true")=="false"
+          p={x.get(a+"name") for x in r.findall("uses-permission")}
+          assert "android.permission.ACCESS_BACKGROUND_LOCATION" not in p
+          assert "android.permission.REQUEST_INSTALL_PACKAGES" not in p
+          print("Verified package / version / target / release / permissions")
+          PY
+          python play-store/check_bundle.py dist/HentMat-Play-UNSIGNED.aab | tee dist/elf-alignment.txt
+          sha256sum dist/HentMat-Play-UNSIGNED.aab > dist/sha256.txt
+          if unzip -Z1 dist/HentMat-Play-UNSIGNED.aab | grep -Eq '^META-INF/[^/]+\.(RSA|DSA|EC)$'; then
+            echo "Unexpected signing certificate; stop"; exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HentMat-Play-UNSIGNED-candidate
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HentMat-Play-unit-results
+          path: native-alpha/app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: warn
+  review-screens:
+    if: github.ref == 'refs/heads/play-store-preparation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-RC7-Geodata
+          run-id: 53289833174
+          github-token: ${{ github.token }}
+          path: generated-geodata
+      - run: |
+          mkdir -p native-alpha/app/src/main/assets
+          cp generated-geodata/{osm-index.bin,postal-areas.bin,geodata-attribution.txt} native-alpha/app/src/main/assets/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compile isolated demo build
+        working-directory: native-alpha
+        run: gradle --no-daemon -PhentPlay=true assembleDebug assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -t native-alpha/app/build/outputs/apk/debug/app-debug.apk
+            adb install -t native-alpha/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            mkdir -p ui-checks
+            adb shell am instrument -w -e class fr.matournee.alpha.PlannerUiTest fr.hentmat.app.test/androidx.test.runner.AndroidJUnitRunner | tee ui-checks/test-log.txt
+            adb pull /sdcard/Android/data/fr.hentmat.app/files/ui-checks/ ui-checks/
+            grep -q 'OK (2 tests)' ui-checks/test-log.txt
+            find ui-checks -name '*.png' -type f | grep -q .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HentMat-Play-review-screens
+          path: ui-checks/
+          if-no-files-found: warn

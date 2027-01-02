@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
-    <application android:allowBackup="false" android:label="Hent Mat Bêta"
+    <application android:allowBackup="false" android:label="${hentAppLabel}"
         android:icon="@mipmap/ic_launcher" android:theme="@style/Theme.HentNative"
         android:usesCleartextTraffic="false">
         <service android:name=".NativeGuidanceService" android:exported="false" android:foregroundServiceType="location" android:stopWithTask="true"/>
@@ -18,3 +18,4 @@
         </activity>
     </application>
 </manifest>
+

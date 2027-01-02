@@ -121,6 +121,7 @@ internal fun PlannerScreen(
         finally{updateChecking=false}
     }
     LaunchedEffect(Unit){
+        if(BuildConfig.PLAY_BUILD)return@LaunchedEffect
         val prefs=context.getSharedPreferences("hent-update-check",0)
         val now=System.currentTimeMillis()
         if(now-prefs.getLong("last",0)>12*60*60*1000L){kotlinx.coroutines.delay(1800);prefs.edit().putLong("last",now).apply();checkUpdate(true)}
@@ -343,8 +344,8 @@ internal fun PlannerScreen(
     ui.optimizing?.let{RoutingAnimation(it,remaining,!ui.committing,model::cancelOptimization)}
     if(menuOpen)HentMenu(account,close={menuOpen=false},onAccount={menuOpen=false;accountOpen=true},onSettings={menuOpen=false;tourSettings=false;settingsOpen=true},
         onHistory={menuOpen=false;historyOpen=true},onStats={menuOpen=false;statsOpen=true},onNew={menuOpen=false;if(stops.isEmpty())openSearch() else archiveOpen=true},
-        onAbout={menuOpen=false;infoOpen=true},onUpdate={menuOpen=false;updateOpen=true;scope.launch{checkUpdate(false)}})
-    if(updateOpen)UpdatePanel(update,updateMessage,updateChecking,{scope.launch{checkUpdate(false)}},{updateOpen=false})
+        onAbout={menuOpen=false;infoOpen=true},onUpdate={menuOpen=false;if(BuildConfig.PLAY_BUILD){if(!NativeUpdates.openPlay(context)){updateMessage="Ouvre Google Play pour consulter les mises à jour.";updateOpen=true}}else{updateOpen=true;scope.launch{checkUpdate(false)}}})
+    if(updateOpen){if(BuildConfig.PLAY_BUILD)AlertDialog(onDismissRequest={updateOpen=false},title={Text("Mise à jour")},text={Text(updateMessage)},confirmButton={TextButton(onClick={updateOpen=false}){Text("Fermer")}})else UpdatePanel(update,updateMessage,updateChecking,{scope.launch{checkUpdate(false)}},{updateOpen=false})}
     if(statsOpen)StatsPanel(history,close={statsOpen=false})
     jumpId?.let{id->
         val stop=stops.firstOrNull{it.id==id&&it.status=="pending"}
@@ -368,7 +369,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC17 : compte et paramètres repensés, logo du menu agrandi. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text(if(BuildConfig.PLAY_BUILD)"Hent Mat ${NativeUpdates.displayVersion(context)} · version de validation Play Store. Les sauvegardes V30 peuvent être restaurées depuis ton compte. Ne désinstalle pas ta version de test avant vérification."else"V30 RC17 : compte et paramètres repensés, logo du menu agrandi. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
