@@ -105,3 +105,8 @@ Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès
 - Navigation : nouvelles vérifications TomTom espacées d'au moins six minutes, sur les longues portions en mouvement et loin d'une manoeuvre, au plus huit par jour dans le processus. Aucun remplacement d'une alternative choisie manuellement ; le trajet existant reste disponible si la requête échoue. Entrée client mémorisable explicitement à l'arrêt, avec localisation précise, sur cet appareil (pas encore synchronisée).
 - Clients au même point gardés ensemble si cela ne dégrade pas l'ordre valide et si leurs contraintes le permettent, sans fusion de dossiers.
 - Tests terrain requis : délai réel après une saisie de 80–120 clients, confort carte et GPS, chaleur, et disponibilité du trafic. Matrice routière complète non intégrée.
+
+### V30 RC11 — reprise des tournées
+- Relance explicite après reprise de l’historique (après publication de la liste Room), restauration cloud et ouverture d’une tournée active. Aucun ordre ni statut modifié par la préparation.
+- Déclenchement immédiat d’une liste chargée avec position de départ exploitable; le délai de saisie reste pour les éditions. Une tournée chargée peut consommer jusqu’à la limite roulante existante de 42 lots par 30 minutes, au lieu de huit par passage; une requête à la fois, pause en cas de quota/erreur, reprise après temporisation. Ligne de progression explicite séparée du compteur d’arrêts.
+- Annulation du calcul obsolète lors d’une modification; le cache des portions validées reste disponible. L’optimisation finale valide toujours départ, contraintes et ordre exacts. Durées réelles à confirmer sur téléphone.

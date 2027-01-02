@@ -34,6 +34,38 @@ class Rc10PreparationTest{
         now+=900_001L;calls=0
         assertEquals(points,run(points).points);assertTrue(calls>=12)
     }
+    @Test fun restoredTourStartsWithoutEntryDebounceAndRespectsQuota(){
+        val now=100_000L
+        fun decision(loaded:Boolean,last:Long=0L,changed:Long=now,retry:Long=0L,available:Boolean=true,same:Boolean=false)=
+            PreparationLaunchPolicy.decide(loaded,same,last,changed,now,retry,available)
+        val d=PreparationLaunchPolicy.Decision.START
+        assertEquals(d,decision(true))
+        assertEquals(PreparationLaunchPolicy.Decision.DEBOUNCE,decision(false))
+        assertEquals(d,decision(false,changed=now-3400))
+        assertEquals(PreparationLaunchPolicy.Decision.NETWORK_LIMIT,decision(true,available=false))
+        assertEquals(PreparationLaunchPolicy.Decision.RETRY,decision(true,retry=now+1000))
+        assertEquals(PreparationLaunchPolicy.Decision.COOLDOWN,decision(true,last=now-20_000,same=true))
+        assertEquals(8,PreparationLaunchPolicy.batchLimit(false))
+        assertEquals(42,PreparationLaunchPolicy.batchLimit(true))
+    }
+    @Test fun restoredHundredStopTourCanPrepareInOneBoundedPass()=runBlocking{
+        val now=100_000L
+        val budget=PreparationBudget({now})
+        val points=path(101)
+        val cache=TourRoadCache({now})
+        var calls=0
+        suspend fun prepare(p:List<GeoPoint>)=Routing.assembleTour(p,{},parallelism=1,cache=cache){batch->
+            assertTrue(calls<PreparationLaunchPolicy.batchLimit(true))
+            assertTrue(budget.take());calls++;route(batch)
+        }
+        val result=prepare(points)
+        assertTrue(calls in 9..42)
+        assertEquals(100,result.legs.size)
+        val previous=calls
+        assertEquals(result.legs,prepare(points).legs)
+        assertEquals(previous,calls)
+        assertTrue(budget.available())
+    }
     @Test fun cacheKeepsDirectionsAndRejectsIncompleteRoute(){
         val cache=TourRoadCache({100L})
         val p=path(3)

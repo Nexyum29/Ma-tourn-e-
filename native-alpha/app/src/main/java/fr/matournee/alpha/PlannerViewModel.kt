@@ -26,6 +26,7 @@ internal data class PlannerUi(
     val optimizing: String? = null,
     val preparing:Boolean=false,
     val preparedCount:Int=0,
+    val preparationHint:String?=null,
     val planningOrigin: GpsFix? = null,
     val committing: Boolean = false,
     val departure: Candidate? = null,
@@ -157,12 +158,22 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     fun reuseArchive(id:Long,archiveCurrent:Boolean=false){
         if(_ui.value.guidance!=null||_ui.value.optimizing!=null||_ui.value.committing)return
         if(_ui.value.processing)return
-        invalidatePlan();_ui.update{it.copy(processing=true)}
+        _ui.update{it.copy(processing=true)};invalidatePlan()
         viewModelScope.launch{
-            try{writes.withLock{dao.reuseArchive(id,archiveCurrent)};saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null,editingZone=null,lastMark=null,selectedId=null,notice=null)}}
+            var restored=false
+            try{
+                val ids=writes.withLock{dao.reuseArchive(id,archiveCurrent);dao.snapshot().map{it.id}}
+                saveZones(emptyList());_ui.update{it.copy(zones=emptyList(),drawing=null,editingZone=null,lastMark=null,selectedId=null,notice=null)}
+                // Wait for Room's observable list to reflect the committed transaction.
+                withTimeoutOrNull(2500L){stops.first{rows->rows.map{it.id}==ids}}
+                restored=true
+            }
             catch(e:CancellationException){throw e}
             catch(e:Exception){_ui.update{it.copy(notice=e.message?.takeIf{it.length<150}?:"Impossible de reprendre cette tournée. Les données sont conservées.")}}
-            finally{_ui.update{it.copy(processing=false)}}
+            finally{
+                _ui.update{it.copy(processing=false)}
+                if(restored)prepareLoadedTour()else startPreparation()
+            }
         }
     }
     fun changeStopStatus(id:Long,status:String){
@@ -178,52 +189,89 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private val tourCache=TourRoadCache({SystemClock.elapsedRealtime()})
     private val preparationBudget=PreparationBudget({SystemClock.elapsedRealtime()})
     private var preparationJob:Job?=null
+    private var preparationGeneration=0L
     private var plannerVisible=false
     private var prepared:TourSolution?=null
     private var lastPrepAttempt=0L
     private var lastPrepInput:TourInput?=null
     private var prepRetryAfter=0L
+    private var loadedPreparation=true
     fun plannerVisible(value:Boolean){
         plannerVisible=value
         if(value)startPreparation()else stopPreparation()
     }
     private fun stopPreparation(){
+        ++preparationGeneration
         preparationJob?.cancel();preparationJob=null
-        _ui.update{it.copy(preparing=false)}
+        _ui.update{it.copy(preparing=false,preparedCount=0,preparationHint=null)}
+    }
+    private fun prepareLoadedTour(){
+        stopPreparation()
+        // Restart the debounce, not the rolling network request budget/backoff.
+        loadedPreparation=true;lastPrepInput=null;lastPrepAttempt=0L
+        startPreparation()
     }
     private fun startPreparation(){
         if(!plannerVisible||_ui.value.guidance!=null||_ui.value.plan!=null||preparationJob?.isActive==true)return
+        val generation=++preparationGeneration
         preparationJob=viewModelScope.launch{
             var observed:TourInput?=null;var changedAt=0L
             while(isActive){
-                delay(2400)
+                delay(700)
                 val state=_ui.value
                 if(!_account.value.ready||state.guidance!=null||state.plan!=null||state.optimizing!=null||state.processing||state.saving||state.committing||_account.value.busy)continue
                 val rows=stops.value.filter{it.status=="pending"}
-                if(rows.size<3)continue
-                val origin=state.departure?.point?:recent(latestFix)?.point?:continue
+                if(rows.isEmpty()){
+                    _ui.update{it.copy(preparedCount=0,preparationHint=null)}
+                    continue
+                }
+                val origin=state.departure?.point?:recent(latestFix)?.point
+                if(origin==null){
+                    _ui.update{it.copy(preparedCount=0,preparationHint="Préparation · en attente du GPS")}
+                    continue
+                }
                 val input=tourInput(rows,state,origin);val now=SystemClock.elapsedRealtime()
                 if(observed?.sameStops(input)!=true){observed=input;changedAt=now}
-                if(prepared?.let{it.fullyCompared&&it.reusableFor(input,minuteNow(),now)}==true)continue
-                if(now-changedAt<3400&&now-lastPrepAttempt<18_000)continue
-                if(lastPrepAttempt>0&&now-lastPrepAttempt<15_000||now<prepRetryAfter||!preparationBudget.available())continue
-                if(lastPrepInput?.sameStops(input)==true&&now-lastPrepAttempt<25_000)continue
+                if(prepared?.let{it.fullyCompared&&it.reusableFor(input,minuteNow(),now)}==true){
+                    _ui.update{it.copy(preparedCount=input.ids.size,preparationHint="Tournée préparée")}
+                    continue
+                }
+                val decision=PreparationLaunchPolicy.decide(loadedPreparation,lastPrepInput?.sameStops(input)==true,
+                    lastPrepAttempt,changedAt,now,prepRetryAfter,preparationBudget.available())
+                if(decision!=PreparationLaunchPolicy.Decision.START){
+                    val hint=when(decision){
+                        PreparationLaunchPolicy.Decision.NETWORK_LIMIT->"Préparation en pause · limite réseau"
+                        PreparationLaunchPolicy.Decision.RETRY->"Préparation · nouvelle tentative en attente"
+                        PreparationLaunchPolicy.Decision.COOLDOWN->"Préparation · portions en attente"
+                        else->"Préparation de la tournée…"
+                    }
+                    _ui.update{it.copy(preparedCount=0,preparationHint=hint)}
+                    continue
+                }
                 lastPrepInput=input;lastPrepAttempt=now
+                val limit=PreparationLaunchPolicy.batchLimit(loadedPreparation)
                 var used=0
-                _ui.update{it.copy(preparing=true,preparedCount=0)}
+                _ui.update{it.copy(preparing=true,preparedCount=0,preparationHint="Préparation de la tournée…")}
                 try{
                     val solution=calculateTour(input,rows,minuteNow(),true,{
-                        if(used>=8||!preparationBudget.take())throw PreparationPaused()
+                        if(used>=limit||!preparationBudget.take())throw PreparationPaused()
                         used++
-                    }){}
-                    prepared=solution
-                    if(stops.value.filter{it.status=="pending"}.map{it.id}==input.ids&&tourInput(stops.value.filter{it.status=="pending"},_ui.value,input.origin).sameStops(input)&&
-                        (_ui.value.departure?.point?.let{distanceMeters(it,input.origin)<=35}!=false))
-                        _ui.update{it.copy(preparedCount=if(solution.fullyCompared)input.ids.size else 0)}
+                    }){message->
+                        if(generation==preparationGeneration)_ui.update{it.copy(preparationHint=message.replace("Optimisation en cours","Préparation"))}
+                    }
+                    val currentRows=stops.value.filter{it.status=="pending"}
+                    val currentOrigin=_ui.value.departure?.point?:recent(latestFix)?.point
+                    if(generation==preparationGeneration&&currentOrigin!=null&&
+                        solution.reusableFor(tourInput(currentRows,_ui.value,currentOrigin),minuteNow(),SystemClock.elapsedRealtime())){
+                        prepared=solution
+                        _ui.update{it.copy(preparedCount=if(solution.fullyCompared)input.ids.size else 0,
+                            preparationHint=if(solution.fullyCompared)"Tournée préparée"else"Préparation partielle · suite en attente")}
+                    }else if(generation==preparationGeneration)_ui.update{it.copy(preparationHint="Préparation de la tournée…")}
                 }catch(e:CancellationException){throw e}
-                catch(_:PreparationPaused){/* Already validated batches remain available. */}
-                catch(_:Exception){prepRetryAfter=SystemClock.elapsedRealtime()+60_000}
-                finally{_ui.update{it.copy(preparing=false)}}
+                catch(_:PreparationPaused){if(generation==preparationGeneration)_ui.update{it.copy(preparationHint="Préparation partielle · suite en attente")}}
+                catch(_:Exception){if(generation==preparationGeneration){prepRetryAfter=SystemClock.elapsedRealtime()+60_000
+                    _ui.update{it.copy(preparationHint="Préparation · nouvelle tentative en attente")}}}
+                finally{if(generation==preparationGeneration)_ui.update{it.copy(preparing=false)}}
             }
         }
     }
@@ -295,7 +343,12 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         var fullyCompared=true
         val alternative=if(alternativeOrder!=null&&alternativeOrder!=proposed){
             progress("Vérification d’un ordre routier alternatif…")
-            try{verify(alternativeOrder)}catch(e:CancellationException){throw e}catch(e:Exception){
+            try{verify(alternativeOrder)}catch(e:CancellationException){throw e}catch(e:PreparationPaused){throw e}catch(e:RoutingFailure){
+                if(preparing&&e.status==429)throw e
+                if(proposal==null)throw e
+                fullyCompared=false
+                null
+            }catch(e:Exception){
                 if(proposal==null)throw e
                 fullyCompared=false
                 null
@@ -394,7 +447,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         Geocoding.initialize(app)
         viewModelScope.launch(Dispatchers.IO){delay(1000);LocalPoiIndex.count(app)}
         viewModelScope.launch{
-            try{writes.withLock{recoverCloudSettings()};_account.update{it.copy(ready=true)}}catch(e:Exception){_account.update{it.copy(message="Récupération des réglages en attente. Redémarre Hent Mat; les données sont conservées.")}}
+            try{writes.withLock{recoverCloudSettings()};_account.update{it.copy(ready=true)};prepareLoadedTour()}catch(e:Exception){_account.update{it.copy(message="Récupération des réglages en attente. Redémarre Hent Mat; les données sont conservées.")}}
             while(isActive){delay(45000);if(_account.value.ready&&_account.value.auto&&cloud!=null&&!_account.value.busy&&_ui.value.guidance==null&&!_ui.value.processing&&!_ui.value.saving&&!_ui.value.committing)syncCloud(false)}
         }
     }
@@ -462,12 +515,16 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             dao.restoreCloud(next.stops,next.archives,meta)
             try{recoverCloudSettings()}catch(e:Exception){_account.update{it.copy(ready=false)};throw e}
         }
+        prepareLoadedTour()
         _account.update{it.copy(message="${if(legacy)"Copie V29.3 importée"else"Sauvegarde V30 restaurée"} : ${next.stops.size} arrêts, ${next.archives.size} tournées, ${next.settings.favorites.size} favoris. La V29.3 est intacte.",checkedAt=System.currentTimeMillis())}
     }}
     private fun invalidatePlan() {
         revision++
-        _ui.update{it.copy(preparedCount=0)}
-        if(!_ui.value.committing) { optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)};startPreparation() }
+        if(!_ui.value.committing) {
+            loadedPreparation=false
+            stopPreparation()
+            optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)};startPreparation()
+        }
     }
     fun startZone(){if(_ui.value.zones.size<12&&_ui.value.guidance==null&&!_ui.value.committing)_ui.update{it.copy(drawing=emptyList(),editingZone=null,selectedId=null,picking="stop")}}
     fun zoneVertex(point:GeoPoint){if(point.valid)_ui.update{it.copy(drawing=it.drawing?.let{v->if(v.size<160)v+point else v})}}
@@ -761,6 +818,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch{
             try{writes.withLock{dao.archive()};saveZones(emptyList());_ui.update{it.copy(processing=false,lastMark=null,selectedId=null,zones=emptyList(),drawing=null)}}
             catch(e:CancellationException){throw e}catch(_:Exception){_ui.update{it.copy(processing=false,notice="Archivage impossible, la tournée est conservée.")}}
+            finally{startPreparation()}
         }
     }
 }

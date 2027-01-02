@@ -76,3 +76,17 @@ internal data class TourSolution(val input:TourInput,val order:List<Int>,val rou
         sameFreshInput(next,now)&&(!next.hasTimeConstraints||kotlin.math.abs(departureNow-departure)<1.0)
     private fun sameFreshInput(next:TourInput,now:Long)=input.sameStops(next)&&now-at in 0..600_000L&&distanceMeters(input.origin,next.origin)<=35
 }
+
+/** A restored, already complete list should not wait for the address-entry debounce.
+ * Both modes retain the same rolling quota and retry backoff. */
+internal object PreparationLaunchPolicy{
+    enum class Decision{START,DEBOUNCE,COOLDOWN,RETRY,NETWORK_LIMIT}
+    fun batchLimit(loaded:Boolean)=if(loaded)42 else 8
+    fun decide(loaded:Boolean,sameStops:Boolean,lastAttempt:Long,changedAt:Long,now:Long,retryAfter:Long,available:Boolean):Decision{
+        if(!available)return Decision.NETWORK_LIMIT
+        if(now<retryAfter)return Decision.RETRY
+        if(lastAttempt>0&&now-lastAttempt<(if(sameStops)25_000L else 15_000L))return Decision.COOLDOWN
+        if(!(loaded&&lastAttempt==0L)&&now-changedAt<3400&&(lastAttempt==0L||now-lastAttempt<18_000))return Decision.DEBOUNCE
+        return Decision.START
+    }
+}

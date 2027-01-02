@@ -260,9 +260,12 @@ internal fun HomeTourSheet(
             Column(Modifier.weight(1f).clickable{onLevel((level+1)%3)}){
                 Text("Ma tournée",fontSize=22.sp,fontWeight=FontWeight.Bold)
                 val count=if(stops.isEmpty())"Aucun arrêt"else"${stops.size} arrêt${if(stops.size>1)"s"else""} · $remaining restant${if(remaining>1)"s"else""}"
-                val prep=when{ui.preparing->" · préparation…";ui.preparedCount==remaining&&remaining>0&&ui.plan==null->" · prêt";else->""}
-                Text(count+prep,style=MaterialTheme.typography.bodySmall,color=if(prep.isEmpty())MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(count,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(remaining>0&&ui.plan==null&&ui.optimizing==null){
+                    val prep=ui.preparationHint
+                    if(prep!=null)Text(prep,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary,
+                        maxLines=2,overflow=TextOverflow.Ellipsis)
+                }
             }
             HentIconButton("settings","Configuration de la tournée",onConfig,modifier=Modifier.size(40.dp))
         }
