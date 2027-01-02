@@ -44,11 +44,13 @@ class MainActivity : ComponentActivity() {
     private var visible=false
     private val serviceOwner=Any()
     private var requestedNotification=false
+    private val notificationsAllowed=MutableStateFlow(false)
+    private fun refreshNotifications(){notificationsAllowed.value=NativeGuidanceService.notificationsEnabled(this)}
     private var googleBusy=false
     private var tts:TextToSpeech?=null
     private var ttsReady=false
     private val spokenKeys=LinkedHashSet<String>()
-    private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(granted&&::model.isInitialized)model.ui.value.guidance?.let(::updateService)}
+    private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){granted->refreshNotifications();if(granted&&::model.isInitialized)model.ui.value.guidance?.let(::updateService)}
     private val permission=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){
         if(locator.permitted()){
             waitingCenter=true;handler.removeCallbacks(expireCenter);handler.postDelayed(expireCenter,10000L);locator.start()
@@ -64,7 +66,7 @@ class MainActivity : ComponentActivity() {
             if(waitingCenter){waitingCenter=false;handler.removeCallbacks(expireCenter);if(model.ui.value.guidance!=null)planner.resumeFollow()else planner.center(fix.point)}
         }
         tts=TextToSpeech(this){result->if(result==TextToSpeech.SUCCESS){val language=tts?.setLanguage(Locale.FRANCE);ttsReady=language!=null&&language!=TextToSpeech.LANG_NOT_SUPPORTED&&language!=TextToSpeech.LANG_MISSING_DATA}}
-        NativeGuidanceService.channel(this)
+        NativeGuidanceService.channel(this);refreshNotifications()
         lifecycleScope.launch{
             model.ui.map{it.guidance?.let{g->g.targetId to g.session}}.distinctUntilChanged().collect{
                 val g=model.ui.value.guidance
@@ -93,8 +95,9 @@ class MainActivity : ComponentActivity() {
             HentTheme(palette){
             val account by model.accountUi.collectAsStateWithLifecycle()
             val mapStatus by planner.status.collectAsStateWithLifecycle()
+            val notifications by notificationsAllowed.collectAsStateWithLifecycle()
             Box(Modifier.fillMaxSize()){
-            if(account.ready)PlannerScreen(model,planner,locator,::recenter,::restartStore,::googleSignIn)
+            if(account.ready)PlannerScreen(model,planner,locator,::recenter,::restartStore,::googleSignIn,notifications)
             else Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                 if(account.message.isBlank())CircularProgressIndicator()else{Text(account.message);Button(onClick=::restartStore){Text("Redémarrer Hent Mat")}}
             } }
@@ -164,7 +167,7 @@ class MainActivity : ComponentActivity() {
         waitingCenter=true;handler.removeCallbacks(expireCenter);handler.postDelayed(expireCenter,10000L);locator.start()
     }
     override fun onStart(){super.onStart();visible=true;planner.start();locator.setNavigation(model.ui.value.guidance!=null);if(locator.permitted()&&!locator.active)locator.start();model.ui.value.guidance?.let(::updateService)}
-    override fun onResume(){super.onResume();planner.resume();model.ui.value.guidance?.let(::updateService)}
+    override fun onResume(){super.onResume();planner.resume();refreshNotifications();if(!NativeGuidanceService.running)model.ui.value.guidance?.let(::updateService)}
     override fun onPause(){planner.pause();super.onPause()}
     override fun onStop(){visible=false;waitingCenter=false;handler.removeCallbacks(expireCenter);if(!NativeGuidanceService.running||model.ui.value.guidance==null){locator.stop();model.gpsUnavailable()};planner.stop();super.onStop()}
     override fun onLowMemory(){super.onLowMemory();planner.lowMemory()}

@@ -3,6 +3,8 @@ package fr.matournee.alpha
 import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
@@ -243,7 +245,7 @@ internal object Geocoding {
         val filter=if(terr.isEmpty())""else "&terr="+encode(terr.joinToString(","))
         return completionCandidates(get(BASE+"completion/?text="+encode(query)+"&type=PositionOfInterest&maximumResponses=15"+bias+filter),codes)
     }
-    suspend fun search(query: String,index: String,center: GeoPoint?,allowedCodes: Set<String> = emptySet()): List<Candidate> = supervisorScope {
+    suspend fun search(query: String,index: String,center: GeoPoint?,allowedCodes: Set<String> = emptySet(),onPartial:suspend (List<Candidate>)->Unit={}): List<Candidate> = supervisorScope {
         require(index in setOf("address","poi","all"))
         val explicit=Regex(POSTAL_RE).findAll(query).map{it.value}.toSet()
         if(allowedCodes.isNotEmpty()&&explicit.isNotEmpty()&&explicit.intersect(allowedCodes).isEmpty()) return@supervisorScope emptyList()
@@ -275,8 +277,28 @@ internal object Geocoding {
         val cat=categories(rawShort)
         val specific=SearchRank.terms(rawShort).filter{it !in categoryCodes}.joinToString(" ")
         val canonical=scope?.let{"$short ${it.name}"}?:short
+        // Merge each provider as it completes, keeping the same geographical and name checks.
+        val lock=Mutex()
+        val accumulated=mutableListOf<Candidate>()
+        fun eligibleItem(item:Candidate)=index=="address"||!item.isPro||
+            (SearchRank.professionMatches(rawShort,item)||SearchRank.professionMatches(short,item))&&
+            (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" "))
+        suspend fun publish(rows:List<Candidate>){
+            val matching=rows.filter(::eligibleItem)
+            if(matching.isEmpty())return
+            lock.withLock{
+                accumulated.addAll(matching)
+                onPartial(SearchRank.deduplicate(query,accumulated,bias))
+            }
+        }
         val tasks=mutableListOf<Deferred<List<Candidate>?>>()
-        fun task(block:suspend ()->List<Candidate>) { tasks.add(async(Dispatchers.IO) { try{requestSlots.withPermit{block()}}catch(e:CancellationException){throw e}catch(_:Exception){null} }) }
+        fun task(block:suspend ()->List<Candidate>) {
+            tasks.add(async(Dispatchers.IO) {
+                val rows=try{requestSlots.withPermit{block()}}catch(e:CancellationException){throw e}catch(_:Exception){null}
+                rows?.let{publish(it)}
+                rows
+            })
+        }
         if(index!="poi") task {geo(query,"address",bias,codes).ifEmpty{if(text!=query)geo(text,"address",bias,codes)else emptyList()}}
         if(index!="address") {
             // Query the three independent official indexes; after empty results
@@ -293,21 +315,25 @@ internal object Geocoding {
                 else primary
             }
         }
-        val referenceTask:Deferred<List<Candidate>>?=if(index!="address")async<List<Candidate>>(Dispatchers.IO){try{requestSlots.withPermit{reference(query,bias,codes)}}catch(e:CancellationException){throw e}catch(_:Exception){emptyList<Candidate>()}}else null
-        val batches=tasks.awaitAll();val references=referenceTask?.await().orEmpty()
-        val merged=(batches.filterNotNull().flatten()+references).filter{ item->index=="address"||!item.isPro||
-            (SearchRank.professionMatches(rawShort,item)||SearchRank.professionMatches(short,item))&&
-            (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" ")) }
-        // Preserve the local/official index even when the optional service is offline.
-        val ordinary=SearchRank.deduplicate(query,merged,bias).also(::rememberResults)
-        val remote=if(index!="address" && ordinary.count{it.isPro&&SearchRank.professionMatches(short,it)}<3)
-            TomTomRelay.search(canonical,bias,codes).filter{item->
-                (SearchRank.professionMatches(rawShort,item)||SearchRank.professionMatches(short,item))&&
-                    (scope==null||(" "+SearchRank.normalize(item.name)+" ").contains(" "+scope.name+" "))
-            }else emptyList()
-        if(batches.all{it==null}&&references.isEmpty()&&remote.isEmpty())error("Recherche indisponible")
+        if(index!="address")task{reference(query,bias,codes)}
+        // Allow fast/free providers a head start, but do not wait for slow directory lookups.
+        val remoteTask=if(index!="address")async(Dispatchers.IO){
+            delay(650)
+            val enough=lock.withLock{
+                SearchRank.deduplicate(query,accumulated,bias).count{it.isPro&&SearchRank.professionMatches(short,it)}>=3
+            }
+            val remote=if(enough)emptyList()else TomTomRelay.search(canonical,bias,codes).filter(::eligibleItem)
+            publish(remote)
+            remote
+        }else null
+        val batches=tasks.awaitAll()
+        val remote=remoteTask?.await().orEmpty()
+        if(batches.all{it==null}&&remote.isEmpty())error("Recherche indisponible")
+        val ordinary=SearchRank.deduplicate(query,batches.filterNotNull().flatten().filter(::eligibleItem),bias)
+        ordinary.also(::rememberResults)
         SearchRank.deduplicate(query,ordinary+remote,bias)
     }
+
     private fun companies(brand:String,center:GeoPoint?,codes:Set<String>,fullQuery:String,activity:Set<String> = emptySet()):List<Candidate>{
         if(System.currentTimeMillis()<backoffUntil)error("Recherche entreprises temporairement limitée")
         val nearDept=center?.let{c->towns.minByOrNull{distanceMeters(c,it.center)}?.takeIf{distanceMeters(c,it.center)<60_000}?.code?.take(2)}

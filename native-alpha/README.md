@@ -88,3 +88,12 @@ Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès
 - Dynamic speed/turn zoom, lower-third arrow framing, 55° perspective in the selected 3D mode; 2D preference retained. Distinct Hent Mat map palette, wider selected/alternate path, compact speed and limit block and delivery panel.
 - Compare validated IGN OSRM and Valhalla fastest car routes, choose lowest provider duration, retain a geometrically different alternative where available; optional shortest route only if no second geometry. No traffic source or claimed live traffic, no guarantee of matching Google Maps.
 - Current road and next meaningful maneuver, per-step provider travel duration if complete, adaptive ETA and earlier deviation detection. GPS launch only after completed optimization; manual modification invalidates the plan.
+
+### V30 RC9 — validation terrain
+- Résultats de recherche affichés progressivement ; TomTom démarre après un court délai si les fournisseurs publics n'ont pas donné assez de professionnels pertinents.
+- Carte : calcul des collisions allégé, cadence adaptative à l'arrêt et en cas de chauffe importante ; aucune extrapolation GPS.
+- Arrivée : signal à proximité avec un GPS récent et précis, même si le trajet est indisponible pour un arrêt très proche. Animation 4 s, une fois par arrêt/session.
+- Notifications : accès aux réglages en cas de refus Android, actions existantes inchangées.
+- ETA : priorité aux durées TomTom déjà calculées avec trafic ; optimisation locale hors du thread d'interface.
+- À confirmer sur téléphone : fluidité, température, visibilité des notifications et ETA en conditions réelles. Pas encore de mise à jour périodique du trafic ni de matrice TomTom pour l'ensemble de la tournée.
+- Optimisation RC9 : un premier tracé réel étalonne les temps routiers orientés ; un autre ordre est calculé si un gain est plausible, puis vérifié sur la route. Le meilleur planning réel est retenu, en respectant les priorités, zones et horaires. Au maximum un deuxième parcours complet. Une vraie matrice routière globale reste préférable à terme.

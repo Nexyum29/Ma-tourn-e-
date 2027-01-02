@@ -46,6 +46,8 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var navigation=false
     private var lastDraw=0L
     private var framePending=false
+    private var frameIntervalMs=33L
+    fun setFrameInterval(value:Long){frameIntervalMs=value.coerceAtLeast(33L)}
     private val candidates = (0..14).flatMap { ring ->
         if(ring==0) listOf(PointF(0f,0f)) else (0..11).map { k ->
             val theta=k*Math.PI/6; PointF((cos(theta)*ring*5).roundToInt().toFloat()*dp,(sin(theta)*ring*5).roundToInt().toFloat()*dp)
@@ -70,7 +72,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     fun frame(){
         if(framePending)return
         framePending=true
-        val wait=(33L-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
+        val wait=(frameIntervalMs-(SystemClock.uptimeMillis()-lastDraw)).coerceAtLeast(0L)
         if(wait==0L)postInvalidateOnAnimation()else postInvalidateDelayed(wait)
     }
     fun setVehicleFrame(point:LatLng?,bearing:Float?,nav:Boolean){
@@ -102,10 +104,17 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
                 for(y in floor((r.top-p)/cell).toInt()..floor((r.bottom+p)/cell).toInt())yield(key(x,y))
         }
         fun add(r:RectF){for(k in keys(r))buckets.getOrPut(k){ArrayList()}.add(r)}
+        fun hasOverlap(r:RectF,p:Float):Boolean{
+            for(k in keys(r,p))for(o in buckets[k].orEmpty())if(overlaps(r,o,p))return true
+            return false
+        }
         fun count(r:RectF,p:Float):Int{
-            val found=HashSet<RectF>()
-            for(k in keys(r,p))for(o in buckets[k].orEmpty())if(overlaps(r,o,p))found.add(o)
-            return found.size
+            var found:HashSet<RectF>?=null
+            for(k in keys(r,p))for(o in buckets[k].orEmpty())if(overlaps(r,o,p)){
+                if(found==null)found=HashSet()
+                found.add(o)
+            }
+            return found?.size?:0
         }
     }
     private fun rect(x:Float,y:Float,w:Float,h:Float)=RectF(x-w/2,y-h/2,x+w/2,y+h/2)
@@ -149,7 +158,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
                 val w=min(188*dp,paint.measureText(name)+12*dp);val labelY=pin.badge.top-4*dp-11*dp
                 val shift=min(38*dp,w/4)
                 val label=listOf(0f,-shift,shift).map{rect(pin.badge.centerX()+it,labelY,w,22*dp)}
-                    .firstOrNull{viewport.contains(it)&&occupied.count(it,2*dp)==0}
+                    .firstOrNull{viewport.contains(it)&&!occupied.hasOverlap(it,2*dp)}
                 if(label!=null){occupied.add(label);pin.copy(label=label)}else pin
             }
         }

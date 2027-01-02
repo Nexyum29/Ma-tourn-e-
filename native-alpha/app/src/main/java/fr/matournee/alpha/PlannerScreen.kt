@@ -56,7 +56,7 @@ import kotlin.math.*
 
 @Composable
 internal fun PlannerScreen(
-    model: PlannerViewModel, map: PlannerMap, location: PlannerLocation, recenter: () -> Unit,restart:()->Unit,google:()->Unit
+    model: PlannerViewModel, map: PlannerMap, location: PlannerLocation, recenter: () -> Unit,restart:()->Unit,google:()->Unit,notificationsAllowed:Boolean=true
 ) {
     val account by model.accountUi.collectAsStateWithLifecycle()
     val appearance by model.appearance.collectAsStateWithLifecycle()
@@ -76,15 +76,14 @@ internal fun PlannerScreen(
     var arrivedSession by rememberSaveable{mutableStateOf("")}
     var arrivalVisible by remember{mutableStateOf(false)}
     val arrivalTarget=stops.firstOrNull{it.id==guidance?.targetId}
-    val arrivalFix=fix
-    val nearArrival=display.arrivalMode&&guidance?.progress?.let{it.remaining<50&&it.cross<35}==true&&
-        arrivalFix!=null&&arrivalFix.accuracy<40&&(arrivalFix.speed?:0f)<8f&&arrivalTarget!=null&&distanceMeters(arrivalFix.point,arrivalTarget.point)<65
+    val arrivalAge=fix?.let{(android.os.SystemClock.elapsedRealtimeNanos()-it.elapsedNanos)/1_000_000L}?:Long.MAX_VALUE
+    val nearArrival=display.arrivalMode&&guidance!=null&&!guidance.busy&&ArrivalPolicy.near(fix,arrivalTarget?.point,guidance.progress,arrivalAge)
     LaunchedEffect(guidance?.session,nearArrival){
-        if(guidance==null)arrivalVisible=false
-        else if(nearArrival&&arrivedSession!=guidance.session){arrivedSession=guidance.session;arrivalVisible=true}
-    }
-    LaunchedEffect(arrivalVisible,guidance?.session){
-        if(arrivalVisible){kotlinx.coroutines.delay(2400);arrivalVisible=false}
+        if(guidance==null||!nearArrival){arrivalVisible=false}
+        else if(arrivedSession!=guidance.session){
+            arrivedSession=guidance.session;arrivalVisible=true
+            kotlinx.coroutines.delay(4000);arrivalVisible=false
+        }
     }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -143,7 +142,8 @@ internal fun PlannerScreen(
           val maxPanel=(budget-(if(guidance!=null)136.dp else 86.dp)).coerceAtLeast(120.dp)
           val basePanel=(when{ui.plan!=null->290.dp;stops.isNotEmpty()->220.dp;else->158.dp}).coerceAtMost(maxPanel)
           val middlePanel=(basePanel+200.dp).coerceAtMost(maxPanel)
-          val navBase=(if(guidance?.route==null||density.fontScale>1.15f)318.dp else 300.dp).coerceAtMost(maxPanel)
+          val navBase=((if(guidance?.route==null||density.fontScale>1.15f)318.dp else 300.dp)+
+              (if(guidance!=null&&!notificationsAllowed)42.dp else 0.dp)+(if(nearArrival)24.dp else 0.dp)).coerceAtMost(maxPanel)
           val detailHeight=if(guidance!=null)240.dp else 384.dp
           val anchor=if(selected!=null&&!searchOpen)minOf(detailHeight,maxPanel)else if(searchOpen)maxPanel
             else if(guidance!=null)when(navLevel){0->navBase;1->minOf(navBase+160.dp,maxPanel);else->maxPanel}
@@ -290,7 +290,7 @@ internal fun PlannerScreen(
                         if(searchOpen)InlineAddressSearch(model,ui,searchOpen,searchMode,{searchMode=it},searchFrance,{searchFrance=it},map::camera,::openSearch,::closeSearch,
                             resultHeight=(panelHeight-180.dp).coerceIn(65.dp,350.dp))
                         else {
-                            NavigationPanel(guidance,stops,fix,ui,model,display.arrivalMode,add=::openSearch,
+                            NavigationPanel(guidance,stops,fix,ui,model,nearArrival,notificationsAllowed,add=::openSearch,
                                 optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
                             if(navLevel>0)StopList(stops.filter{it.status=="pending"},{model.select(it.id)},active=guidance.targetId,
                                 modifier=Modifier.weight(1f),numberedStops=stops)
@@ -360,7 +360,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC8 : carte à plat hors GPS, budget énergétique adapté et recherche prédictive. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC9 : recherche progressive, GPS allégé, arrivée et notifications améliorées. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -587,7 +587,7 @@ private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,palette:
     }
 }
 @Composable
-private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:PlannerUi,model:PlannerViewModel,arrivalMode:Boolean,add:()->Unit,optimize:()->Unit){
+private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:PlannerUi,model:PlannerViewModel,nearArrival:Boolean,notificationsAllowed:Boolean,add:()->Unit,optimize:()->Unit){
     val target=stops.firstOrNull{it.id==g.targetId}
     val remaining=stops.count{it.status=="pending"};val done=stops.size-remaining
     val p=g.progress;val r=g.route
@@ -620,7 +620,12 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
             Text(target?.label?:"Actualisation…",fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
     }
-    if(arrivalMode&&p!=null&&p.remaining<50&&p.cross<35&&(fix?.accuracy?:100f)<40)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+    if(nearArrival)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+    if(!notificationsAllowed){
+        val context=LocalContext.current
+        TextButton(onClick={runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}},
+            modifier=Modifier.heightIn(min=32.dp),contentPadding=PaddingValues(horizontal=2.dp)){Text("Activer les notifications GPS",fontSize=12.sp)}
+    }
     if(!g.busy&&g.route==null)TextButton(onClick=model::retryNavigation){Text("Réessayer l’itinéraire")}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
         FilledTonalButton(onClick={model.mark("absent")},enabled=!ui.processing&&!ui.committing&&target!=null,modifier=Modifier.weight(1f).height(44.dp),shape=RoundedCornerShape(12.dp)){Text("Absent")}

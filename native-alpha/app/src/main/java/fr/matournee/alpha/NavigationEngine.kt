@@ -89,6 +89,20 @@ internal object DisplayLocation {
 }
 
 
+/** Alert only with a fresh, accurate fix near the actual customer. A short
+ * direct-distance fallback also handles duplicate stops or unavailable routing. */
+internal object ArrivalPolicy{
+    fun near(fix:GpsFix?,target:GeoPoint?,progress:Progress?,ageMs:Long):Boolean{
+        if(fix==null||target==null||!fix.point.valid||!target.valid||ageMs !in 0L..15000L||
+            !fix.accuracy.isFinite()||fix.accuracy !in 0f..40f||(fix.speed?:0f)>=8f)return false
+        val distance=distanceMeters(fix.point,target)
+        if(distance>65)return false
+        if(progress!=null&&progress.remaining<75&&progress.cross<35)return true
+        // Do not announce arrival from direct distance if the route still has a detour.
+        return progress==null&&distance<=25&&fix.accuracy<=20f&&(fix.speed?:0f)<=5f
+    }
+}
+
 /** Adapt the provider ETA using sustained, valid progress, never a speed target. */
 internal class AdaptiveEta {
     private var lastTime:Long?=null
@@ -98,7 +112,7 @@ internal class AdaptiveEta {
     private var expected=0.0
     private var lastBase:Double?=null
     fun reset(){lastTime=null;lastAlong=0.0;elapsed=0.0;covered=0.0;expected=0.0;lastBase=null}
-    fun update(seconds:Double,total:Double,p:Progress,nanos:Long):Double?{
+    fun update(seconds:Double,total:Double,p:Progress,nanos:Long,liveTraffic:Boolean=false):Double?{
         if(!seconds.isFinite()||seconds<0||total<=0)return null
         val base=p.providerRemainingSeconds?.takeIf{it.isFinite()&&it>=0}?:seconds*(p.remaining/total).coerceIn(0.0,1.0)
         val dt=lastTime?.let{(nanos-it)/1e9}
@@ -109,7 +123,7 @@ internal class AdaptiveEta {
         lastTime=nanos;lastAlong=p.along;lastBase=base
         if(elapsed<35||covered<400||expected<20||seconds==0.0)return base
         val ratio=(elapsed/expected).coerceIn(.75,1.35)
-        val weight=(covered/2000).coerceIn(0.0,.8)
+        val weight=(covered/2000).coerceIn(0.0,if(liveTraffic).35 else .8)
         return base*(1+(ratio-1)*weight)
     }
 }

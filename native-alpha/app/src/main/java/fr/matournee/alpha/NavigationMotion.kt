@@ -30,6 +30,12 @@ internal object DrivingCamera {
             else->33L
         }
     }
+    fun renderFps(navigating:Boolean,speed:Float?,restricted:Boolean,severe:Boolean):Int=when{
+        severe->12
+        restricted->20
+        navigating&&speed!=null&&speed<.9f->15
+        else->30
+    }
     fun paddingTop(height:Int,bottom:Int):Int=((height-bottom).coerceAtLeast(0)*.42).roundToInt()
     fun angle(a:Double,b:Double,t:Double)=(a+(((b-a+540)%360)-180)*t+360)%360
 }
@@ -51,12 +57,12 @@ internal class NavigationMotion {
     fun accept(fix:GpsFix,point:GeoPoint,progress:Progress?,now:Long){
         if(fix.elapsedNanos<=fixTime&&end!=null)return
         val previous=pose(now)
-        val gap=if(fixTime>0)((fix.elapsedNanos-fixTime)/1_000_000L).coerceIn(300L,1300L)else 650L
+        val gap=if(fixTime>0)((fix.elapsedNanos-fixTime)/1_000_000L).coerceIn(300L,1500L)else 650L
         val rawBearing=fix.bearing?.toDouble()
         val bearing=if(rawBearing!=null&&(fix.speed?:0f)>=2f)rawBearing else previous?.bearing
         val zoom=DrivingCamera.zoom(fix.speed,progress?.toNext)
         val targetZoom=if(previous==null)zoom else if(abs(zoom-previous.zoom)<.12)previous.zoom else previous.zoom+(zoom-previous.zoom)*.55
-        val stablePoint=if(previous!=null&&(fix.speed?:99f)<.9f&&distanceMeters(previous.point,point)<4)previous.point else point
+        val stablePoint=if(previous!=null&&(fix.speed?:99f)<.9f&&distanceMeters(previous.point,point)<(fix.accuracy*.5f).coerceIn(4f,8f))previous.point else point
         val next=NavigationPose(stablePoint,bearing,targetZoom)
         fixTime=fix.elapsedNanos
         start=previous?:next;end=next;began=now

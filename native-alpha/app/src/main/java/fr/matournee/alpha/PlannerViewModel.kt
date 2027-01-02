@@ -392,7 +392,11 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             if(query.trim().length<3)return@launch
             delay(350)
             try{
-                val found=Geocoding.search(query,mode,bias,allowed)
+                val found=Geocoding.search(query,mode,bias,allowed){partial->
+                    withContext(Dispatchers.Main.immediate){
+                        if(token==searchToken)_ui.update{it.copy(results=SearchRank.deduplicate(query,local+partial,bias))}
+                    }
+                }
                 if(token==searchToken)_ui.update{it.copy(results=SearchRank.deduplicate(query,local+found,bias),searching=false)}
             }catch(e:CancellationException){throw e}catch(_:Exception){if(token==searchToken)_ui.update{it.copy(searching=false,searchError="Recherche réseau indisponible. Résultats locaux conservés.")}}
         }
@@ -444,7 +448,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 check(pending.isNotEmpty()){ "Aucun arrêt restant" }
                 val points=listOf(origin)+pending.map{it.point}+listOfNotNull(end)
                 val depart=LocalTime.now().let{it.hour*60.0+it.minute+it.second/60.0}
-                val matrix=Routing.estimateMatrix(points)
+                val matrix=withContext(Dispatchers.Default){Routing.estimateMatrix(points)}
                 val work=pending.map{WorkStop(it.point,it.fromMinute,it.toMinute,it.serviceMinutes?:defaultService,it.lunchClosed,it.priority,ZoneMath.group(zones,it.point))}
                 val returnIndex=if(end!=null)points.lastIndex else null
                 _ui.update{it.copy(optimizing="Recherche d’un ordre de passage…")}
@@ -471,15 +475,34 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                     if(e.legIndex==null||proposed==baseline)throw e
                     proposalFailure=e;null
                 }
-                // A failed individual leg in the proposed order can sometimes
-                // be avoided by a different legal order. Never drop an arrêt.
-                // Do not calculate a second complete tour merely to show a time saving.
-                // Keep the alternate legal order as a fallback for inaccessible portions
-                // or an actual missed appointment; no fake comparison of estimated vs real.
-                val original=if(proposed==baseline)proposal else if(proposal!=null&&proposal.second.lateCount==0)null else try{verify(baseline)}catch(e:CancellationException){throw e}catch(e:Exception){if(proposal==null&&e is RoutingFailure&&e.status==429)throw e;null}
-                val useBaseline=original!=null&&(proposal==null||TourEngine.better(original.second,proposal.second))
-                val ordered=if(useBaseline)baseline else proposed
-                val chosen=if(useBaseline)original!! else proposal?:throw(proposalFailure?:RoutingFailure("Aucun ordre routier complet disponible."))
+                // Re-rank with real directional road times for the measured legs.
+                // Verify at most one competing order; only actual road schedules
+                // can replace the original proposal. Never discard an address.
+                val alternativeOrder=if(proposal==null)baseline else withContext(Dispatchers.Default){
+                    val context=currentCoroutineContext()
+                    val measured=Routing.verifiedMatrix(proposed,proposal.first,points.size,returnIndex)
+                    val refined=TourEngine.refineEstimates(matrix.minutes,measured)
+                    val candidate=TourEngine.optimize(refined,work,depart,returnIndex,preferred=proposed){context.ensureActive()}
+                    val predicted=TourEngine.evaluate(candidate,refined,work,depart,returnIndex,false)
+                    val before=TourEngine.evaluate(proposed,refined,work,depart,returnIndex,false)
+                    val material=predicted.lateCount<before.lateCount||predicted.lateMinutes+1<before.lateMinutes||
+                        (before.end-predicted.end)>=maxOf(1.0,before.drive*.04)
+                    when{
+                        candidate!=proposed&&TourEngine.better(predicted,before)&&material->candidate
+                        proposal.second.lateCount>0&&baseline!=proposed->baseline
+                        else->null
+                    }
+                }
+                val alternative=if(alternativeOrder!=null&&alternativeOrder!=proposed){
+                    _ui.update{it.copy(optimizing="Vérification d’un ordre routier alternatif…")}
+                    try{verify(alternativeOrder)}catch(e:CancellationException){throw e}catch(e:Exception){
+                        if(proposal==null&&e is RoutingFailure&&e.status==429)throw e
+                        null
+                    }
+                }else null
+                val useAlternative=alternative!=null&&(proposal==null||TourEngine.better(alternative.second,proposal.second))
+                val ordered=if(useAlternative)alternativeOrder!! else proposed
+                val chosen=if(useAlternative)alternative!! else proposal?:throw(proposalFailure?:RoutingFailure("Aucun ordre routier complet disponible."))
                 val route=chosen.first;val schedule=chosen.second
                 check(schedule.feasible){"Tracé routier incomplet"}
                 currentCoroutineContext().ensureActive()
@@ -489,7 +512,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update{it.copy(committing=true,optimizing="Enregistrement de la tournée")}
                     dao.setOrder(pending.map{it.id},ids)
                 }
-                _ui.update{it.copy(plan=PlannedTour(ids,route,schedule,original?.second?.drive?:Double.NaN,origin,end),optimizing=null,committing=false)}
+                _ui.update{it.copy(plan=PlannedTour(ids,route,schedule,if(useAlternative&&alternativeOrder==baseline)alternative!!.second.drive else if(proposed==baseline)proposal?.second?.drive?:Double.NaN else Double.NaN,origin,end),optimizing=null,committing=false)}
                 if(_ui.value.guidance!=null)restartNavigation()
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(revision==token)_ui.update{it.copy(optimizing=null,committing=false,notice=e.message?.takeIf{it.length<140}?:"Optimisation impossible. Les arrêts sont conservés.")}
@@ -572,7 +595,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }else{
             offRoute=0;offRouteSince=0;lastAlong=progress.along
-            val estimate=eta.update(g.route?.seconds?:0.0,tracker?.total?:0.0,progress,fix.elapsedNanos)
+            val estimate=eta.update(g.route?.seconds?:0.0,tracker?.total?:0.0,progress,fix.elapsedNanos,g.route?.engine=="tomtom")
             _ui.update{it.copy(guidance=it.guidance?.copy(progress=progress,estimatedSeconds=estimate,message="GPS actif",speedLimit=it.guidance?.speedLimit?.takeIf{_display.value.speedLimit&&fix.accuracy<=18&&progress.cross<=12}))}
             updateLimit(fix,progress,g)
         }

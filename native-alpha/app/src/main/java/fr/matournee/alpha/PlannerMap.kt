@@ -82,10 +82,13 @@ internal class PlannerMap(
         lastPowerCheck=now
         restricted=power?.isPowerSaveMode==true||(android.os.Build.VERSION.SDK_INT>=29&&
             (power?.currentThermalStatus?:0)>=android.os.PowerManager.THERMAL_STATUS_MODERATE)
-        val cap=if(restricted)20 else 30
-        if(cap!=maxRenderFps){maxRenderFps=cap;mapView.setMaximumFps(cap)}
+        val severe=android.os.Build.VERSION.SDK_INT>=29&&
+            (power?.currentThermalStatus?:0)>=android.os.PowerManager.THERMAL_STATUS_SEVERE
+        val cap=DrivingCamera.renderFps(navigation,fix?.speed,restricted,severe)
+        if(cap!=maxRenderFps){maxRenderFps=cap;mapView.setMaximumFps(cap);overlay.setFrameInterval((1000L+cap-1)/cap)}
     }
-    private fun frameInterval()=DrivingCamera.frameIntervalMs(fix?.speed,restricted)
+    private fun frameInterval()=maxOf(DrivingCamera.frameIntervalMs(fix?.speed,restricted),
+        (1000L+maxRenderFps.coerceAtLeast(1)-1)/maxRenderFps.coerceAtLeast(1))
     private fun applyMapPitch(m:MapLibreMap){
         val pitch=DrivingCamera.pitch(navigation,_flat.value)
         m.setMaxPitchPreference(if(navigation&&!_flat.value)50.0 else 0.0)

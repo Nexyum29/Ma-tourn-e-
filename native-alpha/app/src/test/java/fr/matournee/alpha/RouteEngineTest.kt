@@ -126,5 +126,25 @@ class RouteEngineTest {
         val c=Candidate(point.copy(latitude=48.63),"Super U Pleyber-Christ",true,false,"Super U")
         assertEquals(2,SearchRank.deduplicate("super u",listOf(a,b,c),point).size)
     }
+    @Test fun roadRefinementAvoidsMeasuredDetourAndKeepsAllStops(){
+        val stops=List(3){WorkStop(point)}
+        val estimated=arrayOf(
+            doubleArrayOf(0.0,1.0,3.0,4.0),
+            doubleArrayOf(1.0,0.0,1.0,2.0),
+            doubleArrayOf(3.0,1.0,0.0,1.0),
+            doubleArrayOf(4.0,2.0,1.0,0.0)
+        )
+        val proposed=TourEngine.optimize(estimated,stops,480.0)
+        assertEquals(listOf(0,1,2),proposed)
+        val actual=Array(4){DoubleArray(4){Double.POSITIVE_INFINITY}}
+        actual[0][1]=1.0;actual[1][2]=1.0;actual[2][3]=18.0
+        val refined=TourEngine.refineEstimates(estimated,actual)
+        assertEquals(18.0,refined[2][3],1e-8)
+        assertTrue(refined[3][2]<18.0)
+        val alternative=TourEngine.optimize(refined,stops,480.0,preferred=proposed)
+        assertEquals(stops.indices.toSet(),alternative.toSet())
+        assertNotEquals(proposed,alternative)
+        assertTrue(TourEngine.better(TourEngine.evaluate(alternative,refined,stops,480.0),TourEngine.evaluate(proposed,refined,stops,480.0)))
+    }
 }
 

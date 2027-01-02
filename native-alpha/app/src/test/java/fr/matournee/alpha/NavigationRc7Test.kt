@@ -70,4 +70,43 @@ class NavigationRc7Test {
         m.accept(GpsFix(b,5f,1_000_000_000L,15f,0f),b,null,2000L)
         assertEquals(a,m.pose(4000L)!!.point)
     }
+    @Test fun stationaryGpsNoiseDoesNotMoveTheVehicle(){
+        val m=NavigationMotion()
+        val nearby=GeoPoint(a.latitude+.00005,a.longitude)
+        m.accept(GpsFix(a,18f,1_000_000_000L,0f),a,null,1000L)
+        m.accept(GpsFix(nearby,18f,2_000_000_000L,0f),nearby,null,2000L)
+        assertEquals(a,m.pose(4000L)!!.point)
+    }
+    @Test fun rc9RenderBudgetPreservesMovingFramesAndLimitsHeat(){
+        assertEquals(30,DrivingCamera.renderFps(true,18f,false,false))
+        assertEquals(15,DrivingCamera.renderFps(true,0f,false,false))
+        assertEquals(20,DrivingCamera.renderFps(true,18f,true,false))
+        assertEquals(12,DrivingCamera.renderFps(true,18f,true,true))
+        assertEquals(30,DrivingCamera.renderFps(false,0f,false,false))
+    }
+    @Test fun arrivalNeedsFreshAccurateSlowGpsAndNoLongDetour(){
+        val fix=GpsFix(a,12f,1_000_000_000L,0f)
+        val near=Progress(100.0,10.0,a,null,20.0,25.0)
+        assertTrue(ArrivalPolicy.near(fix,b,near,1000L))
+        assertTrue(ArrivalPolicy.near(fix,b,null,1000L))
+        assertFalse(ArrivalPolicy.near(fix,b,null,16000L))
+        assertFalse(ArrivalPolicy.near(fix.copy(accuracy=45f),b,near,1000L))
+        assertFalse(ArrivalPolicy.near(fix.copy(speed=12f),b,near,1000L))
+        assertFalse(ArrivalPolicy.near(fix,b,near.copy(remaining=400.0),1000L))
+        assertFalse(ArrivalPolicy.near(fix,GeoPoint(48.59,-3.83),null,1000L))
+    }
+    @Test fun liveTrafficEstimateRemainsCloseToProviderTime(){
+        val live=AdaptiveEta()
+        val normal=AdaptiveEta()
+        var liveResult=0.0;var normalResult=0.0;var base=0.0
+        for(i in 0..80){
+            val along=i*30.0
+            base=600.0-along/10.0
+            val p=Progress(along,0.0,a,null,100.0,6000.0-along,providerRemainingSeconds=base)
+            liveResult=live.update(600.0,6000.0,p,(i+1)*1_000_000_000L,true)!!
+            normalResult=normal.update(600.0,6000.0,p,(i+1)*1_000_000_000L)!!
+        }
+        assertTrue(liveResult>normalResult)
+        assertTrue(liveResult>=base*.9)
+    }
 }

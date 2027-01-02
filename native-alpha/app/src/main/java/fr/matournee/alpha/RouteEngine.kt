@@ -57,8 +57,29 @@ internal object TourEngine {
         if (abs(a.lateMinutes - b.lateMinutes) > 1e-6) return a.lateMinutes < b.lateMinutes
         return a.end + a.drive * .1 < b.end + b.drive * .1 - 1e-6
     }
+    /** Calibrate unmeasured links using actual tour legs. Known directions
+     * retain their exact measured road time; the reverse direction is not assumed equal.
+     * This is a proposal matrix, never used for the displayed final schedule. */
+    fun refineEstimates(estimate:Array<DoubleArray>, measured:Array<DoubleArray>):Array<DoubleArray>{
+        require(estimate.size==measured.size&&estimate.all{it.size==estimate.size}&&measured.all{it.size==estimate.size})
+        val ratios=ArrayList<Double>()
+        for(i in estimate.indices)for(j in estimate.indices){
+            val e=estimate[i][j];val m=measured[i][j]
+            if(e>=.5&&e.isFinite()&&m.isFinite()&&m>0)ratios.add(m/e)
+        }
+        ratios.sort()
+        // The median prevents one bridge, detour or slow street from distorting all other links.
+        val scale=(ratios.getOrNull(ratios.size/2)?:1.0).coerceIn(.65,2.0)
+        return Array(estimate.size){i->DoubleArray(estimate.size){j->
+            when{
+                i==j->0.0
+                measured[i][j].isFinite()->measured[i][j]
+                else->estimate[i][j]*scale*1.12 // modest uncertainty margin for unverified links
+            }
+        }}
+    }
     fun optimize(matrix: Array<DoubleArray>, stops: List<WorkStop>, departure: Double,
-                 returnIndex: Int? = null, check: () -> Unit = {}): List<Int> {
+                 returnIndex: Int? = null, preferred:List<Int>?=null, check: () -> Unit = {}): List<Int> {
         if (stops.isEmpty()) return emptyList()
         val n = stops.size
         require(n <= MAX_STOPS && departure.isFinite())
@@ -88,7 +109,8 @@ internal object TourEngine {
             }
             return result
         }
-        val seeds = listOf(grouped(ids), greedy(false), greedy(true), grouped(ids.sortedWith(compareBy({ stops[it].latest ?: Int.MAX_VALUE }, { stops[it].earliest ?: 0 })))).distinct()
+        val previous=preferred?.takeIf{it.size==n&&it.toSet()==ids.toSet()}?.let(::grouped)
+        val seeds = (listOf(grouped(ids), greedy(false), greedy(true), grouped(ids.sortedWith(compareBy({ stops[it].latest ?: Int.MAX_VALUE }, { stops[it].earliest ?: 0 }))))+listOfNotNull(previous)).distinct()
         val scored = seeds.map { it to score(it) }.sortedWith { a,b -> if (better(a.second,b.second)) -1 else if (better(b.second,a.second)) 1 else 0 }
         var best = scored.first().first; var bestScore = scored.first().second
         var checks = 0; val large = n > 60; val budget = if (large) 12000 else 18000
@@ -127,3 +149,4 @@ internal object TourEngine {
         return best
     }
 }
+

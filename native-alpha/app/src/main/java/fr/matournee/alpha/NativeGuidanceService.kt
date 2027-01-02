@@ -33,6 +33,10 @@ class NativeGuidanceService:Service(){
         fun detach(token:Any){
             if(owner===token){owner=null;onStopped=null;onStarted=null;running=false}
         }
+        fun notificationsEnabled(context:Context):Boolean{
+            val nm=context.getSystemService(NotificationManager::class.java)
+            return nm.areNotificationsEnabled()&&nm.getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE
+        }
         fun channel(context:Context){
             val nm=context.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL,"Navigation Hent Mat",NotificationManager.IMPORTANCE_DEFAULT).apply{
@@ -63,7 +67,7 @@ class NativeGuidanceService:Service(){
             val builder=Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_hent_delivery)
                 .setContentTitle("Hent Mat · GPS actif").setContentText("Tournée en cours")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_NAVIGATION)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false).setLocalOnly(true)
                 .addAction(Notification.Action.Builder(android.R.drawable.checkbox_on_background,"Livré",pending("delivered",402)).build())
                 .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Absent",pending("absent",403)).build())
                 .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_mylocation,"Réouvrir",open).build())
