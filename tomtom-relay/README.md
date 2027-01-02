@@ -58,3 +58,15 @@ que des catégories d'erreur, sans données personnelles ou secrets.
 Test d'aperçu : JWKS Firebase HTTP 200, jeton volontairement invalide refusé
 par Identity Toolkit HTTP 400, trajet TomTom public HTTP 200 avec itinéraire.
 Aucun contournement de la vérification Firebase et aucun changement de quota.
+
+## Préparation Play — nettoyage des compteurs identifiants (non déployé)
+Proposition sur la branche Play : la prochaine échéance UTC est programmée par
+Durable Object dès qu'un compteur utilisateur est enregistré. À l'échéance, le
+compteur individuel est purgé même sans nouvelle demande ; les totaux de
+projet mensuels sont conservés sans UID. Une échéance retardée ne réinitialise
+pas les quotas de la journée en cours. Les alarmes peuvent être retardées ou
+réessayées ; ne pas promettre une suppression à la seconde exacte.
+Le premier appel ou une maintenance autorisée est nécessaire après un futur
+déploiement pour effacer les anciens compteurs ou programmer l'alarme.
+Tests unitaires sur stockage simulé : réussi. À vérifier sur un Durable Object
+de test avant tout déploiement. Aucun nouveau quota ni service payant activé.

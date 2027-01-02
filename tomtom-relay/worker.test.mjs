@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import worker,{verifyToken,upstream,nextQuota,authenticate,firebaseLookup} from "./worker.mjs";
+import worker,{verifyToken,upstream,nextQuota,rollQuota,Quota,authenticate,firebaseLookup} from "./worker.mjs";
 const enc=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
 const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
 const jwk=await crypto.subtle.exportKey("jwk",pair.publicKey);
@@ -84,4 +84,33 @@ test("Firebase transport failures are classified without exposing raw errors",as
 test("a redirect is never followed or treated as an authenticated response",async()=>{
  const t=await token();
  await assert.rejects(firebaseLookup(t,"allowed",async(url,params)=>{assert.equal(params.redirect,"manual");return Response.redirect("https://example.com",302);}),e=>e.message==="auth_unavailable"&&e.cause==="lookup_redirect");
+});
+
+test("UTC rollover erases identifiers without resetting current month totals",()=>{
+  const state=nextQuota(undefined,"2027-01-01","route","disposable-user");
+  const rolled=rollQuota(state,"2027-01-02");
+  assert.deepEqual(rolled.users,{});
+  assert.deepEqual(rolled.dayCounts,{});
+  assert.equal(rolled.counts.route,1);
+  assert.equal(rollQuota(rolled,"2027-01-02"),rolled);
+  assert.deepEqual(rollQuota(rolled,"2027-02-01").counts,{});
+});
+test("quota alarm removes old identifiers on idle days and preserves current-day limits",async()=>{
+  const today=new Date().toISOString().slice(0,10);
+  const yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10);
+  let budget=nextQuota(undefined,yesterday,"route","old-identity"),alarmAt=null;
+  const txn={get:async()=>budget,put:async(k,v)=>{assert.equal(k,"budget");budget=v;},
+    getAlarm:async()=>alarmAt,setAlarm:async value=>{alarmAt=value;}};
+  const quota=new Quota({storage:{transaction:async f=>f(txn)}});
+  await quota.alarm();
+  assert.equal(budget.day,today);
+  assert.deepEqual(budget.users,{});
+  assert.equal(budget.counts.route||0,yesterday.slice(0,7)===today.slice(0,7)?1:0);
+  assert.equal(alarmAt,null);
+  const response=await quota.fetch(new Request("https://quota.internal/reserve",{method:"POST",body:JSON.stringify({kind:"route",uid:"new-identity"})}));
+  assert.equal(response.status,204);
+  assert.equal(budget.users["u:new-identity"].route,1);
+  assert.equal(alarmAt,Date.parse(today+"T00:00:00Z")+86400000);
+  await quota.alarm();
+  assert.equal(budget.users["u:new-identity"].route,1);
 });

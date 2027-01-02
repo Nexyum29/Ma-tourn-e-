@@ -143,11 +143,17 @@ async function smallBody(request){
   const data=new Uint8Array(size);let offset=0;for(const c of chunks){data.set(c,offset);offset+=c.length;}
   return JSON.parse(new TextDecoder().decode(data));
 }
+// Keep only aggregate monthly/daily counts after the UTC day changes.
+export function rollQuota(state,day) {
+  const month=day.slice(0,7);
+  if(!state||state.month!==month)return {month,counts:{},day,dayCounts:{},users:{}};
+  if(state.day!==day)return {...state,day,dayCounts:{},users:{}};
+  return state;
+}
 export function nextQuota(state,day,kind,uid) {
-  if(!(kind in limits))throw Error("kind");
-  const month=day.slice(0,7),limit=limits[kind];
-  if(!state||state.month!==month)state={month,counts:{},day,dayCounts:{},users:{}};
-  if(state.day!==day)state={...state,day,dayCounts:{},users:{}};
+  if(!Object.hasOwn(limits,kind))throw Error("kind");
+  const limit=limits[kind];
+  state=rollQuota(state,day);
   const monthly=state.counts[kind]||0,daily=state.dayCounts[kind]||0;
   // Prefix UID to prevent prototype-property collisions.
   const k="u:"+uid;const user=state.users[k]?.[kind]||0;
@@ -155,19 +161,40 @@ export function nextQuota(state,day,kind,uid) {
   return {...state,counts:{...state.counts,[kind]:monthly+1},dayCounts:{...state.dayCounts,[kind]:daily+1},
     users:{...state.users,[k]:{...state.users[k],[kind]:user+1}}};
 }
+const utcDay=now=>new Date(now).toISOString().slice(0,10);
+const nextMidnight=day=>Date.parse(day+"T00:00:00Z")+86400000;
+async function scheduleQuotaCleanup(txn,state){
+  if(Object.keys(state.users).length===0)return;
+  const due=nextMidnight(state.day);
+  if(await txn.getAlarm()!==due)await txn.setAlarm(due);
+}
 // One globally coordinated counter for this project, atomic even with concurrent devices.
+// Alarms clear prior-day identifiers even when no further request is received.
 export class Quota {
   constructor(ctx){this.ctx=ctx;}
   async fetch(request){
     const {kind,uid}=await request.json();
     if(!Object.hasOwn(limits,kind)||typeof uid!=="string"||!uid||uid.length>128)return new Response(null,{status:400});
-    const day=new Date().toISOString().slice(0,10);
     const ok=await this.ctx.storage.transaction(async txn=>{
-      const state=nextQuota(await txn.get("budget"),day,kind,uid);
-      if(!state)return false;
-      await txn.put("budget",state);return true;
+      const day=utcDay(Date.now());
+      const previous=await txn.get("budget"),rolled=rollQuota(previous,day);
+      const state=nextQuota(rolled,day,kind,uid);
+      // Persist rollover even if the remaining monthly aggregate quota is exhausted.
+      if(state||rolled!==previous)await txn.put("budget",state||rolled);
+      await scheduleQuotaCleanup(txn,state||rolled);
+      return state!==null;
     });
     return new Response(null,{status:ok?204:429});
+  }
+  async alarm(){
+    await this.ctx.storage.transaction(async txn=>{
+      const previous=await txn.get("budget");
+      if(!previous)return;
+      const rolled=rollQuota(previous,utcDay(Date.now()));
+      if(rolled!==previous)await txn.put("budget",rolled);
+      // A late or retried alarm must not remove today's active per-user counters.
+      await scheduleQuotaCleanup(txn,rolled);
+    });
   }
 }
 export default {async fetch(request,env){
