@@ -78,6 +78,7 @@ internal fun PlannerScreen(
     val arrivalTarget=stops.firstOrNull{it.id==guidance?.targetId}
     val arrivalAge=fix?.let{(android.os.SystemClock.elapsedRealtimeNanos()-it.elapsedNanos)/1_000_000L}?:Long.MAX_VALUE
     val nearArrival=display.arrivalMode&&guidance!=null&&!guidance.busy&&ArrivalPolicy.near(fix,arrivalTarget?.point,guidance.progress,arrivalAge)
+    val entranceReady=nearArrival&&fix!=null&&arrivalTarget!=null&&EntranceMemory.canRemember(fix,arrivalTarget.point,arrivalAge)
     LaunchedEffect(guidance?.session,nearArrival){
         if(guidance==null||!nearArrival){arrivalVisible=false}
         else if(arrivedSession!=guidance.session){
@@ -140,10 +141,11 @@ internal fun PlannerScreen(
           val density=LocalDensity.current
           // Never let an expanded navigation panel cut through the maneuver banner.
           val maxPanel=(budget-(if(guidance!=null)136.dp else 86.dp)).coerceAtLeast(120.dp)
-          val basePanel=(when{ui.plan!=null->290.dp;stops.isNotEmpty()->220.dp;else->158.dp}).coerceAtMost(maxPanel)
+          val basePanel=((when{ui.plan!=null->290.dp;stops.isNotEmpty()->220.dp;else->158.dp})+
+              (if(ui.plan?.let{(it.comparisonMeters?:0.0)>=100||(it.comparisonMinutes?:0.0)>=1}==true)22.dp else 0.dp)).coerceAtMost(maxPanel)
           val middlePanel=(basePanel+200.dp).coerceAtMost(maxPanel)
           val navBase=((if(guidance?.route==null||density.fontScale>1.15f)318.dp else 300.dp)+
-              (if(guidance!=null&&!notificationsAllowed)42.dp else 0.dp)+(if(nearArrival)24.dp else 0.dp)).coerceAtMost(maxPanel)
+              (if(guidance!=null&&!notificationsAllowed)42.dp else 0.dp)+(if(nearArrival)24.dp else 0.dp)+(if(entranceReady)38.dp else 0.dp)).coerceAtMost(maxPanel)
           val detailHeight=if(guidance!=null)240.dp else 384.dp
           val anchor=if(selected!=null&&!searchOpen)minOf(detailHeight,maxPanel)else if(searchOpen)maxPanel
             else if(guidance!=null)when(navLevel){0->navBase;1->minOf(navBase+160.dp,maxPanel);else->maxPanel}
@@ -220,7 +222,8 @@ internal fun PlannerScreen(
                     }
                 } else if(maxHeight>116.dp) Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp, modifier = Modifier.align(Alignment.TopStart).padding(top=64.dp,start=10.dp)) {
-                    Text(gpsText, Modifier.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
+                    Text(ui.plan?.takeIf{guidance==null}?.let{"$gpsText  ·  ${formatKm(it.route.distance)}"}?:gpsText,
+                        Modifier.padding(horizontal = 10.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium)
                 }
                 // As in V29.3, map controls float over the map, not the surrounding app bar.
                 if(maxHeight>315.dp)Column(Modifier.align(Alignment.BottomEnd).padding(end=11.dp,bottom=28.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
@@ -290,7 +293,7 @@ internal fun PlannerScreen(
                         if(searchOpen)InlineAddressSearch(model,ui,searchOpen,searchMode,{searchMode=it},searchFrance,{searchFrance=it},map::camera,::openSearch,::closeSearch,
                             resultHeight=(panelHeight-180.dp).coerceIn(65.dp,350.dp))
                         else {
-                            NavigationPanel(guidance,stops,fix,ui,model,nearArrival,notificationsAllowed,add=::openSearch,
+                            NavigationPanel(guidance,stops,fix,ui,model,nearArrival,notificationsAllowed,entranceReady,add=::openSearch,
                                 optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
                             if(navLevel>0)StopList(stops.filter{it.status=="pending"},{model.select(it.id)},active=guidance.targetId,
                                 modifier=Modifier.weight(1f),numberedStops=stops)
@@ -360,7 +363,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC9 : recherche progressive, GPS allégé, arrivée et notifications améliorées. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC10 : préparation routière en arrière-plan, trafic actualisé en navigation et affichage affiné. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -448,14 +451,15 @@ private fun DetailPanel(stop:StopEntity,index:Int,model:PlannerViewModel,favorit
     Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(13.dp)){
         Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                FilterChip(selected=stop.kind=="delivery",onClick={model.kind(stop.id,"delivery")},label={Text("Livraison")},modifier=Modifier.weight(1f))
-                FilterChip(selected=stop.kind=="pickup",onClick={model.kind(stop.id,"pickup")},label={Text("Ramasse")},modifier=Modifier.weight(1f))
+                FilterChip(selected=stop.kind=="delivery",onClick={model.kind(stop.id,"delivery")},label={Text("Livraison")},modifier=Modifier.weight(1f),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=MaterialTheme.colorScheme.primary,selectedLabelColor=MaterialTheme.colorScheme.onPrimary))
+                FilterChip(selected=stop.kind=="pickup",onClick={model.kind(stop.id,"pickup")},label={Text("Ramasse")},modifier=Modifier.weight(1f),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=MaterialTheme.colorScheme.primary,selectedLabelColor=MaterialTheme.colorScheme.onPrimary))
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 listOf("first" to "Premier","auto" to "Auto","last" to "Dernier").forEach{(key,label)->
-                    FilterChip(selected=stop.priority==key,onClick={model.priority(stop.id,key)},label={Text(label)},modifier=Modifier.weight(1f))
+                    FilterChip(selected=stop.priority==key,onClick={model.priority(stop.id,key)},label={Text(label)},modifier=Modifier.weight(1f),colors=FilterChipDefaults.filterChipColors(selectedContainerColor=MaterialTheme.colorScheme.primary,selectedLabelColor=MaterialTheme.colorScheme.onPrimary))
                 }
             }
+            HorizontalDivider(Modifier.padding(vertical=3.dp))
             ColorStrip(stop.color,if(stop.kind=="pickup"&&stop.color==PICKUP_COLOR)STOP_COLORS+PICKUP_COLOR else STOP_COLORS){model.color(stop.id,it)}
             Row(Modifier.fillMaxWidth().height(40.dp).clickable(onClick=constraints),verticalAlignment=Alignment.CenterVertically){
                 Text("Horaires et durée",Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=14.sp);HentGlyph("chevron",Modifier.size(19.dp))
@@ -587,7 +591,7 @@ private fun GuidanceBanner(g:Guidance,muted:Boolean,toggleMute:()->Unit,palette:
     }
 }
 @Composable
-private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:PlannerUi,model:PlannerViewModel,nearArrival:Boolean,notificationsAllowed:Boolean,add:()->Unit,optimize:()->Unit){
+private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:PlannerUi,model:PlannerViewModel,nearArrival:Boolean,notificationsAllowed:Boolean,entranceReady:Boolean,add:()->Unit,optimize:()->Unit){
     val target=stops.firstOrNull{it.id==g.targetId}
     val remaining=stops.count{it.status=="pending"};val done=stops.size-remaining
     val p=g.progress;val r=g.route
@@ -607,7 +611,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
         }
     }
     if(r?.engine=="tomtom")Text(
-        when{r.trafficDelaySeconds==null->"TomTom · trafic non renseigné";r.trafficDelaySeconds>0->"Trafic TomTom · +${formatDuration(r.trafficDelaySeconds.toDouble())} inclus";else->"Trafic TomTom · actualisé au calcul"},
+        when{r.trafficDelaySeconds==null->"TomTom · trafic non renseigné";r.trafficDelaySeconds>0->"Trafic TomTom · +${formatDuration(r.trafficDelaySeconds.toDouble())} inclus";else->"Trafic TomTom · actualisé"},
         color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp)
     else if(r!=null)Text("IGN · TomTom : "+(r.relayState?.caption?:"non actif"),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=10.sp)
     Spacer(Modifier.height(2.dp))
@@ -621,6 +625,10 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
         }
     }
     if(nearArrival)Text("✓ Arrivée proche · vérifie l’adresse",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+    if(entranceReady)TextButton(onClick=model::rememberEntrance,enabled=ui.rememberedEntranceId!=g.targetId,
+        modifier=Modifier.heightIn(min=36.dp),contentPadding=PaddingValues(horizontal=2.dp)){
+        Text(if(ui.rememberedEntranceId==g.targetId)"✓ Entrée mémorisée"else"Mémoriser l’entrée ici",fontSize=12.sp)
+    }
     if(!notificationsAllowed){
         val context=LocalContext.current
         TextButton(onClick={runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}},

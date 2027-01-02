@@ -126,7 +126,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         if(width<=0||height<=0)return
         val projection=map.projection
         val z=map.cameraPosition.zoom
-        val sz=(if(z<14)21 else if(z<16)23 else if(z<17)27 else 31)*dp
+        val sz=(if(z<12.5)17 else if(z<14)19 else if(z<16)23 else if(z<17)27 else 31)*dp
         val h=round(sz*.82f);val baseY=-(h/2+5*dp)
         val maxShift=(if(z<14)55 else if(z<17)62 else 70)*dp
         val viewport=if(area.width()>0&&area.height()>0)area else RectF(0f,0f,width.toFloat(),height.toFloat())

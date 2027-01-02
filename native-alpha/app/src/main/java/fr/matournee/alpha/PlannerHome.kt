@@ -101,7 +101,9 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
         Surface(shape=RoundedCornerShape(13.dp),color=MaterialTheme.colorScheme.surface,shadowElevation=3.dp,
             border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outline)){
             Row(Modifier.padding(start=5.dp,end=12.dp,top=3.dp,bottom=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)))
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
+                    Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.fillMaxSize().graphicsLayer{scaleX=1.48f;scaleY=1.48f})
+                }
                 Text("Hent",fontWeight=FontWeight.Bold,fontSize=19.sp)
                 Text("Mat",fontWeight=FontWeight.Bold,fontSize=19.sp,color=MaterialTheme.colorScheme.primary)
             }
@@ -110,8 +112,11 @@ internal fun HomeHeader(account:AccountUi,onMenu:()->Unit,onAccount:()->Unit,mod
         if(account.email!=null){
             Box{
                 HentIconButton("cloud","Compte et synchronisation",onAccount)
-                val cloudAnimation=rememberInfiniteTransition(label="synchronisation")
-                val pulse by cloudAnimation.animateFloat(.45f,1f,infiniteRepeatable(tween(600),RepeatMode.Reverse),label="nuage")
+                val pulse=if(account.busy){
+                    val cloudAnimation=rememberInfiniteTransition(label="synchronisation")
+                    val value by cloudAnimation.animateFloat(.45f,1f,infiniteRepeatable(tween(600),RepeatMode.Reverse),label="nuage")
+                    value
+                }else 1f
                 if(account.auto)Box(Modifier.align(Alignment.BottomEnd).graphicsLayer{alpha=if(account.busy)pulse else 1f}.offset(x=(-3).dp,y=(-3).dp).size(9.dp).clip(CircleShape)
                     .background(if(account.busy)Color(0xFFE5AD39)else if(account.checkedAt>0)Color(0xFF32A46F)else MaterialTheme.colorScheme.outline))
             }
@@ -254,7 +259,10 @@ internal fun HomeTourSheet(
         Row(Modifier.fillMaxWidth().testTag("tour-header"),verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f).clickable{onLevel((level+1)%3)}){
                 Text("Ma tournée",fontSize=22.sp,fontWeight=FontWeight.Bold)
-                Text(if(stops.isEmpty())"Aucun arrêt"else"${stops.size} arrêt${if(stops.size>1)"s"else""} · $remaining restant${if(remaining>1)"s"else""}",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                val count=if(stops.isEmpty())"Aucun arrêt"else"${stops.size} arrêt${if(stops.size>1)"s"else""} · $remaining restant${if(remaining>1)"s"else""}"
+                val prep=when{ui.preparing->" · préparation…";ui.preparedCount==remaining&&remaining>0&&ui.plan==null->" · prêt";else->""}
+                Text(count+prep,style=MaterialTheme.typography.bodySmall,color=if(prep.isEmpty())MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             HentIconButton("settings","Configuration de la tournée",onConfig,modifier=Modifier.size(40.dp))
         }
@@ -287,6 +295,11 @@ internal fun HomeTourSheet(
                     MetricCell("Fin estimée",formatClock(plan.schedule.end),Modifier.weight(1f))
                 }
             }
+            val save=buildList{
+                plan.comparisonMeters?.takeIf{it>=100}?.let{add(formatKm(it))}
+                plan.comparisonMinutes?.takeIf{it>=1}?.let{add(formatDuration(it*60))}
+            }
+            if(save.isNotEmpty())Text("Gain sur l’autre parcours : "+save.joinToString(" · "),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
             if(plan.schedule.lateCount>0)Text("${plan.schedule.lateCount} contrainte(s) horaire(s) non respectée(s)",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error)
         }
         if(remaining>0){

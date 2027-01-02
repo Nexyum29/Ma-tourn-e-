@@ -70,7 +70,7 @@ internal object SearchRank {
         val score=if(query.isBlank())literal else literal*.65+coverage*.35
         val number=Regex("^\\d{1,4}(?: (?:bis|ter))?\\b").find(normalize(query))?.value
         val numberBias=if(number!=null&&!item.isPro){if(normalize(item.name).startsWith("$number ")) .12 else -.23}else 0.0
-        return score*.86 + .14/(1+dist/12)+numberBias - (if(item.approximate) .04 else 0.0) + (if(item.localLabel=="Favori") .045 else if(item.localLabel.isNotEmpty()) .025 else 0.0)
+        return score*.86 + .14/(1+dist/12)+numberBias - (if(item.approximate) .04 else 0.0) + (if(item.localLabel=="Entrée mémorisée") .085 else if(item.localLabel=="Favori") .045 else if(item.localLabel.isNotEmpty()) .025 else 0.0)
     }
     fun deduplicate(query: String, rows: List<Candidate>, center: GeoPoint?): List<Candidate> {
         val result=ArrayList<Candidate>()

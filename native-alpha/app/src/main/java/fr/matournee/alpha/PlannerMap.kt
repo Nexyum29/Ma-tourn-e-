@@ -19,6 +19,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
@@ -89,6 +90,24 @@ internal class PlannerMap(
     }
     private fun frameInterval()=maxOf(DrivingCamera.frameIntervalMs(fix?.speed,restricted),
         (1000L+maxRenderFps.coerceAtLeast(1)-1)/maxRenderFps.coerceAtLeast(1))
+    private fun routeWidth(outline:Boolean=false,alternative:Boolean=false):Expression{
+        val extra=if(outline)2.0 else 0.0
+        val factor=if(alternative).76 else 1.0
+        fun w(v:Double)=(v*factor+extra)
+        return Expression.interpolate(Expression.linear(),Expression.zoom(),
+            Expression.stop(7,w(if(navigation)3.0 else 1.6)),
+            Expression.stop(11,w(if(navigation)4.0 else 2.4)),
+            Expression.stop(14,w(if(navigation)5.2 else 3.6)),
+            Expression.stop(17,w(if(navigation)7.0 else 5.0)),
+            Expression.stop(20,w(if(navigation)8.0 else 5.8)))
+    }
+    private fun applyRouteWidths(){
+        val s=style?:return
+        for((id,width) in listOf("hent-beta-active-outline" to routeWidth(outline=true),"hent-beta-active-line" to routeWidth(),
+            "hent-beta-alt-line" to routeWidth(alternative=true),"hent-traffic-line" to routeWidth(alternative=true))){
+            s.getLayerAs<org.maplibre.android.style.layers.LineLayer>(id)?.setProperties(lineWidth(width))
+        }
+    }
     private fun applyMapPitch(m:MapLibreMap){
         val pitch=DrivingCamera.pitch(navigation,_flat.value)
         m.setMaxPitchPreference(if(navigation&&!_flat.value)50.0 else 0.0)
@@ -259,13 +278,13 @@ internal class PlannerMap(
                 s.addSource(GeoJsonSource("hent-beta-route", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-alt", EMPTY))
                 s.addSource(GeoJsonSource("hent-beta-anchors", EMPTY))
-                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-alt-line", "hent-beta-alt").withProperties(lineColor("#6FA8D8"),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-outline", "hent-beta-route").withProperties(lineColor("#F7FAFF"),lineWidth(14f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
-                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-line", "hent-beta-route").withProperties(lineColor("#1067C9"),lineWidth(10f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-alt-line", "hent-beta-alt").withProperties(lineColor("#6FA8D8"),lineWidth(routeWidth(alternative=true)),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-outline", "hent-beta-route").withProperties(lineColor("#F7FAFF"),lineWidth(routeWidth(outline=true)),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-beta-active-line", "hent-beta-route").withProperties(lineColor("#1067C9"),lineWidth(routeWidth()),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addLayer(CircleLayer("hent-beta-anchor", "hent-beta-anchors").withProperties(circleRadius(8f),circleColor(org.maplibre.android.style.expressions.Expression.get("color")),circleStrokeColor("#FFFFFF"),circleStrokeWidth(3f)))
                 s.addSource(GeoJsonSource("hent-traffic", EMPTY))
                 s.addLayer(org.maplibre.android.style.layers.LineLayer("hent-traffic-line","hent-traffic").withProperties(
-                    lineColor(org.maplibre.android.style.expressions.Expression.get("color")),lineWidth(8f),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
+                    lineColor(org.maplibre.android.style.expressions.Expression.get("color")),lineWidth(routeWidth(alternative=true)),lineCap(Property.LINE_CAP_ROUND),lineJoin(Property.LINE_JOIN_ROUND)))
                 s.addSource(GeoJsonSource("hent-alpha-gps", EMPTY))
                 s.addSource(GeoJsonSource("hent-alpha-preview", EMPTY))
                 s.addLayer(CircleLayer("hent-alpha-gps-dot", "hent-alpha-gps").withProperties(
@@ -404,6 +423,7 @@ internal class PlannerMap(
         if(value==fix&&point==displayPoint&&bearing==displayBearing&&!changedMode)return
         fix=value;displayPoint=point;displayBearing=bearing;navigation=nav
         if(changedMode){
+            applyRouteWidths()
             if(!_satellite.value)style?.let{applyPalette(it)}
             if(!nav){stopMotion();map?.let{m->m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).padding(0.0,0.0,0.0,viewportBottom.toDouble()).build()))}}
             map?.let(::applyMapPitch)

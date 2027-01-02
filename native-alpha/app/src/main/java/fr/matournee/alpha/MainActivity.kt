@@ -167,8 +167,8 @@ class MainActivity : ComponentActivity() {
         waitingCenter=true;handler.removeCallbacks(expireCenter);handler.postDelayed(expireCenter,10000L);locator.start()
     }
     override fun onStart(){super.onStart();visible=true;planner.start();locator.setNavigation(model.ui.value.guidance!=null);if(locator.permitted()&&!locator.active)locator.start();model.ui.value.guidance?.let(::updateService)}
-    override fun onResume(){super.onResume();planner.resume();refreshNotifications();if(!NativeGuidanceService.running)model.ui.value.guidance?.let(::updateService)}
-    override fun onPause(){planner.pause();super.onPause()}
+    override fun onResume(){super.onResume();planner.resume();model.plannerVisible(true);refreshNotifications();if(!NativeGuidanceService.running)model.ui.value.guidance?.let(::updateService)}
+    override fun onPause(){model.plannerVisible(false);planner.pause();super.onPause()}
     override fun onStop(){visible=false;waitingCenter=false;handler.removeCallbacks(expireCenter);if(!NativeGuidanceService.running||model.ui.value.guidance==null){locator.stop();model.gpsUnavailable()};planner.stop();super.onStop()}
     override fun onLowMemory(){super.onLowMemory();planner.lowMemory()}
     override fun onSaveInstanceState(outState:Bundle){planner.save(outState);super.onSaveInstanceState(outState)}

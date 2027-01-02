@@ -144,6 +144,24 @@ internal object TourEngine {
                 if (!improved) break
             }
         }
+        // A shared physical delivery point can keep its separate customer
+        // records together when priorities and opening windows allow it.
+        val clustered=ArrayList<Int>(n);val seen=HashSet<Int>()
+        for(id in best)if(seen.add(id)){
+            clustered.add(id)
+            val group=stops[id]
+            if(group.earliest==null&&group.latest==null&&!group.lunchClosed)
+                for(other in best)if(other !in seen){
+                    val candidate=stops[other]
+                    if(candidate.point==group.point&&ranks[other]==ranks[id]&&candidate.earliest==null&&candidate.latest==null&&!candidate.lunchClosed){
+                        seen.add(other);clustered.add(other)
+                    }
+                }
+        }
+        if(clustered!=best){
+            val groupedScore=score(clustered)
+            if(groupedScore.feasible&&!better(bestScore,groupedScore)){best=clustered;bestScore=groupedScore}
+        }
         check()
         kotlin.check(bestScore.feasible) { "Aucun circuit routier complet" }
         return best

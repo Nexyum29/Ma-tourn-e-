@@ -68,7 +68,8 @@ internal data class Guidance(
     val busy: Boolean = true,
     val session: String = java.util.UUID.randomUUID().toString(),
     val speedLimit:Int?=null,
-    val estimatedSeconds:Double?=null
+    val estimatedSeconds:Double?=null,
+    val trafficUpdatedAt:Long?=null
 ) {
     val route get() = routes.getOrNull(selected)
 }
@@ -125,5 +126,19 @@ internal class AdaptiveEta {
         val ratio=(elapsed/expected).coerceIn(.75,1.35)
         val weight=(covered/2000).coerceIn(0.0,if(liveTraffic).35 else .8)
         return base*(1+(ratio-1)*weight)
+    }
+}
+
+
+/** Refresh only a long active leg, away from a turn, with a bounded relay budget.
+ * A slow or unusable reply never interrupts the original instructions. */
+internal object TrafficRefreshPolicy{
+    fun shouldRequest(elapsed:Long,used:Int,p:Progress,fix:GpsFix)=
+        elapsed>=360_000L&&used<8&&p.remaining>=3000&&p.toNext>=350&&p.cross<=20&&
+            fix.accuracy<=25f&&(fix.speed?:0f)>=4f&&fix.bearing!=null
+    fun accept(fix:GpsFix,p:Progress):Boolean{
+        val bearing=fix.bearing?.toDouble()?:return false
+        val road=p.routeBearing?:return false
+        return p.cross<=minOf(25.0,maxOf(10.0,fix.accuracy.toDouble()*1.5))&&p.toNext>130&&DisplayLocation.headingDelta(bearing,road)<50
     }
 }

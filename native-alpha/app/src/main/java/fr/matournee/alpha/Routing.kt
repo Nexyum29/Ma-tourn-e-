@@ -62,7 +62,7 @@ internal object RouteChoice {
     }
 }
 internal data class RouteMatrix(val minutes: Array<DoubleArray>, val meters: Array<DoubleArray>)
-internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true)
+internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true,val comparisonMeters:Double?=null,val comparisonMinutes:Double?=null)
 internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null):Exception(messageSafe)
 
 /** All displayed paths, guidance instructions and times are from the IGN road
@@ -164,12 +164,12 @@ internal object Routing {
     private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest",resource:String?=null,quick:Boolean=false):RoadRoute{
         val key=points.joinToString(";"){String.format(Locale.US,"%.7f,%.7f",it.latitude,it.longitude)}+"|$steps|$optimization|${resource.orEmpty()}"
         synchronized(recentRoutes){recentRoutes[key]?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<300_000L}}?.let{return it.route}
-        val result=withContext(Dispatchers.IO){if(resource==null)uncachedRoute(points,steps,optimization)else decodeIgn(call(points,steps,optimization,resource,quick),points.size-1,steps).copy(engine=resource)}
+        val result=withContext(Dispatchers.IO){if(resource==null)uncachedRoute(points,steps,optimization,quick)else decodeIgn(call(points,steps,optimization,resource,quick),points.size-1,steps).copy(engine=resource)}
         if(result.points.size<30_000)synchronized(recentRoutes){recentRoutes[key]=CachedRoute(result,android.os.SystemClock.elapsedRealtime())}
         return result
     }
-    private suspend fun uncachedRoute(points:List<GeoPoint>,steps:Boolean,optimization:String):RoadRoute{
-        try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm"),points.size-1,steps).copy(engine="bdtopo-osrm")}
+    private suspend fun uncachedRoute(points:List<GeoPoint>,steps:Boolean,optimization:String,quick:Boolean):RoadRoute{
+        try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm",quick),points.size-1,steps).copy(engine="bdtopo-osrm")}
         catch(e:CancellationException){throw e}catch(e:RoutingFailure){
             // Batch rejection: split first instead of repeating an identical
             // large request. For one real leg, try the other official engine.
@@ -177,7 +177,7 @@ internal object Routing {
             val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
             if(points.size>2&&splittable)throw e
             if(e.status in 400..499&&e.status !in setOf(400,404,422))throw e
-            return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla"),points.size-1,steps).copy(engine="bdtopo-valhalla")
+            return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla",quick),points.size-1,steps).copy(engine="bdtopo-valhalla")
         }
     }
     suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = supervisorScope {
@@ -206,14 +206,16 @@ internal object Routing {
         val n=points.size;val meters=Array(n){i->DoubleArray(n){j->distanceMeters(points[i],points[j])*1.28}}
         return RouteMatrix(Array(n){i->DoubleArray(n){j->meters[i][j]/(42_000.0/60)}},meters)
     }
-    suspend fun tour(points:List<GeoPoint>,progress:(String)->Unit):RoadRoute =
-        assembleTour(points,progress,parallelism=2){ batch -> route(batch,false) }
+    suspend fun tour(points:List<GeoPoint>,cache:TourRoadCache?=null,preparing:Boolean=false,beforeFetch:()->Unit={},progress:(String)->Unit):RoadRoute =
+        assembleTour(points,progress,parallelism=if(preparing)1 else 2,cache=cache){ batch ->
+            beforeFetch();route(batch,false,quick=preparing)
+        }
 
     // A real batch may contain an inaccessible point or exceed an engine's
     // request limits. Use bounded bisection and report the exact failing leg.
     // The injected fetch is the same routing implementation in production;
     // tests may inject a simulated provider without using the public quota.
-    internal suspend fun assembleTour(points:List<GeoPoint>,progress:(String)->Unit,parallelism:Int=1,fetch:suspend(List<GeoPoint>)->RoadRoute):RoadRoute{
+    internal suspend fun assembleTour(points:List<GeoPoint>,progress:(String)->Unit,parallelism:Int=1,cache:TourRoadCache?=null,fetch:suspend(List<GeoPoint>)->RoadRoute):RoadRoute{
         require(points.size in 2..MAX_STOPS+2&&points.all{it.valid})
         val line=mutableListOf<GeoPoint>();val legs=mutableListOf<RoadLeg>();var distance=0.0;var seconds=0.0
         fun report(){progress("Optimisation en cours · ${legs.size}/${points.lastIndex} portions")}
@@ -234,11 +236,13 @@ internal object Routing {
                 val zero=RoadRoute(listOf(points[duplicate],points[duplicate+1]),0.0,0.0,legs=listOf(RoadLeg(0.0,0.0)))
                 return collect(start,duplicate)+listOf(zero)+collect(duplicate+1,end)
             }
-            if(attempts.incrementAndGet()>attemptLimit)throw RoutingFailure("Trop de tentatives de calcul. Réessaie dans quelques instants.")
             val batch=points.subList(start,end+1)
+            cache?.get(batch)?.let{return listOf(it)}
+            if(attempts.incrementAndGet()>attemptLimit)throw RoutingFailure("Trop de tentatives de calcul. Réessaie dans quelques instants.")
             try{
                 val result=fetch(batch)
                 if(result.legs.size!=end-start||result.points.size<2)throw RoutingFailure("Tracé IGN incomplet.",canSplit=true)
+                cache?.put(batch,result)
                 return listOf(result)
             }catch(e:CancellationException){throw e}catch(e:RoutingFailure){
                 val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
@@ -251,10 +255,10 @@ internal object Routing {
         report()
         // Two independent batches at most, under the same global 300 ms
         // request spacing. Merge by their original order, never arrival order.
-        val starts=(0 until points.lastIndex step BATCH_LEGS).toList()
-        for(window in starts.chunked(parallelism.coerceIn(1,2))){
-            val results=if(window.size==1)listOf(collect(window.first(),minOf(window.first()+BATCH_LEGS,points.lastIndex)))
-                else coroutineScope{window.map{start->async{collect(start,minOf(start+BATCH_LEGS,points.lastIndex))}}.awaitAll()}
+        val ranges=cache?.ranges(points,BATCH_LEGS)?: (0 until points.lastIndex step BATCH_LEGS).map{it..minOf(it+BATCH_LEGS,points.lastIndex)}
+        for(window in ranges.chunked(parallelism.coerceIn(1,2))){
+            val results=if(window.size==1)listOf(collect(window.first().first,window.first().last))
+                else coroutineScope{window.map{span->async{collect(span.first,span.last)}}.awaitAll()}
             results.flatten().forEach(::add)
         }
         if(legs.size!=points.size-1)throw RoutingFailure("Tracé IGN incomplet. Les arrêts sont conservés.")
