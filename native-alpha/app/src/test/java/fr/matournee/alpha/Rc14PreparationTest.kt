@@ -18,7 +18,7 @@ class Rc14PreparationTest{
         repeat(42){assertTrue(budget.take())}
         assertFalse(budget.take())
         val wait=budget.untilAvailableMs()
-        assertTrue(wait in 42_000L..43_000L)
+        assertEquals(5_000L,wait)
         now+=wait-1
         assertFalse(budget.available())
         now++
@@ -30,20 +30,22 @@ class Rc14PreparationTest{
     }
 
     @Test fun editingReserveLeavesEnoughForLoadedHundredStopTour()=runBlocking{
-        val now=100L
+        var now=100L
         val budget=PreparationBudget({now})
         val reserve=PreparationLaunchPolicy.reserve(false)
-        repeat(42-reserve){assertTrue(budget.take(reserve))}
-        assertFalse(budget.take(reserve))
-        assertFalse(PreparationLaunchPolicy.settled(false,14_999L))
-        assertTrue(PreparationLaunchPolicy.settled(false,15_000L))
+        assertEquals(0,reserve)
+        // Sustained editing no longer exhausts an artificially reserved pool.
+        repeat(30){assertTrue(budget.take());now+=5000L}
+        assertTrue(budget.available())
+        assertFalse(PreparationLaunchPolicy.settled(false,499L))
+        assertTrue(PreparationLaunchPolicy.settled(false,500L))
         assertTrue(PreparationLaunchPolicy.settled(true,0L))
         val points=path(101);val cache=TourRoadCache({now});var calls=0
         suspend fun prepare()=Routing.assembleTour(points,{},cache=cache){batch->
             assertTrue(budget.take(PreparationLaunchPolicy.reserve(true)));calls++;route(batch)
         }
         assertEquals(100,prepare().legs.size)
-        assertTrue(calls in 12..reserve)
+        assertTrue(calls in 12..42)
         val before=calls
         assertEquals(100,prepare().legs.size)
         assertEquals(before,calls)

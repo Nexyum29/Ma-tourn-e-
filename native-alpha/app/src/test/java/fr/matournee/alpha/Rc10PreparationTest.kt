@@ -41,11 +41,11 @@ class Rc10PreparationTest{
         val d=PreparationLaunchPolicy.Decision.START
         assertEquals(d,decision(true))
         assertEquals(PreparationLaunchPolicy.Decision.DEBOUNCE,decision(false))
-        assertEquals(d,decision(false,changed=now-3400))
+        assertEquals(d,decision(false,changed=now-500))
         assertEquals(PreparationLaunchPolicy.Decision.NETWORK_LIMIT,decision(true,available=false))
         assertEquals(PreparationLaunchPolicy.Decision.RETRY,decision(true,retry=now+1000))
-        assertEquals(PreparationLaunchPolicy.Decision.COOLDOWN,decision(true,last=now-20_000,same=true))
-        assertEquals(8,PreparationLaunchPolicy.batchLimit(false))
+        assertEquals(PreparationLaunchPolicy.Decision.COOLDOWN,decision(true,last=now-1000,same=true))
+        assertEquals(42,PreparationLaunchPolicy.batchLimit(false))
         assertEquals(42,PreparationLaunchPolicy.batchLimit(true))
     }
     @Test fun restoredHundredStopTourCanPrepareInOneBoundedPass()=runBlocking{

@@ -58,10 +58,20 @@ internal class TourRoadCache(private val clock:()->Long,private val ttl:Long=900
     @Synchronized fun clear(){rows.clear();vertices=0}
 }
 internal class PreparationPaused:Exception("Préparation en pause")
+internal class PreparationObsolete:Exception("Liste actualisée")
+/** Only a finished batch may be added to the cache. An edit invalidates the
+ * intention to fetch the next batch; it does not cancel the HTTP response
+ * that is already on its way. */
+internal class PreparationEpoch{
+    private val revision=java.util.concurrent.atomic.AtomicLong()
+    fun current()=revision.get()
+    fun changed(){revision.incrementAndGet()}
+    fun check(token:Long){if(token!=current())throw PreparationObsolete()}
+}
 /** Local speculative-request allowance, not a provider quota. A bounded burst
- * refills smoothly at the former long-term rate (42 per 30 minutes), rather
- * than waiting for old requests to leave a 30-minute rolling window. */
-internal class PreparationBudget(private val clock:()->Long,private val limit:Int=42,private val window:Long=1_800_000L){
+ * refills smoothly (one request per five seconds at steady state), with the
+ * separate shared provider pacing and Retry-After always enforced. */
+internal class PreparationBudget(private val clock:()->Long,private val limit:Int=42,private val window:Long=210_000L){
     init{require(limit>0&&window>0)}
     private var balance=limit.toDouble()
     private var updatedAt=clock()
@@ -113,23 +123,50 @@ internal data class TourSolution(val input:TourInput,val order:List<Int>,val rou
 
 }
 
-/** A loaded list starts immediately. During successive edits, reserve enough
- * of the local allowance for the full tour once the list has settled. */
+/** No reserve or lengthy debounce after an edit. A small same-input cooldown
+ * avoids repeatedly running a locally incomplete or impossible order. */
 internal object PreparationLaunchPolicy{
     enum class Decision{START,DEBOUNCE,COOLDOWN,RETRY,NETWORK_LIMIT}
-    const val SETTLE_MS=15_000L
+    const val SETTLE_MS=500L
     fun settled(loaded:Boolean,quietMs:Long)=loaded||quietMs>=SETTLE_MS
-    fun reserve(settled:Boolean)=if(settled)0 else 24
-    fun batchLimit(loaded:Boolean)=if(loaded)42 else 8
+    fun reserve(settled:Boolean)=0
+    fun batchLimit(loaded:Boolean)=42
     fun decide(loaded:Boolean,sameStops:Boolean,lastAttempt:Long,changedAt:Long,now:Long,retryAfter:Long,available:Boolean):Decision{
         if(now<retryAfter)return Decision.RETRY
         if(!available)return Decision.NETWORK_LIMIT
-        if(lastAttempt>0&&now-lastAttempt<(if(sameStops)25_000L else 15_000L))return Decision.COOLDOWN
-        if(!(loaded&&lastAttempt==0L)&&now-changedAt<3400&&(lastAttempt==0L||now-lastAttempt<18_000))return Decision.DEBOUNCE
+        if(!loaded&&now-changedAt<SETTLE_MS)return Decision.DEBOUNCE
+        if(sameStops&&lastAttempt>0&&now-lastAttempt<1500L)return Decision.COOLDOWN
         return Decision.START
     }
+    fun retryDelay(failures:Int)=minOf(60_000L,8_000L shl (failures.coerceIn(1,4)-1))
 }
 
+/** Seed the optimizer with the previous verified order mapped by stable stop
+ * IDs, inserting newly recorded clients where the current estimated schedule
+ * scores best. This is only one seed; normal full optimization and road
+ * validation still choose the result. */
+internal object IncrementalOrder{
+    fun preferred(previous:TourSolution?,next:TourInput,matrix:Array<DoubleArray>,depart:Double):List<Int>?{
+        if(previous==null)return null
+        val index=next.ids.withIndex().associate{it.value to it.index}
+        var order=previous.order.mapNotNull{old->previous.input.ids.getOrNull(old)?.let(index::get)}.distinct().sortedBy{TourEngine.rank(next.work[it])}
+        val missing=next.ids.indices.filter{it !in order}
+        if(order.isEmpty()||missing.size>12||order.size*2<next.ids.size)return null
+        for(newId in missing){
+            val rank=TourEngine.rank(next.work[newId])
+            val from=order.indexOfFirst{TourEngine.rank(next.work[it])>=rank}.let{if(it<0)order.size else it}
+            val through=order.indexOfLast{TourEngine.rank(next.work[it])<=rank}+1
+            var best:List<Int>?=null;var score:Schedule?=null
+            for(at in from..maxOf(from,through)){
+                val candidate=order.toMutableList().apply{add(at,newId)}
+                val value=TourEngine.evaluate(candidate,matrix,next.work,depart,next.returnIndex,false)
+                if(score==null||TourEngine.better(value,score)){best=candidate;score=value}
+            }
+            order=best?:return null
+        }
+        return order.takeIf{it.size==next.ids.size&&it.toSet().size==it.size}
+    }
+}
 /** A plan is an overview, not the live GPS leg. Retain the already verified
  * departure for stationary GPS noise only; navigation still uses a fresh fix. */
 internal object PreparedDeparturePolicy{
@@ -143,6 +180,9 @@ internal object PreparedDeparturePolicy{
         val radius=(fix.accuracy*1.5).coerceIn(8.0,25.0)
         return displacement<=radius
     }
+    fun canPromote(running:TourInput,requested:TourInput,fix:GpsFix?,ageMs:Long,allowStationary:Boolean):Boolean=
+        running.sameStops(requested)&&(running.origin==requested.origin||
+            (allowStationary&&fix?.point==requested.origin&&sameStationarySpot(running.origin,fix,ageMs)))
     fun reusableInput(solution:TourSolution?,requested:TourInput,departureNow:Double,now:Long,fix:GpsFix?,ageMs:Long,allowStationary:Boolean):TourInput?{
         if(solution==null||!solution.fullyCompared||!solution.reusableFor(requested,departureNow,now))return null
         if(solution.input.origin==requested.origin)return requested

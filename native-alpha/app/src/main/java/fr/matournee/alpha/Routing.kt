@@ -62,7 +62,7 @@ internal object RouteChoice {
     }
 }
 internal data class RouteMatrix(val minutes: Array<DoubleArray>, val meters: Array<DoubleArray>)
-internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true,val comparisonMeters:Double?=null,val comparisonMinutes:Double?=null,val optimizationMs:Long?=null,val verificationBatches:Int?=null,val reusedPreparation:Boolean=false)
+internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true,val comparisonMeters:Double?=null,val comparisonMinutes:Double?=null,val optimizationMs:Long?=null,val verificationBatches:Int?=null,val reusedPreparation:Boolean=false,val continuedPreparation:Boolean=false)
 internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null,val retryAtElapsed:Long=0L):Exception(messageSafe)
 
 /** Honor both HTTP Retry-After formats. The local preparation allowance
