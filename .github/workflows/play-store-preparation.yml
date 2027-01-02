@@ -2,7 +2,7 @@ name: Hent Mat — Play Store candidate (no publication)
 on:
   push:
     branches: [play-store-preparation]
-    paths: ['native-alpha/**', 'play-store/**', '.github/workflows/play-store-preparation.yml']
+    paths: ['native-alpha/**', 'play-store/check_bundle.py', '.github/workflows/play-store-preparation.yml']
   workflow_dispatch:
 permissions:
   contents: read

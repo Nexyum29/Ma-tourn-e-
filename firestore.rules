@@ -30,8 +30,15 @@ service cloud.firestore {
       // confirming the Auth account was deleted and its old tokens expired.
       allow update, delete, list: if false;
     }
+    // Legacy stats can be read/deleted only by their owner, without restoring
+    // old stats writes. Owner query must constrain uid.
+    match /hmStatsEvents/{eventId} {
+      allow read, delete: if request.auth != null && request.auth.uid == resource.data.uid
+        && (verified(resource.data.uid) || deleting(resource.data.uid));
+    }
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
+

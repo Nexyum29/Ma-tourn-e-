@@ -1,0 +1,35 @@
+name: Hent Mat — account deletion sandbox tests
+on:
+  push:
+    branches: [play-store-preparation]
+    paths: ['firestore.rules', 'play-store/site/**', 'play-store/firestore-tests/**', '.github/workflows/play-account-deletion-tests.yml']
+permissions:
+  contents: read
+jobs:
+  deletion-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check play-store/site/delete-page.mjs
+      - run: node --test play-store/site/delete-core.test.mjs
+  firestore-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Run against emulator only; no cloud credentials or project
+        working-directory: play-store/firestore-tests
+        run: |
+          cp ../../firestore.rules rules-for-emulator.rules
+          npm install --no-audit --no-fund
+          npx firebase emulators:exec --only firestore --project demo-hent-mat 'npm test'
