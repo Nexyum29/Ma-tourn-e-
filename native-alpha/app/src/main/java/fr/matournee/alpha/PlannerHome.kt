@@ -74,6 +74,7 @@ internal fun HentGlyph(name:String,modifier:Modifier=Modifier,color:Color=Materi
             "plus"->{line(5f,12f,19f,12f);line(12f,5f,12f,19f)}
             "chevron"->path(9f to 5f,16f to 12f,9f to 19f)
             "back"->{path(12f to 4f,4f to 12f,12f to 20f);line(4f,12f,21f,12f)}
+            "clock"->{circle(12f,12f,9f);path(12f to 6f,12f to 12f,16f to 14f)}
             "route"->{path(4f to 18f,10f to 18f,10f to 6f,20f to 6f);path(16f to 2f,20f to 6f,16f to 10f)}
             "drag"->{for(y in listOf(5f,12f,19f))for(x in listOf(9f,15f))drawCircle(color,1.35f*sx,p(x,y))}
             "cloud"->{val q=Path();q.moveTo(6*sx,18*sy);q.cubicTo(0f,18*sy,0f,10*sy,6*sx,9*sy);q.cubicTo(7*sx,1*sy,16*sx,2*sy,18*sx,9*sy);q.cubicTo(24*sx,9*sy,25*sx,18*sy,18*sx,18*sy);q.close();drawPath(q,color,style=Stroke(1.8f*sx,join=StrokeJoin.Round))}

@@ -132,3 +132,9 @@ Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès
 - Sans GPS précis, les liaisons entre clients peuvent être préparées provisoirement en partant du premier arrêt; la tournée ne sera pas marquée prête avant validation d'un départ réel. Une ancienne séquence de clients sert de candidat à la nouvelle optimisation après une insertion, sans forcer cet ordre.
 - Réserve locale de 42 appels effectifs, recharge d'un appel toutes les 5 secondes. La limitation partagée à un départ de requête toutes les 300 ms et la pause HTTP 429 restent inchangées. Documentation fournisseur : https://www.data.gouv.fr/dataservices/api-geoplateforme-calcul-ditineraire (limite publiée de 5 requêtes/seconde/IP). Pas de changement d'abonnement, de clé ni de fournisseur; les erreurs non liées à un quota sont reprises après un délai progressif de 8 à 60 secondes.
 - Le cache reste temporaire, l'ordre peut changer et les portions non vérifiées nécessitent encore un appel au serveur. Les tests simulent des modifications pendant un calcul et des tournées chargées ; le débit réel sur le téléphone dépend du réseau et des adresses.
+
+### V30 RC16 — recherche et réglages épurés
+- Fusion prudente des alias d'un établissement (enseigne, historique et relais nommé) à adresse compatible et distance proche ; les adresses seules et établissements distincts restent disponibles.
+- Conserve les favoris, entrées mémorisées, attribution OSM, et les alias au fil des réponses successives. Aucun arrêt déjà ajouté n'est supprimé.
+- Réglages de tournée en cinq lignes : départ, arrivée, durée +/- par arrêt, secteur et autres réglages (couleurs, codes, zones, archivage). Un clic ouvre les choix de départ/arrivée, et le secteur ouvre son sélecteur. Appliquer reste visible.
+- Ne pas réinitialiser une optimisation valide lorsqu'aucun réglage n'a changé.

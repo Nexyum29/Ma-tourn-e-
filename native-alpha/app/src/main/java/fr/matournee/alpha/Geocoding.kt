@@ -72,19 +72,93 @@ internal object SearchRank {
         val numberBias=if(number!=null&&!item.isPro){if(normalize(item.name).startsWith("$number ")) .12 else -.23}else 0.0
         return score*.86 + .14/(1+dist/12)+numberBias - (if(item.approximate) .04 else 0.0) + (if(item.localLabel=="Entrée mémorisée") .085 else if(item.localLabel=="Favori") .045 else if(item.localLabel.isNotEmpty()) .025 else 0.0)
     }
-    fun deduplicate(query: String, rows: List<Candidate>, center: GeoPoint?): List<Candidate> {
-        val result=ArrayList<Candidate>()
-        for(item in rows.map{it to rank(query,it,center)}.sortedByDescending{it.second}.map{it.first}) {
-            if(result.any { old ->
-                val sameText=normalize(old.name)==normalize(item.name)
-                val oldName=normalize(old.nameOnly);val name=normalize(item.nameOnly)
-                val near=distanceMeters(old.point,item.point)
-                (sameText && near<150) || (old.isPro && item.isPro && oldName.isNotBlank() && name==oldName && near<90)
-            }) continue
-            result.add(item)
-            if(result.size==20)break
+    // Identity is deliberately separate from query relevance (activity aliases
+    // such as "bar" or "presse" must not fuse neighbouring establishments).
+    private val postcode=Regex("\\b\\d{5}\\b")
+    private val streetPattern=Regex("\\b(?:(\\d{1,4}(?: (?:bis|ter|quater))?) )?((?:rue|avenue|av|bd|boulevard|route|rte|place|pl|impasse|allee|quai|chemin|passage|cours|square|zone|lieu dit|hameau|domaine) .+)$")
+    private val relayWords=setOf("pickup","station","relais","colis","point","locker","consigne","mondial","relay","chronopost")
+    private val identityNoise=relayWords+setOf("chez","sarl","sas","sasu","eurl","sa","sci","ets","etablissement","etablissements","societe")
+    private data class Address(val postal:String,val town:String,val number:String,val street:String)
+    private data class Identity(val candidate:Candidate,val address:Address?,val names:List<Set<String>>,val relay:Boolean,val rawNames:List<String>,val postal:String?)
+    private fun identity(c:Candidate):Identity{
+        val label=normalize(c.name)
+        val pc=postcode.find(label)
+        val before=pc?.let{label.substring(0,it.range.first).trim()}.orEmpty()
+        val known=normalize(c.nameOnly)
+        // Strip a known leading POI name so its street-like words do not become an address.
+        val addressPart=if(known.isNotBlank()&&before.startsWith("$known "))before.removePrefix("$known ")else before
+        val street=streetPattern.find(addressPart)
+        val addr=if(pc!=null&&street!=null)Address(pc.value,label.substring(pc.range.last+1).trim(),
+            street.groupValues[1],street.groupValues[2].replace(Regex("^av "),"avenue ").replace(Regex("^bd "),"boulevard ").replace(Regex("^rte "),"route ").replace(Regex("^pl "),"place "))else null
+        val prefix=if(street!=null)addressPart.substring(0,street.range.first).trim()else ""
+        val inferred=if(c.isPro||c.localLabel.isNotBlank())prefix else ""
+        val raw=(listOf(known.ifBlank{inferred})+c.identityNames.map(::normalize)).filter{it.isNotBlank()}.distinct()
+        val relay=raw.firstOrNull()?.let{n->terms(n).any{it in relayWords}&&(n.contains("pickup")||n.contains("relais")||n.contains("locker")||n.contains("consigne"))}==true
+        val names=raw.map{n->terms(n).filter{it !in identityNoise}.toSet()}.filter{it.isNotEmpty()}
+        return Identity(c,addr,names,relay,raw,pc?.value)
+    }
+    private fun namesMatch(a:Identity,b:Identity):Boolean =
+        a.names.any{x->b.names.any{y->x==y||
+            ((x.containsAll(y)||y.containsAll(x))&&x.intersect(y).any{it.length>=4&&!it.all(Char::isDigit)})}}
+    private fun conflictingLocation(a:Identity,b:Identity):Boolean{
+        if(a.postal!=null&&b.postal!=null&&a.postal!=b.postal)return true
+        val x=a.address?:return false;val y=b.address?:return false
+        if(x.postal!=y.postal||x.town.isNotBlank()&&y.town.isNotBlank()&&x.town!=y.town)return true
+        if(x.street!=y.street)return true
+        if(x.number.isBlank()||y.number.isBlank()||x.number==y.number)return false
+        if(!a.relay&&!b.relay)return true
+        val m=x.number.toIntOrNull();val n=y.number.toIntOrNull()
+        return m==null||n==null||abs(m-n)>2
+    }
+    private fun sameIdentity(a:Identity,b:Identity):Boolean{
+        val near=distanceMeters(a.candidate.point,b.candidate.point)
+        if(near>=180||conflictingLocation(a,b))return false
+        if(normalize(a.candidate.name)==normalize(b.candidate.name)&&near<150)return true
+        // Never deduplicate a plain street address with an establishment.
+        if(a.names.isEmpty()||b.names.isEmpty()||!(a.candidate.isPro||b.candidate.isPro))return false
+        if(!namesMatch(a,b))return false
+        val x=a.address;val y=b.address
+        if(x!=null&&y!=null&&x.number.isNotBlank()&&y.number.isNotBlank()){
+            if(x.number==y.number)return true
+            // A named relay can have an adjacent civic number; require the same
+            // street, postal town and explicit host identity, not just proximity.
+            return (a.relay||b.relay)&&near<120
         }
-        return result.take(20)
+        // Without a complete address be conservative; identical names nearby
+        // still cover providers that omit postal or street details.
+        return near<90&&a.names.any{x->b.names.any{it==x}}
+    }
+    fun deduplicate(query: String, rows: List<Candidate>, center: GeoPoint?): List<Candidate> {
+        val identities=rows.map(::identity)
+        val groups=ArrayList<MutableList<Identity>>()
+        for(item in identities){
+            val matching=groups.filter{g->g.any{sameIdentity(it,item)}&&g.none{conflictingLocation(it,item)}}
+            if(matching.isEmpty()){groups.add(mutableListOf(item));continue}
+            val target=matching.first()
+            target.add(item)
+            // A combined trading name can bridge two otherwise different aliases.
+            // Do not let a relay bridge two actual storefront addresses.
+            matching.drop(1).forEach{other->
+                if(target.all{a->other.none{b->conflictingLocation(a,b)}}){
+                    target.addAll(other);groups.remove(other)
+                }
+            }
+        }
+        return groups.map{g->
+            val candidates=g.map{it.candidate}
+            val regular=g.filter{!it.relay&&it.candidate.isPro}.ifEmpty{g.filter{!it.relay}}.ifEmpty{g}
+            val base=regular.maxByOrNull{(if(it.candidate.approximate)0.0 else 1.0)+
+                (if(it.address?.number?.isNotBlank()==true)0.4 else 0.0)+rank(query,it.candidate,center)}!!.candidate
+            val entrance=candidates.firstOrNull{it.localLabel=="Entrée mémorisée"}
+            val local=candidates.map{it.localLabel}.maxByOrNull{when{
+                it=="Entrée mémorisée"->5;it.startsWith("Favori")->4;it.startsWith("Client habituel")->3;it=="Récent"->2;it=="OpenStreetMap"->1;else->0
+            }}.orEmpty()
+            val names=g.flatMap{it.rawNames}.distinct()
+            base.copy(point=entrance?.point?:base.point,isPro=candidates.any{it.isPro},
+                approximate=if(entrance!=null)false else base.approximate,localLabel=local,
+                searchAliases=(candidates.map{it.searchAliases}+names).flatMap{normalize(it).split(' ')}.filter{it.isNotBlank()}.distinct().joinToString(" "),
+                identityNames=names,osmSource=candidates.any{it.osmSource})
+        }.sortedByDescending{rank(query,it,center)}.take(20)
     }
 }
 internal object Geocoding {
@@ -202,7 +276,7 @@ internal object Geocoding {
         val q=SearchRank.normalize(query)
         if(q.length<3)return emptyList()
         return SearchRank.deduplicate(query,learned.values.filter{System.currentTimeMillis()-it.at<86_400_000L}.map{it.candidate}.filter{
-            (codes.isEmpty()||postal(it.name)?.let{pc->pc in codes}==true)&&(index=="all"||(index=="poi")==it.isPro)&&q.split(' ').all{word->SearchRank.normalize(it.name).split(' ').any{w->w.startsWith(word)}}
+            (codes.isEmpty()||postal(it.name)?.let{pc->pc in codes}==true)&&(index=="all"||(index=="poi")==it.isPro)&&q.split(' ').all{word->SearchRank.normalize(it.name+" "+it.searchAliases).split(' ').any{w->w.startsWith(word)}}
         },center)
     }
     internal fun expandKnownPrefix(brand:String,codes:Set<String>):String {

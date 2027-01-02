@@ -368,7 +368,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC15 : préparation immédiate pendant la saisie et reprise du calcul en cours. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC16 : recherche sans doublons et paramètres de tournée simplifiés. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -516,7 +516,7 @@ private fun InlineAddressSearch(model:PlannerViewModel,ui:PlannerUi,active:Boole
                     modifier=Modifier.heightIn(min=37.dp)){
                     Text(if(extendZone)"France entière · Revenir à ma zone"else(if(ui.postcodeFilter.isBlank())"Bretagne"else"Mon secteur")+" · Étendre à toute la France",fontSize=12.sp)
                 }
-                if(ui.results.any{it.localLabel=="OpenStreetMap"})Text("Sources locales : © OpenStreetMap · ODbL",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if(ui.results.any{it.osmSource})Text("Sources locales : © OpenStreetMap · ODbL",fontSize=10.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(ui.searching)LinearProgressIndicator(Modifier.fillMaxWidth())
                 ui.searchError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
                 if(!ui.searching&&ui.searchError==null&&query.length>=3&&ui.results.isEmpty())Text("Aucun résultat",style=MaterialTheme.typography.bodySmall)
@@ -651,10 +651,113 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     }
 }
 @Composable
-private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,tourOnly:Boolean,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit,postal:()->Unit,zones:()->Unit){
+private fun TourSettingRow(icon:String,label:String,value:String,onClick:()->Unit,modifier:Modifier=Modifier){
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button,onClick=onClick)
+        .padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment=Alignment.Center){HentGlyph(icon,Modifier.size(20.dp),MaterialTheme.colorScheme.primary)}
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Text(label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value,style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+        }
+        HentGlyph("chevron",Modifier.size(17.dp),MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+@Composable
+private fun TourSettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,close:()->Unit,pick:(String)->Unit,archive:()->Unit,postal:()->Unit,zones:()->Unit){
     var service by rememberSaveable{mutableStateOf(ui.defaultService.toString())}
     var codes by rememberSaveable{mutableStateOf(ui.postcodeFilter)}
+    var expanded by rememberSaveable{mutableStateOf("")}
+    var advanced by rememberSaveable{mutableStateOf(false)}
     var editCodes by rememberSaveable{mutableStateOf(false)}
+    val duration=service.toIntOrNull()
+    val valid=duration!=null&&duration in 0..180
+    val codeCount=Regex("\\b\\d{5}\\b").findAll(codes).map{it.value}.distinct().count()
+    fun toggle(key:String){expanded=if(expanded==key)""else key}
+    // Preserve edited duration and sector when opening another tour tool.
+    fun open(action:()->Unit){if(valid){if(duration!=ui.defaultService||codes!=ui.postcodeFilter)model.settings(duration!!,codes);action()}}
+    MotionDialog(onDismissRequest=close){
+        Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface){
+            Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(horizontal=14.dp,vertical=12.dp),
+                verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("Paramètres de la tournée",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    HentIconButton("close","Fermer les paramètres",close)
+                }
+                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).testTag("tour-settings-scroll")){
+                    TourSettingRow("route","Départ",ui.departure?.name?:"Ma position GPS",{toggle("departure")})
+                    AnimatedVisibility(expanded=="departure"){
+                        Row(Modifier.fillMaxWidth().padding(start=48.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            TextButton(onClick={open{pick("departure")}},enabled=valid,contentPadding=PaddingValues(horizontal=6.dp)){Text("Choisir sur la carte",fontSize=12.sp)}
+                            TextButton(onClick={if(ui.departure!=null)model.clearPoint("departure");expanded=""},contentPadding=PaddingValues(horizontal=6.dp)){Text("GPS",fontSize=12.sp)}
+                        }
+                    }
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.45f))
+                    TourSettingRow("locate","Arrivée",ui.end?.name?:"Fin libre",{toggle("end")})
+                    AnimatedVisibility(expanded=="end"){
+                        Row(Modifier.fillMaxWidth().padding(start=48.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            TextButton(onClick={open{pick("end")}},enabled=valid,contentPadding=PaddingValues(horizontal=6.dp)){Text("Choisir sur la carte",fontSize=12.sp)}
+                            TextButton(onClick={if(ui.end!=null)model.clearPoint("end");expanded=""},contentPadding=PaddingValues(horizontal=6.dp)){Text("Fin libre",fontSize=12.sp)}
+                        }
+                    }
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.45f))
+                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center){
+                            HentGlyph("clock",Modifier.size(20.dp),MaterialTheme.colorScheme.primary)
+                        }
+                        Column(Modifier.weight(1f)){
+                            Text("Durée par arrêt",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${duration?:0} min",fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.bodyMedium)
+                        }
+                        Surface(onClick={service=((duration?:0)-1).coerceIn(0,180).toString()},enabled=(duration?:0)>0,
+                            shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surfaceVariant,
+                            modifier=Modifier.size(40.dp).semantics{contentDescription="Réduire la durée"}){
+                            Box(contentAlignment=Alignment.Center){Text("−",fontSize=22.sp)}
+                        }
+                        Surface(onClick={service=((duration?:0)+1).coerceIn(0,180).toString()},enabled=(duration?:0)<180,
+                            shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surfaceVariant,
+                            modifier=Modifier.size(40.dp).semantics{contentDescription="Augmenter la durée"}){
+                            Box(contentAlignment=Alignment.Center){HentGlyph("plus",Modifier.size(18.dp))}
+                        }
+                    }
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.45f))
+                    TourSettingRow("overview","Zone de recherche",if(codeCount==0)"Bretagne entière"else"$codeCount codes postaux sélectionnés",
+                        {open(postal)},Modifier.testTag("tour-sector"))
+                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.45f))
+                    TourSettingRow("settings","Autres réglages",if(advanced)"Masquer les options"else"Couleurs, zones et archivage",{advanced=!advanced},
+                        Modifier.testTag("tour-advanced"))
+                    AnimatedVisibility(advanced){
+                        Column(Modifier.padding(horizontal=10.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                            OutlinedTextField(service,{service=it.filter(Char::isDigit).take(3)},label={Text("Durée exacte (min)")},
+                                keyboardOptions=KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),
+                                singleLine=true,isError=!valid,modifier=Modifier.fillMaxWidth())
+                            Text("Couleur des nouveaux arrêts",style=MaterialTheme.typography.labelMedium)
+                            ColorStrip(display.defaultColor){model.display(display.copy(defaultColor=it))}
+                            TextButton(onClick={editCodes=!editCodes},modifier=Modifier.fillMaxWidth()){Text(if(editCodes)"Masquer les codes"else"Voir ou modifier les codes")}
+                            if(editCodes)OutlinedTextField(codes,{codes=it.take(25000)},label={Text("Codes postaux")},supportingText={Text("Vide : Bretagne")},maxLines=4,modifier=Modifier.fillMaxWidth())
+                            TextButton(onClick={open(zones)},enabled=valid,modifier=Modifier.fillMaxWidth()){Text("Gérer les bulles d’optimisation")}
+                            if(ui.zones.isNotEmpty()){
+                                Text("${ui.zones.size} zone(s) de passage",style=MaterialTheme.typography.labelMedium)
+                                Row{TextButton(onClick=model::removeLastZone){Text("Retirer la dernière")};TextButton(onClick=model::clearZones){Text("Effacer")}}
+                            }
+                            TextButton(onClick={open(archive)},enabled=valid,modifier=Modifier.fillMaxWidth()){Text("Archiver la tournée")}
+                        }
+                    }
+                }
+                Button(onClick={if(valid){if(duration!=ui.defaultService||codes!=ui.postcodeFilter)model.settings(duration!!,codes);close()}},
+                    enabled=valid,modifier=Modifier.fillMaxWidth().height(46.dp)){Text("Appliquer")}
+            }
+        }
+    }
+}
+@Composable
+private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPrefs,tourOnly:Boolean,close:()->Unit,pick:(String)->Unit,archive:()->Unit,info:()->Unit,appearance:()->Unit,postal:()->Unit,zones:()->Unit){
+    if(tourOnly){
+        TourSettingsPanel(ui,model,display,close,pick,archive,postal,zones)
+        return
+    }
     val context=LocalContext.current
     MotionDialog(onDismissRequest=close){
         Surface(shape=RoundedCornerShape(22.dp)){
@@ -683,36 +786,9 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Mode arrivée",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.arrivalMode,{model.display(display.copy(arrivalMode=it))})}
                 TextButton(onClick={runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}},modifier=Modifier.fillMaxWidth()){Text("Notifications GPS")}
                 TextButton(onClick=info,modifier=Modifier.fillMaxWidth()){Text("À propos de la Bêta")}
-                }else{
-                Text("Départ",fontWeight=FontWeight.SemiBold)
-                Text(ui.departure?.name?:"Ma position GPS",maxLines=2,overflow=TextOverflow.Ellipsis)
-                Row{TextButton(onClick={pick("departure")}){Text("Choisir sur la carte")};TextButton(onClick={model.clearPoint("departure")}){Text("GPS")}}
-                Text("Arrivée",fontWeight=FontWeight.SemiBold)
-                Text(ui.end?.name?:"Fin libre",maxLines=2,overflow=TextOverflow.Ellipsis)
-                Row{TextButton(onClick={pick("end")}){Text("Choisir sur la carte")};TextButton(onClick={model.clearPoint("end")}){Text("Fin libre")}}
-                OutlinedTextField(value=service,onValueChange={service=it.filter(Char::isDigit).take(3)},label={Text("Durée par défaut (min)")},singleLine=true)
-                Text("Zone de recherche",fontWeight=FontWeight.SemiBold)
-                val codeCount=Regex("\\b\\d{5}\\b").findAll(codes).map{it.value}.distinct().count()
-                Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(13.dp),modifier=Modifier.fillMaxWidth()){
-                    Column(Modifier.padding(10.dp)){
-                        Text(if(codeCount==0)"Bretagne entière"else"Mon secteur personnalisé",fontWeight=FontWeight.Bold)
-                        Text(if(codeCount==0)"Aucun filtre personnalisé"else"$codeCount codes postaux sélectionnés",style=MaterialTheme.typography.bodySmall)
-                        TextButton(onClick=postal,modifier=Modifier.fillMaxWidth()){Text("Sélectionner le secteur sur la carte")}
-                        TextButton(onClick={editCodes=!editCodes},modifier=Modifier.fillMaxWidth()){Text(if(editCodes)"Masquer les codes"else"Voir ou modifier les codes")}
-                        if(editCodes)OutlinedTextField(value=codes,onValueChange={codes=it.take(25000)},label={Text("Codes postaux")},supportingText={Text("Vide : Bretagne")},maxLines=4,modifier=Modifier.fillMaxWidth())
-                    }
-                }
-                Text("Couleur des nouveaux arrêts",style=MaterialTheme.typography.labelMedium)
-                ColorStrip(display.defaultColor){model.display(display.copy(defaultColor=it))}
-                TextButton(onClick=zones,modifier=Modifier.fillMaxWidth()){Text("Gérer les bulles d’optimisation")}
-                if(ui.zones.isNotEmpty()){
-                    Text("${ui.zones.size} zone(s) de passage",fontWeight=FontWeight.SemiBold)
-                    Row{TextButton(onClick=model::removeLastZone){Text("Retirer la dernière")};TextButton(onClick=model::clearZones){Text("Effacer")}}
-                }
-                TextButton(onClick=archive,modifier=Modifier.fillMaxWidth()){Text("Archiver la tournée")}
                 }
                 }
-                Button(onClick={if(tourOnly)model.settings(service.toIntOrNull()?:2,codes);close()},enabled=!tourOnly||(service.toIntOrNull()?:-1) in 0..180,modifier=Modifier.fillMaxWidth()){Text(if(tourOnly)"Appliquer"else"Fermer")}
+                Button(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Fermer")}
             }
         }
     }
