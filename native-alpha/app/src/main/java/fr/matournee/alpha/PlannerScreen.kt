@@ -361,14 +361,14 @@ internal fun PlannerScreen(
         archive={settingsOpen=false;archiveOpen=true},info={settingsOpen=false;infoOpen=true},appearance={settingsOpen=false;appearanceOpen=true},postal={settingsOpen=false;postalOpen=true},zones={settingsOpen=false;zoneOpen=true})
     if(postalOpen) PostalSectorPanel(ui.postcodeFilter,close={postalOpen=false},save={model.settings(ui.defaultService,it);postalOpen=false},palette=palette)
     if(zoneOpen) ZonePanel(ui.zones,close={zoneOpen=false},create={zoneOpen=false;model.startZone()},edit={zoneOpen=false;model.editZone(it)},move=model::reorderZone,remove=model::deleteZone)
-    if(appearanceOpen) AppearancePanel(appearance,onTheme={model.appearance(it)},close={appearanceOpen=false})
+    if(appearanceOpen) AppearancePanel(appearance,onTheme={model.appearance(it)},close={appearanceOpen=false;tourSettings=false;settingsOpen=true})
     if(historyOpen) HistoryPanel(history,close={historyOpen=false},canReuse=stops.isEmpty(),reuse={reuseId=it},palette=palette)
     if(archiveOpen) TourCloseDialog(stops,close={archiveOpen=false},confirm={archiveOpen=false;closeSearch();model.archive();sheetLevel=0})
     val editing=stops.firstOrNull{it.id==constraintId}
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC16 : recherche sans doublons et paramètres de tournée simplifiés. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC17 : compte et paramètres repensés, logo du menu agrandi. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -759,36 +759,61 @@ private fun SettingsPanel(ui:PlannerUi,model:PlannerViewModel,display:DeliveryPr
         return
     }
     val context=LocalContext.current
+    val currentTheme by model.appearance.collectAsStateWithLifecycle()
+    var expanded by rememberSaveable{mutableStateOf("")}
+    fun toggle(section:String){expanded=if(expanded==section)""else section}
+    val labelOptions=listOf("auto" to "Automatique · au zoom","names" to "Adresses plus tôt","numbers-only" to "Hermines seules")
+    val themeName=if(currentTheme=="auto")"Automatique"else HentPalette.entries.firstOrNull{it.key==currentTheme}?.title?:"Personnalisé"
     MotionDialog(onDismissRequest=close){
-        Surface(shape=RoundedCornerShape(22.dp)){
-            Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Surface(shape=RoundedCornerShape(24.dp),color=MaterialTheme.colorScheme.surface){
+            Column(Modifier.fillMaxWidth().heightIn(max=600.dp).padding(horizontal=14.dp,vertical=12.dp),
+                verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(if(tourOnly)"Paramètres de la tournée"else"Paramètres",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text("Paramètres",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     HentIconButton("close","Fermer les paramètres",close)
                 }
-                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                if(!tourOnly){
-                FilledTonalButton(onClick=appearance,modifier=Modifier.fillMaxWidth()){Text("Apparence et thèmes  ›")}
-                Text("Apparence de la carte",fontWeight=FontWeight.SemiBold)
-                Row(verticalAlignment=Alignment.CenterVertically){Text("Afficher les points traités",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.showProcessed,{model.display(display.copy(showProcessed=it))})}
-                Text("Libellés des arrêts",style=MaterialTheme.typography.labelMedium)
-                listOf("auto" to "Automatique · au zoom","names" to "Adresses plus tôt","numbers-only" to "Hermines seules").forEach{(key,label)->
-                    Row(Modifier.fillMaxWidth().clickable{model.display(display.copy(labels=key))},verticalAlignment=Alignment.CenterVertically){
-                        RadioButton(selected=display.labels==key,onClick={model.display(display.copy(labels=key))});Text(label,fontSize=13.sp)
+                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).testTag("app-settings-scroll")){
+                    HentPreferenceRow("theme","Apparence et thèmes",themeName,appearance)
+                    HentPreferenceDivider()
+                    HentPreferenceRow("map","Carte",labelOptions.firstOrNull{it.first==display.labels}?.second.orEmpty(),
+                        {toggle("map")},expanded=expanded=="map",modifier=Modifier.testTag("settings-map"))
+                    AnimatedVisibility(expanded=="map"){
+                        Column(Modifier.padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            HentPreferenceSwitch("Afficher les points traités",display.showProcessed,{model.display(display.copy(showProcessed=it))})
+                            Text("Libellés des arrêts",Modifier.padding(start=8.dp,top=6.dp),style=MaterialTheme.typography.labelMedium,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            labelOptions.forEach{(key,label)->
+                                Row(Modifier.fillMaxWidth().heightIn(min=44.dp).clip(RoundedCornerShape(10.dp))
+                                    .clickable(role=Role.RadioButton){model.display(display.copy(labels=key))},
+                                    verticalAlignment=Alignment.CenterVertically){
+                                    RadioButton(selected=display.labels==key,onClick={model.display(display.copy(labels=key))})
+                                    Text(label,style=MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
                     }
+                    HentPreferenceDivider()
+                    HentPreferenceRow("route","Navigation",if(ui.muted)"Son coupé"else"Guidage vocal actif",
+                        {toggle("navigation")},expanded=expanded=="navigation",modifier=Modifier.testTag("settings-navigation"))
+                    AnimatedVisibility(expanded=="navigation"){
+                        Column(Modifier.padding(horizontal=8.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            HentPreferenceSwitch("Guidage vocal",!ui.muted,{model.toggleMute()})
+                            HentPreferenceSwitch("Vue 2D par défaut",display.flat,{model.display(display.copy(flat=it))})
+                            HentPreferenceSwitch("Limitations de vitesse (OSM)",display.speedLimit,{model.display(display.copy(speedLimit=it))})
+                            Text("Si activé, un secteur approximatif est envoyé à OpenStreetMap pendant le guidage. Indication non garantie : respecte la signalisation.",
+                                Modifier.padding(horizontal=8.dp,vertical=2.dp),style=MaterialTheme.typography.labelSmall,
+                                color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            HentPreferenceSwitch("Mode arrivée",display.arrivalMode,{model.display(display.copy(arrivalMode=it))})
+                        }
+                    }
+                    HentPreferenceDivider()
+                    HentPreferenceRow("bell","Notifications GPS","Réglages Android",{
+                        runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}
+                    })
+                    HentPreferenceDivider()
+                    HentPreferenceRow("info","À propos de la Bêta",NativeUpdates.displayVersion(context),info)
                 }
-                HorizontalDivider()
-                Text("Navigation",fontWeight=FontWeight.SemiBold)
-                Row(verticalAlignment=Alignment.CenterVertically){Text("Guidage vocal",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(!ui.muted,{model.toggleMute()})}
-                Row(verticalAlignment=Alignment.CenterVertically){Text("Vue 2D par défaut",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.flat,{model.display(display.copy(flat=it))})}
-                Row(verticalAlignment=Alignment.CenterVertically){Text("Limitations de vitesse (OSM)",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.speedLimit,{model.display(display.copy(speedLimit=it))})}
-                Text("Si activé, un secteur approximatif est envoyé à OpenStreetMap pendant le guidage. Indication non garantie : respecte la signalisation.",style=MaterialTheme.typography.labelSmall)
-                Row(verticalAlignment=Alignment.CenterVertically){Text("Mode arrivée",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium);Switch(display.arrivalMode,{model.display(display.copy(arrivalMode=it))})}
-                TextButton(onClick={runCatching{context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,context.packageName))}},modifier=Modifier.fillMaxWidth()){Text("Notifications GPS")}
-                TextButton(onClick=info,modifier=Modifier.fillMaxWidth()){Text("À propos de la Bêta")}
-                }
-                }
-                Button(onClick=close,modifier=Modifier.fillMaxWidth()){Text("Fermer")}
+                Button(onClick=close,modifier=Modifier.fillMaxWidth().height(46.dp)){Text("Fermer")}
             }
         }
     }

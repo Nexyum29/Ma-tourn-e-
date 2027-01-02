@@ -78,6 +78,18 @@ internal fun HentGlyph(name:String,modifier:Modifier=Modifier,color:Color=Materi
             "route"->{path(4f to 18f,10f to 18f,10f to 6f,20f to 6f);path(16f to 2f,20f to 6f,16f to 10f)}
             "drag"->{for(y in listOf(5f,12f,19f))for(x in listOf(9f,15f))drawCircle(color,1.35f*sx,p(x,y))}
             "cloud"->{val q=Path();q.moveTo(6*sx,18*sy);q.cubicTo(0f,18*sy,0f,10*sy,6*sx,9*sy);q.cubicTo(7*sx,1*sy,16*sx,2*sy,18*sx,9*sy);q.cubicTo(24*sx,9*sy,25*sx,18*sy,18*sx,18*sy);q.close();drawPath(q,color,style=Stroke(1.8f*sx,join=StrokeJoin.Round))}
+            "person"->{circle(12f,7f,4f);val q=Path();q.moveTo(4*sx,21*sy);q.cubicTo(4*sx,11*sy,20*sx,11*sy,20*sx,21*sy);drawPath(q,color,style=Stroke(1.85f*sx,cap=StrokeCap.Round))}
+            "map"->{path(2f to 5f,8f to 2f,16f to 5f,22f to 2f,22f to 19f,16f to 22f,8f to 19f,2f to 22f,closed=true);line(8f,2f,8f,19f);line(16f,5f,16f,22f)}
+            "history"->{drawArc(color,-140f,285f,false,p(3f,3f),Size(18*sx,18*sy),style=Stroke(1.85f*sx,cap=StrokeCap.Round));path(3f to 3f,3f to 9f,9f to 9f);path(12f to 7f,12f to 12f,16f to 15f)}
+            "stats"->{path(3f to 3f,3f to 21f,21f to 21f);line(8f,17f,8f,12f);line(13f,17f,13f,7f);line(18f,17f,18f,4f)}
+            "download"->{path(12f to 3f,12f to 15f);path(7f to 10f,12f to 15f,17f to 10f);path(3f to 16f,3f to 21f,21f to 21f,21f to 16f)}
+            "info"->{circle(12f,12f,9f);line(12f,11f,12f,17f);drawCircle(color,1.1f*sx,p(12f,7f))}
+            "theme"->{circle(12f,12f,9f);val q=Path();q.moveTo(12*sx,3*sy);q.arcTo(androidx.compose.ui.geometry.Rect(3*sx,3*sy,21*sx,21*sy),-90f,180f,false);q.close();drawPath(q,color)}
+            "bell"->{path(4f to 17f,6f to 14f,6f to 9f,8f to 5f,12f to 3f,16f to 5f,18f to 9f,18f to 14f,20f to 17f,closed=true);drawArc(color,0f,180f,false,p(9f,17f),Size(6*sx,5*sy),style=Stroke(1.85f*sx))}
+            "backup"->{path(3f to 4f,17f to 4f,21f to 8f,21f to 21f,3f to 21f,closed=true);path(7f to 4f,7f to 10f,16f to 10f,16f to 4f);path(7f to 21f,7f to 15f,17f to 15f,17f to 21f)}
+            "logout"->{path(12f to 3f,4f to 3f,4f to 21f,12f to 21f);line(10f,12f,21f,12f);path(16f to 7f,21f to 12f,16f to 17f)}
+            "down"->path(5f to 9f,12f to 16f,19f to 9f)
+            "up"->path(5f to 15f,12f to 8f,19f to 15f)
             "settings"->{circle(12f,12f,5f);circle(12f,12f,9f);for(i in 0..7){val a=i*PI/4;line((12+9*cos(a)).toFloat(),(12+9*sin(a)).toFloat(),(12+11*cos(a)).toFloat(),(12+11*sin(a)).toFloat())}}
             else->{path(12f to 3f,12f to 21f)}
         }
@@ -92,6 +104,42 @@ internal fun HentIconButton(name:String,description:String,onClick:()->Unit,modi
         contentColor=if(active)scheme.onPrimary else if(enabled)scheme.onSurface else scheme.onSurface.copy(alpha=.35f),
         border=androidx.compose.foundation.BorderStroke(1.dp,scheme.outline),shadowElevation=3.dp){
         Box(contentAlignment=Alignment.Center){HentGlyph(name,color=LocalContentColor.current)}
+    }
+}
+
+/** Common compact preference row used by the account, drawer and app settings. */
+@Composable
+internal fun HentPreferenceRow(icon:String,label:String,detail:String="",onClick:()->Unit,
+    modifier:Modifier=Modifier,enabled:Boolean=true,expanded:Boolean?=null,destructive:Boolean=false){
+    val scheme=MaterialTheme.colorScheme
+    val accent=if(destructive)scheme.error else scheme.primary
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+        .padding(horizontal=8.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+            .background(if(destructive)scheme.errorContainer else scheme.surfaceVariant),contentAlignment=Alignment.Center){
+            HentGlyph(icon,Modifier.size(21.dp),if(enabled)accent else accent.copy(alpha=.45f))
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Text(label,style=MaterialTheme.typography.bodyLarge,fontWeight=FontWeight.SemiBold,
+                color=if(destructive)scheme.error else scheme.onSurface,maxLines=2,overflow=TextOverflow.Ellipsis)
+            if(detail.isNotBlank())Text(detail,style=MaterialTheme.typography.bodySmall,
+                color=scheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+        }
+        HentGlyph(if(expanded==null)"chevron"else if(expanded)"up"else"down",Modifier.size(17.dp),scheme.onSurfaceVariant)
+    }
+}
+@Composable
+internal fun HentPreferenceDivider(){
+    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.45f))
+}
+@Composable
+internal fun HentPreferenceSwitch(label:String,checked:Boolean,onChange:(Boolean)->Unit,enabled:Boolean=true){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=8.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(label,Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
+        Switch(checked,onChange,enabled=enabled,modifier=Modifier.semantics{contentDescription=label})
     }
 }
 
@@ -350,20 +398,22 @@ internal fun HentMenu(account:AccountUi,close:()->Unit,onAccount:()->Unit,onSett
                 Column(Modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically){
                         HentIconButton("back","Retour à la carte",{dismiss(close)})
-                        Spacer(Modifier.weight(1f));Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
+                        Spacer(Modifier.weight(1f))
+                        // The original asset has a broad white margin: crop the margin
+                        // inside a larger fixed logo box, without changing its aspect ratio.
+                        Box(Modifier.size(78.dp).clip(RoundedCornerShape(12.dp)).testTag("drawer-brand-logo"),contentAlignment=Alignment.Center){
+                            Image(painterResource(R.drawable.hent_logo),"Hent Mat",Modifier.fillMaxSize().graphicsLayer{scaleX=1.48f;scaleY=1.48f})
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(account.firstName.ifBlank{if(account.email!=null)"Mon compte"else"Hent Mat"},fontSize=24.sp,fontWeight=FontWeight.Bold)
                     Text(account.email?:"Connexion et sauvegarde",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     HorizontalDivider()
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(3.dp)){
-                    listOf("Mon compte" to onAccount,"Paramètres" to onSettings,"Historique" to onHistory,"Statistiques" to onStats,"Mise à jour" to onUpdate,"À propos" to onAbout).forEach{(label,action)->
-                        Surface(onClick={dismiss(action)},modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surface,shape=RoundedCornerShape(11.dp)){
-                            Row(Modifier.padding(vertical=14.dp,horizontal=5.dp),verticalAlignment=Alignment.CenterVertically){
-                                Text(label,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
-                                HentGlyph("chevron",Modifier.size(18.dp))
-                            }
-                        }
+                    listOf(Triple("person","Mon compte",onAccount),Triple("settings","Paramètres",onSettings),
+                        Triple("history","Historique",onHistory),Triple("stats","Statistiques",onStats),
+                        Triple("download","Mise à jour",onUpdate),Triple("info","À propos",onAbout)).forEach{(icon,label,action)->
+                        HentPreferenceRow(icon,label,onClick={dismiss(action)},modifier=Modifier.testTag("drawer-$icon"))
                     }
                     }
                     Button(onClick={dismiss(onNew)},modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(13.dp)){Text("+  Créer une tournée")}

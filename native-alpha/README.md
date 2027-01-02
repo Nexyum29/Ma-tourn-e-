@@ -138,3 +138,9 @@ Animation native Hent Mat au démarrage (plafonnée pour ne pas bloquer l'accès
 - Conserve les favoris, entrées mémorisées, attribution OSM, et les alias au fil des réponses successives. Aucun arrêt déjà ajouté n'est supprimé.
 - Réglages de tournée en cinq lignes : départ, arrivée, durée +/- par arrêt, secteur et autres réglages (couleurs, codes, zones, archivage). Un clic ouvre les choix de départ/arrivée, et le secteur ouvre son sélecteur. Appliquer reste visible.
 - Ne pas réinitialiser une optimisation valide lorsqu'aucun réglage n'a changé.
+
+### V30 RC17 — compte, paramètres et identité visuelle
+- Menu latéral : logo de 78 dp avec marge interne recadrée, icônes cohérentes.
+- Mon compte : profil, modification du prénom, synchronisation et sauvegardes repliables, déconnexion avec confirmation. Connexion Google/e-mail et protections Firebase inchangées.
+- Paramètres d'application : apparence, carte, navigation, notifications et à propos. Les réglages principaux restent visibles ; carte et navigation se déplient sur demande. Retour depuis les thèmes vers les paramètres.
+- Aucun changement des paramètres de tournée, du routage, ni de la signature.
