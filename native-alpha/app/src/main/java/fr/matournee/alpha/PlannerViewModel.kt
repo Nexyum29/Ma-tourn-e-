@@ -196,6 +196,8 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastPrepAttempt=0L
     private var lastPrepInput:TourInput?=null
     private var prepRetryAfter=0L
+    private var prepServerLimited=false
+    private var lastPrepSettled=false
     private var loadedPreparation=true
     fun plannerVisible(value:Boolean){
         plannerVisible=value
@@ -209,7 +211,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
     private fun prepareLoadedTour(){
         stopPreparation()
         // Restart the debounce, not the rolling network request budget/backoff.
-        loadedPreparation=true;lastPrepInput=null;lastPrepAttempt=0L
+        loadedPreparation=true;lastPrepInput=null;lastPrepAttempt=0L;lastPrepSettled=false
         startPreparation()
     }
     private fun startPreparation(){
@@ -244,29 +246,39 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update{it.copy(preparedCount=0,preparationHint="Préparée · départ à vérifier")}
                     continue
                 }
-                val decision=PreparationLaunchPolicy.decide(loadedPreparation,lastPrepInput?.sameStops(input)==true,
-                    lastPrepAttempt,changedAt,now,prepRetryAfter,preparationBudget.available())
+                val settled=PreparationLaunchPolicy.settled(loadedPreparation,now-changedAt)
+                val reserve=PreparationLaunchPolicy.reserve(settled)
+                val newlySettled=settled&&!lastPrepSettled
+                val decision=PreparationLaunchPolicy.decide(settled,lastPrepInput?.sameStops(input)==true,
+                    if(newlySettled)0L else lastPrepAttempt,changedAt,now,prepRetryAfter,preparationBudget.available(reserve))
                 if(decision!=PreparationLaunchPolicy.Decision.START){
                     val hint=when(decision){
-                        PreparationLaunchPolicy.Decision.NETWORK_LIMIT->"Préparation en pause · limite réseau"
-                        PreparationLaunchPolicy.Decision.RETRY->"Préparation · nouvelle tentative en attente"
+                        PreparationLaunchPolicy.Decision.NETWORK_LIMIT->{
+                            if(!settled)"Préparation · réserve pour la tournée complète"
+                            else{
+                                val seconds=((preparationBudget.untilAvailableMs()+999)/1000).coerceAtLeast(1)
+                                "Préparation partielle · prochain lot dans ${seconds} s"
+                            }
+                        }
+                        PreparationLaunchPolicy.Decision.RETRY->if(prepServerLimited)"Serveur routier temporairement limité · reprise automatique"else"Préparation · nouvelle tentative en attente"
                         PreparationLaunchPolicy.Decision.COOLDOWN->"Préparation · portions en attente"
                         else->"Préparation de la tournée…"
                     }
                     _ui.update{it.copy(preparedCount=0,preparationHint=hint)}
                     continue
                 }
-                lastPrepInput=input;lastPrepAttempt=now
-                val limit=PreparationLaunchPolicy.batchLimit(loadedPreparation)
+                lastPrepInput=input;lastPrepAttempt=now;lastPrepSettled=settled
+                val limit=PreparationLaunchPolicy.batchLimit(settled)
                 var used=0
                 _ui.update{it.copy(preparing=true,preparedCount=0,preparationHint="Préparation de la tournée…")}
                 try{
                     val solution=calculateTour(input,rows,minuteNow(),true,{
-                        if(used>=limit||!preparationBudget.take())throw PreparationPaused()
+                        if(used>=limit||!preparationBudget.take(reserve))throw PreparationPaused()
                         used++
                     }){message->
                         if(generation==preparationGeneration)_ui.update{it.copy(preparationHint=message.replace("Optimisation en cours","Préparation"))}
                     }
+                    prepServerLimited=false
                     val currentRows=stops.value.filter{it.status=="pending"}
                     val currentOrigin=_ui.value.departure?.point?:recent(latestFix)?.point
                     if(generation==preparationGeneration&&currentOrigin!=null&&
@@ -280,8 +292,10 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                     }else if(generation==preparationGeneration)_ui.update{it.copy(preparationHint="Préparation de la tournée…")}
                 }catch(e:CancellationException){throw e}
                 catch(_:PreparationPaused){if(generation==preparationGeneration)_ui.update{it.copy(preparationHint="Préparation partielle · suite en attente")}}
-                catch(_:Exception){if(generation==preparationGeneration){prepRetryAfter=SystemClock.elapsedRealtime()+60_000
-                    _ui.update{it.copy(preparationHint="Préparation · nouvelle tentative en attente")}}}
+                catch(e:Exception){if(generation==preparationGeneration){
+                    prepRetryAfter=maxOf(SystemClock.elapsedRealtime()+60_000,(e as? RoutingFailure)?.retryAtElapsed?:0L)
+                    prepServerLimited=e is RoutingFailure&&e.status==429
+                    _ui.update{it.copy(preparationHint=if(prepServerLimited)"Serveur routier temporairement limité · reprise automatique"else"Préparation · nouvelle tentative en attente")}}}
                 finally{if(generation==preparationGeneration)_ui.update{it.copy(preparing=false)}}
             }
         }
@@ -315,7 +329,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
             val current=evaluate(previous.order,previous.route)
             val competitor=previous.otherOrder?.let{o->previous.otherRoute?.let{r->evaluate(o,r)}}
             if(competitor!=null&&TourEngine.better(competitor,current)){
-                return TourSolution(input,previous.otherOrder!!,previous.otherRoute!!,competitor,depart,now,previous.route,current,previous.order)
+                return TourSolution(input,previous.otherOrder!!,previous.otherRoute!!,competitor,depart,previous.at,previous.route,current,previous.order)
             }
             return previous.copy(input=input,schedule=current,departure=depart,otherSchedule=competitor)
         }
@@ -354,7 +368,14 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         var fullyCompared=true
         val alternative=if(alternativeOrder!=null&&alternativeOrder!=proposed){
             progress("Vérification d’un ordre routier alternatif…")
-            try{verify(alternativeOrder)}catch(e:CancellationException){throw e}catch(e:PreparationPaused){throw e}catch(e:RoutingFailure){
+            try{verify(alternativeOrder)}catch(e:CancellationException){throw e}catch(e:PreparationPaused){
+                // If the first order is fully measured, preserve it as partial
+                // instead of throwing away that solution when the optional
+                // comparison runs out of the speculative allowance.
+                if(proposal==null)throw e
+                fullyCompared=false
+                null
+            }catch(e:RoutingFailure){
                 if(preparing&&e.status==429)throw e
                 if(proposal==null)throw e
                 fullyCompared=false

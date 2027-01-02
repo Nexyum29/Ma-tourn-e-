@@ -63,8 +63,19 @@ internal object RouteChoice {
 }
 internal data class RouteMatrix(val minutes: Array<DoubleArray>, val meters: Array<DoubleArray>)
 internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true,val comparisonMeters:Double?=null,val comparisonMinutes:Double?=null,val optimizationMs:Long?=null,val verificationBatches:Int?=null,val reusedPreparation:Boolean=false)
-internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null):Exception(messageSafe)
+internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null,val retryAtElapsed:Long=0L):Exception(messageSafe)
 
+/** Honor both HTTP Retry-After formats. The local preparation allowance
+ * does not alter or reset this provider cooldown, including on manual optimize. */
+internal object RoutingRetryPolicy{
+    fun delayMs(header:String?,wallNow:Long):Long{
+        val value=header?.trim().orEmpty()
+        val seconds=value.toLongOrNull()?.takeIf{it>=0}
+        if(seconds!=null)return (seconds.coerceAtMost(Long.MAX_VALUE/2000)*1000).coerceAtLeast(2000)
+        val date=runCatching{java.time.ZonedDateTime.parse(value,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()}.getOrNull()
+        return if(date==null)10_000L else (date-wallNow).coerceAtLeast(2000)
+    }
+}
 /** All displayed paths, guidance instructions and times are from the IGN road
  * service, not straight-line estimates. Local distances are used ONLY for
  * proposing orders until a dedicated all-pairs routing server is available. */
@@ -78,7 +89,7 @@ internal object Routing {
         require(p.valid);return String.format(Locale.US,"%.6f,%.6f",p.longitude,p.latitude)
     }
     private fun encParam(v:String)=URLEncoder.encode(v,"UTF-8")
-    private suspend fun call(points:List<GeoPoint>,steps:Boolean,optimization:String,resource:String,quick:Boolean=false):JSONObject=withContext(Dispatchers.IO){
+    private suspend fun call(points:List<GeoPoint>,steps:Boolean,optimization:String,resource:String,quick:Boolean=false,onRequest:()->Unit={}):JSONObject=withContext(Dispatchers.IO){
         require(points.size in 2..12&&points.all{it.valid})
         val params=linkedMapOf("resource" to resource,"start" to coordinate(points.first()),"end" to coordinate(points.last()),"profile" to "car","optimization" to optimization,"geometryFormat" to "geojson","getSteps" to steps.toString(),"distanceUnit" to "meter","timeUnit" to "second","crs" to "EPSG:4326")
         // Bounded multi-waypoint requests, documented POST body. The IGN API
@@ -87,8 +98,10 @@ internal object Routing {
         val body=if(points.size>2)JSONObject().apply{params.forEach{(k,v)->put(k,if(k=="getSteps")steps else v)};put("intermediates",JSONArray(points.drop(1).dropLast(1).map(::coordinate)))}.toString()else null
         requestLock.withLock{
             val now=android.os.SystemClock.elapsedRealtime()
-            if(rateUntil>now)throw RoutingFailure("Service routier temporairement limité. Réessaie dans quelques instants.",429)
-            delay((lastRequestAt+300-now).coerceAtLeast(0));lastRequestAt=android.os.SystemClock.elapsedRealtime()
+            if(rateUntil>now)throw RoutingFailure("Service routier temporairement limité. Réessaie après la pause du serveur.",429,retryAtElapsed=rateUntil)
+            delay((lastRequestAt+300-now).coerceAtLeast(0))
+            currentCoroutineContext().ensureActive()
+            onRequest();lastRequestAt=android.os.SystemClock.elapsedRealtime()
         }
         val c=URL(url).openConnection() as HttpURLConnection
         try{
@@ -96,7 +109,15 @@ internal object Routing {
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","HentMat-Android/30.0-rc7")
             if(body!=null){c.requestMethod="POST";c.doOutput=true;c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}}
             val status=c.responseCode
-            if(status==429){requestLock.withLock{rateUntil=android.os.SystemClock.elapsedRealtime()+(c.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(2,120)?:10)*1000};throw RoutingFailure("Service routier temporairement limité. Réessaie dans quelques instants.",status)}
+            if(status==429){
+                val retry=requestLock.withLock{
+                    val at=android.os.SystemClock.elapsedRealtime()
+                    val hold=RoutingRetryPolicy.delayMs(c.getHeaderField("Retry-After"),System.currentTimeMillis())
+                    rateUntil=maxOf(rateUntil,at+hold.coerceAtMost(Long.MAX_VALUE-at))
+                    rateUntil
+                }
+                throw RoutingFailure("Service routier temporairement limité. Réessaie après la pause du serveur.",status,retryAtElapsed=retry)
+            }
             if(status !in 200..299)throw RoutingFailure(if(status in 400..499)"Aucun itinéraire routier disponible pour ces points (IGN $status)."else"Serveur routier IGN indisponible ($status).",status)
             val raw=c.inputStream.bufferedReader(Charsets.UTF_8).use{r->val out=StringBuilder();val buff=CharArray(8192);while(true){val n=r.read(buff);if(n<0)break;if(out.length+n>12_000_000)throw RoutingFailure("Itinéraire trop volumineux.",canSplit=points.size>2);out.append(buff,0,n)};out.toString()}
             JSONObject(raw)
@@ -161,15 +182,15 @@ internal object Routing {
     private val recentRoutes=object:LinkedHashMap<String,CachedRoute>(48,.75f,true){
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,CachedRoute>?)=size>48
     }
-    private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest",resource:String?=null,quick:Boolean=false):RoadRoute{
+    private suspend fun route(points:List<GeoPoint>,steps:Boolean,optimization:String="fastest",resource:String?=null,quick:Boolean=false,onRequest:()->Unit={}):RoadRoute{
         val key=points.joinToString(";"){String.format(Locale.US,"%.7f,%.7f",it.latitude,it.longitude)}+"|$steps|$optimization|${resource.orEmpty()}"
         synchronized(recentRoutes){recentRoutes[key]?.takeIf{android.os.SystemClock.elapsedRealtime()-it.at<300_000L}}?.let{return it.route}
-        val result=withContext(Dispatchers.IO){if(resource==null)uncachedRoute(points,steps,optimization,quick)else decodeIgn(call(points,steps,optimization,resource,quick),points.size-1,steps).copy(engine=resource)}
+        val result=withContext(Dispatchers.IO){if(resource==null)uncachedRoute(points,steps,optimization,quick,onRequest)else decodeIgn(call(points,steps,optimization,resource,quick,onRequest),points.size-1,steps).copy(engine=resource)}
         if(result.points.size<30_000)synchronized(recentRoutes){recentRoutes[key]=CachedRoute(result,android.os.SystemClock.elapsedRealtime())}
         return result
     }
-    private suspend fun uncachedRoute(points:List<GeoPoint>,steps:Boolean,optimization:String,quick:Boolean):RoadRoute{
-        try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm",quick),points.size-1,steps).copy(engine="bdtopo-osrm")}
+    private suspend fun uncachedRoute(points:List<GeoPoint>,steps:Boolean,optimization:String,quick:Boolean,onRequest:()->Unit):RoadRoute{
+        try{return decodeIgn(call(points,steps,optimization,"bdtopo-osrm",quick,onRequest),points.size-1,steps).copy(engine="bdtopo-osrm")}
         catch(e:CancellationException){throw e}catch(e:RoutingFailure){
             // Batch rejection: split first instead of repeating an identical
             // large request. For one real leg, try the other official engine.
@@ -177,7 +198,7 @@ internal object Routing {
             val splittable=e.canSplit||e.status in setOf(400,404,413,414,422)
             if(points.size>2&&splittable)throw e
             if(e.status in 400..499&&e.status !in setOf(400,404,422))throw e
-            return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla",quick),points.size-1,steps).copy(engine="bdtopo-valhalla")
+            return decodeIgn(call(points,steps,optimization,"bdtopo-valhalla",quick,onRequest),points.size-1,steps).copy(engine="bdtopo-valhalla")
         }
     }
     suspend fun leg(a:GeoPoint,b:GeoPoint):List<RoadRoute> = supervisorScope {
@@ -208,7 +229,10 @@ internal object Routing {
     }
     suspend fun tour(points:List<GeoPoint>,cache:TourRoadCache?=null,preparing:Boolean=false,beforeFetch:()->Unit={},progress:(String)->Unit):RoadRoute =
         assembleTour(points,progress,parallelism=if(preparing)1 else 2,cache=cache){ batch ->
-            beforeFetch();route(batch,false,quick=preparing)
+            // Cached requests cost no speculative allowance, even in the
+            // inner routing cache; actual fallback HTTP attempts cost one each.
+            if(preparing)route(batch,false,quick=true,onRequest=beforeFetch)
+            else{beforeFetch();route(batch,false)}
         }
 
     // A real batch may contain an inaccessible point or exceed an engine's

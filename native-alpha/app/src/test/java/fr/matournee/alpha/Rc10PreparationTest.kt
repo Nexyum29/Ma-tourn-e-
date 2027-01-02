@@ -91,7 +91,10 @@ class Rc10PreparationTest{
         val solution=TourSolution(input,listOf(0),r,schedule,480.0,100L)
         assertTrue(solution.reusableFor(input,480.5,200L))
         assertFalse(solution.reusableFor(input.copy(work=listOf(w[0].copy(latest=590))),480.5,200L))
-        assertFalse(solution.reusableFor(input,485.0,200L))
+        // Five minutes of clock drift without new waiting or late clients
+        // does not invalidate already verified roads.
+        assertTrue(solution.reusableFor(input,485.0,200L))
+        assertFalse(solution.reusableFor(input,495.0,200L))
         assertFalse(solution.reusableFor(input,480.0,700_000L))
         assertFalse(solution.reusableFor(input.copy(origin=a.copy(latitude=a.latitude+.01)),480.0,200L))
     }

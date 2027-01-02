@@ -58,11 +58,31 @@ internal class TourRoadCache(private val clock:()->Long,private val ttl:Long=900
     @Synchronized fun clear(){rows.clear();vertices=0}
 }
 internal class PreparationPaused:Exception("Préparation en pause")
+/** Local speculative-request allowance, not a provider quota. A bounded burst
+ * refills smoothly at the former long-term rate (42 per 30 minutes), rather
+ * than waiting for old requests to leave a 30-minute rolling window. */
 internal class PreparationBudget(private val clock:()->Long,private val limit:Int=42,private val window:Long=1_800_000L){
-    private val requests=ArrayDeque<Long>()
-    private fun prune(){val now=clock();while(requests.isNotEmpty()&&now-requests.first()>=window)requests.removeFirst()}
-    @Synchronized fun available():Boolean{prune();return requests.size<limit}
-    @Synchronized fun take():Boolean{prune();if(requests.size>=limit)return false;requests.addLast(clock());return true}
+    init{require(limit>0&&window>0)}
+    private var balance=limit.toDouble()
+    private var updatedAt=clock()
+    private fun refill(){
+        val now=clock()
+        if(now<=updatedAt)return
+        balance=minOf(limit.toDouble(),balance+(now-updatedAt).toDouble()*limit/window)
+        updatedAt=now
+    }
+    private fun threshold(reserve:Int)=reserve.coerceIn(0,limit-1)+1.0
+    @Synchronized fun available(reserve:Int=0):Boolean{
+        refill();return balance+1e-9>=threshold(reserve)
+    }
+    @Synchronized fun take(reserve:Int=0):Boolean{
+        refill();if(balance+1e-9<threshold(reserve))return false
+        balance=(balance-1).coerceAtLeast(0.0);return true
+    }
+    @Synchronized fun untilAvailableMs(reserve:Int=0):Long{
+        refill()
+        return kotlin.math.ceil(((threshold(reserve)-balance-1e-9).coerceAtLeast(0.0))*window/limit).toLong()
+    }
 }
 internal data class TourInput(val ids:List<Long>,val work:List<WorkStop>,val origin:GeoPoint,val end:GeoPoint?){
     val points get()=listOf(origin)+work.map{it.point}+listOfNotNull(end)
@@ -72,19 +92,38 @@ internal data class TourInput(val ids:List<Long>,val work:List<WorkStop>,val ori
 }
 internal data class TourSolution(val input:TourInput,val order:List<Int>,val route:RoadRoute,val schedule:Schedule,
     val departure:Double,val at:Long,val otherRoute:RoadRoute?=null,val otherSchedule:Schedule?=null,val otherOrder:List<Int>?=null,val fullyCompared:Boolean=true){
-    fun reusableFor(next:TourInput,departureNow:Double,now:Long):Boolean=
-        sameFreshInput(next,now)&&(!next.hasTimeConstraints||kotlin.math.abs(departureNow-departure)<1.0)
-    private fun sameFreshInput(next:TourInput,now:Long)=input.sameStops(next)&&now-at in 0..600_000L&&distanceMeters(input.origin,next.origin)<=35
+    fun reusableFor(next:TourInput,departureNow:Double,now:Long):Boolean{
+        if(!input.sameStops(next)||now-at !in 0..600_000L||distanceMeters(input.origin,next.origin)>35)return false
+        if(!next.hasTimeConstraints)return true
+        val shift=kotlin.math.abs(departureNow-departure)
+        if(shift<1.0)return true
+        // The minute ticking over is not a change to the client constraints.
+        // Re-evaluate the exact verified roads; keep the order only when the
+        // new departure does not produce new missed windows or a closure wait.
+        if(shift>10.0)return false
+        fun stillGood(order:List<Int>,route:RoadRoute,old:Schedule):Boolean{
+            val updated=TourEngine.evaluate(order,Routing.verifiedMatrix(order,route,input.points.size,input.returnIndex),input.work,departureNow,input.returnIndex,false)
+            return updated.feasible&&updated.lateCount<=old.lateCount&&updated.lateMinutes<=old.lateMinutes+1e-6&&updated.wait<=old.wait+1.0
+        }
+        // Compare both previously measured orders at the new clock. A still
+        // compatible alternative can become the preferred order at validation.
+        return stillGood(order,route,schedule)||
+            (otherOrder!=null&&otherRoute!=null&&otherSchedule!=null&&stillGood(otherOrder,otherRoute,otherSchedule))
+    }
+
 }
 
-/** A restored, already complete list should not wait for the address-entry debounce.
- * Both modes retain the same rolling quota and retry backoff. */
+/** A loaded list starts immediately. During successive edits, reserve enough
+ * of the local allowance for the full tour once the list has settled. */
 internal object PreparationLaunchPolicy{
     enum class Decision{START,DEBOUNCE,COOLDOWN,RETRY,NETWORK_LIMIT}
+    const val SETTLE_MS=15_000L
+    fun settled(loaded:Boolean,quietMs:Long)=loaded||quietMs>=SETTLE_MS
+    fun reserve(settled:Boolean)=if(settled)0 else 24
     fun batchLimit(loaded:Boolean)=if(loaded)42 else 8
     fun decide(loaded:Boolean,sameStops:Boolean,lastAttempt:Long,changedAt:Long,now:Long,retryAfter:Long,available:Boolean):Decision{
-        if(!available)return Decision.NETWORK_LIMIT
         if(now<retryAfter)return Decision.RETRY
+        if(!available)return Decision.NETWORK_LIMIT
         if(lastAttempt>0&&now-lastAttempt<(if(sameStops)25_000L else 15_000L))return Decision.COOLDOWN
         if(!(loaded&&lastAttempt==0L)&&now-changedAt<3400&&(lastAttempt==0L||now-lastAttempt<18_000))return Decision.DEBOUNCE
         return Decision.START
