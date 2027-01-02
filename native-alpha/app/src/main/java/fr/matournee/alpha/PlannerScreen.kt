@@ -195,6 +195,8 @@ internal fun PlannerScreen(
               if(dragHeight==null){kotlinx.coroutines.delay(240);map.setViewportPadding(with(density){anchor.roundToPx()})}
           }
           BoxWithConstraints(Modifier.fillMaxWidth().height((budget-panelHeight).coerceAtLeast(70.dp))) {
+                val routeBadgeHeight=with(density){maxHeight.roundToPx()}
+                SideEffect{map.setRouteBadgeHeight(routeBadgeHeight)}
                 androidx.compose.animation.AnimatedVisibility(guidance==null,Modifier.align(Alignment.TopCenter),enter=fadeIn()+slideInVertically{ -it/3 },exit=fadeOut()+slideOutVertically{ -it/3 }){
                     HomeHeader(account,{menuOpen=true},{accountOpen=true})
                 }
@@ -295,9 +297,12 @@ internal fun PlannerScreen(
                         else {
                             NavigationPanel(guidance,stops,fix,ui,model,nearArrival,notificationsAllowed,entranceReady,add=::openSearch,
                                 optimize={if(location.fresh()==null)recenter();model.optimize(location.fresh(),true)})
-                            if(navLevel>0)StopList(stops.filter{it.status=="pending"},{model.select(it.id)},active=guidance.targetId,
-                                modifier=Modifier.weight(1f),numberedStops=stops)
-                            else Spacer(Modifier.weight(1f))
+                            if(navLevel>0){
+                                val now=java.time.LocalTime.now().let{it.hour*60.0+it.minute+it.second/60.0}
+                                val arrivals=NavigationArrivals.predict(stops,guidance.targetId,NavigationArrivals.remaining(guidance),now,ui.defaultService,ui.navigationForecast)
+                                StopList(stops.filter{it.status=="pending"},{model.select(it.id)},active=guidance.targetId,
+                                    modifier=Modifier.weight(1f),numberedStops=stops,liveArrivals=arrivals)
+                            }else Spacer(Modifier.weight(1f))
                         }
                     }
                 }else HomeTourSheet(stops,ui,sheetLevel,{sheetLevel=it},
@@ -363,7 +368,7 @@ internal fun PlannerScreen(
     if(editing!=null)ConstraintDialog(editing,model,close={constraintId=null})
     if (infoOpen) AlertDialog(onDismissRequest = { infoOpen = false },
         title = { Text("Hent Mat Native") },
-        text = { Text("V30 RC11 : préparation immédiate d’une tournée reprise, progression visible et trafic actualisé en navigation. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
+        text = { Text("V30 RC12 : heures estimées dans la liste GPS et écarts de temps sur les itinéraires bis. Comptes et sauvegardes V30 indépendants, import V29.3 en lecture seule. Ne pas utiliser pour une tournée réelle avant validation.") },
         confirmButton = { TextButton(onClick = { infoOpen = false }) { Text("Fermer") } })
     if (deleteId != null) AlertDialog(onDismissRequest = { deleteId = null }, title = { Text("Supprimer cet arrêt ?") },
         text = { Text("Cet arrêt sera retiré de la tournée de test.") },
@@ -595,7 +600,7 @@ private fun NavigationPanel(g:Guidance,stops:List<StopEntity>,fix:GpsFix?,ui:Pla
     val target=stops.firstOrNull{it.id==g.targetId}
     val remaining=stops.count{it.status=="pending"};val done=stops.size-remaining
     val p=g.progress;val r=g.route
-    val seconds=g.estimatedSeconds?:p?.providerRemainingSeconds?:if(p!=null&&r!=null&&r.distance>0)r.seconds*(p.remaining/r.distance).coerceIn(0.0,1.0)else null
+    val seconds=NavigationArrivals.remaining(g)
     val arrival=seconds?.let{delay->java.time.LocalTime.now().plusSeconds(delay.toLong()).let{formatClock(it.hour*60.0+it.minute)}}
     Row(verticalAlignment=Alignment.CenterVertically){
         Text("$done / ${stops.size} arrêts traités",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold)

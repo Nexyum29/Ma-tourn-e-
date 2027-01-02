@@ -23,6 +23,7 @@ internal data class PlannerUi(
     val results: List<Candidate> = emptyList(),
     val searchError: String? = null,
     val plan: PlannedTour? = null,
+    val navigationForecast:NavigationForecast?=null,
     val optimizing: String? = null,
     val preparing:Boolean=false,
     val preparedCount:Int=0,
@@ -523,7 +524,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
         if(!_ui.value.committing) {
             loadedPreparation=false
             stopPreparation()
-            optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null)};startPreparation()
+            optimizationJob?.cancel(); _ui.update{it.copy(plan=null,optimizing=null,navigationForecast=if(it.guidance!=null)it.navigationForecast else null)};startPreparation()
         }
     }
     fun startZone(){if(_ui.value.zones.size<12&&_ui.value.guidance==null&&!_ui.value.committing)_ui.update{it.copy(drawing=emptyList(),editingZone=null,selectedId=null,picking="stop")}}
@@ -698,7 +699,7 @@ internal class PlannerViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 prepared=solution
                 _ui.update{it.copy(plan=PlannedTour(ids,route,schedule,solution.otherSchedule?.drive?:Double.NaN,input.origin,input.end,
-                    comparisonMeters=savedMeters,comparisonMinutes=savedMinutes),optimizing=null,committing=false,preparedCount=0)}
+                    comparisonMeters=savedMeters,comparisonMinutes=savedMinutes),navigationForecast=NavigationForecast.from(ids,pending,route),optimizing=null,committing=false,preparedCount=0)}
                 if(_ui.value.guidance!=null)restartNavigation()
             }catch(e:CancellationException){throw e}catch(e:Exception){
                 if(revision==token)_ui.update{it.copy(optimizing=null,committing=false,notice=e.message?.takeIf{it.length<140}?:"Optimisation impossible. Les arrêts sont conservés.")}

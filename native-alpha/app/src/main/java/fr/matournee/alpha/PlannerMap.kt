@@ -199,6 +199,9 @@ internal class PlannerMap(
                     val feature=m.queryRenderedFeatures(pixel,"hent-postal-dot","hent-postal-label","hent-postal-fill").firstOrNull()
                     feature?.getStringProperty("code")?.let{onPostal(it);return@addOnMapClickListener true}
                 }
+                if(navigationRoutes.isNotEmpty())overlay.hitAlternative(pixel.x,pixel.y)?.let{idx->
+                    onAlternative(idx);return@addOnMapClickListener true
+                }
                 val index = overlay.hit(pixel.x, pixel.y)
                 val stop = index?.let { stopList.getOrNull(it) }
                 if (stop != null) { onStop(stop.id); true }
@@ -467,6 +470,7 @@ internal class PlannerMap(
     private fun drawRoutes(){
         val a=JSONArray();activeRoute?.let{a.put(lineFeature(it,activeIndex))}
         val b=JSONArray();navigationRoutes.forEachIndexed{i,r->if(i!=activeIndex)b.put(lineFeature(r,i))}
+        overlay.setRouteBadges(AlternativeBadges.badges(navigationRoutes,activeIndex))
         style?.getSourceAs<GeoJsonSource>("hent-beta-route")?.setGeoJson(collection(a))
         style?.getSourceAs<GeoJsonSource>("hent-beta-alt")?.setGeoJson(collection(b))
         val traffic=JSONArray()
@@ -498,6 +502,7 @@ internal class PlannerMap(
         val next=guidance?.following==true
         if(next!=following){following=next;if(next){forceCamera=true;scheduleFrame()}}
     }
+    fun setRouteBadgeHeight(height:Int){overlay.setRouteBadgeHeight(height)}
     private var viewportBottom=0
     fun setViewportPadding(bottom:Int){
         if(viewportBottom==bottom)return

@@ -19,7 +19,7 @@ internal data class WorkStop(
 )
 internal object TourEngine {
     internal fun rank(s: WorkStop) = s.zone * 3 + when(s.priority) { "first" -> 0; "last" -> 2; else -> 1 }
-    private fun serviceAt(arrival: Double, stop: WorkStop): Double {
+    internal fun serviceAt(arrival: Double, stop: WorkStop): Double {
         var t = max(arrival, stop.earliest?.toDouble() ?: arrival)
         if (stop.lunchClosed) {
             val noon = floor(t / 1440.0) * 1440.0 + 720.0

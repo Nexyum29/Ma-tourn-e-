@@ -183,7 +183,7 @@ internal fun SearchEntry(onClick:()->Unit,enabled:Boolean=true){
 @Composable
 internal fun StopList(
     stops:List<StopEntity>,onSelect:(StopEntity)->Unit,move:((Long,Long)->Unit)?=null,active:Long?=null,plan:PlannedTour?=null,
-    modifier:Modifier=Modifier,numberedStops:List<StopEntity> = stops
+    modifier:Modifier=Modifier,numberedStops:List<StopEntity> = stops,liveArrivals:Map<Long,ArrivalEstimate>?=null
 ){
     var query by rememberSaveable{mutableStateOf("")}
     val rows=remember(stops,query){stops.filter{query.isBlank()||SearchRank.normalize(it.label).contains(SearchRank.normalize(query))}}
@@ -233,7 +233,12 @@ internal fun StopList(
                                 Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
                                     val label=when(stop.status){"delivered"->"Effectué";"absent"->"Absent";else->if(stop.kind=="pickup")"Ramasse"else when(stop.priority){"first"->"Premier";"last"->"Dernier";else->"Livraison"}}
                                     Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp)
-                                    visits[stop.id]?.let{visit->Text("· "+formatClock(visit.arrival),color=if(visit.late>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp)}
+                                    if(liveArrivals!=null&&stop.status=="pending"){
+                                        val arrival=liveArrivals[stop.id]
+                                        Text("· Arrivée "+(arrival?.let{formatClock(it.minute)}?:"—"),
+                                            color=if(arrival?.late==true)MaterialTheme.colorScheme.error else if(arrival!=null)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize=11.sp,fontWeight=if(arrival!=null)FontWeight.SemiBold else FontWeight.Normal)
+                                    }else visits[stop.id]?.let{visit->Text("· "+formatClock(visit.arrival),color=if(visit.late>0)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=11.sp)}
                                 }
                             }
                         }

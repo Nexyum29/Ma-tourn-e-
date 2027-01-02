@@ -36,6 +36,19 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     }
     private var stops = emptyList<Stop>()
     private var hits = emptyList<Hit>()
+    private data class RouteBadge(val index:Int,val label:String,val faster:Boolean,val anchors:List<LatLng>)
+    private var routeBadges=emptyList<RouteBadge>()
+    private var routeHits=emptyList<Pair<Int,RectF>>()
+    private var routeBadgeHeight=0
+    fun setRouteBadges(items:List<AlternativeBadges.Badge>){
+        routeBadges=items.map{RouteBadge(it.index,it.label,it.faster,it.anchors.map{p->LatLng(p.latitude,p.longitude)})}
+        routeHits=emptyList();invalidate()
+    }
+    fun setRouteBadgeHeight(height:Int){
+        if(routeBadgeHeight!=height){routeBadgeHeight=height;routeHits=emptyList();frame()}
+    }
+    fun hitAlternative(x:Float,y:Float):Int?=
+        routeHits.lastOrNull{(_,r)->x>=r.left-4*dp&&x<=r.right+4*dp&&y>=r.top-4*dp&&y<=r.bottom+4*dp}?.first
     private var area = RectF()
     private var blocked = emptyList<RectF>()
     private var mode = "numbers-only"
@@ -194,6 +207,40 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
                 canvas.drawText(text,r.centerX(),r.centerY()-(paint.ascent()+paint.descent())/2,paint)
             }
         }
+        // One selectable comparison bubble per visible distinct alternative.
+        // Leave the guidance banner, floating controls and delivery panel clear.
+        val drawnRoutes=ArrayList<Pair<Int,RectF>>()
+        if(navigation&&routeBadges.isNotEmpty()){
+            val bottom=min(viewport.bottom,routeBadgeHeight.toFloat())-38*dp
+            val safe=RectF(viewport.left+8*dp,viewport.top+112*dp,viewport.right-58*dp,bottom)
+            if(safe.width()>70*dp&&safe.height()>36*dp){
+                for(badge in routeBadges){
+                    paint.textSize=13*dp
+                    val w=max(64*dp,paint.measureText(badge.label)+22*dp);val h=30*dp
+                    val choice=badge.anchors.mapNotNull{anchor->
+                        val point=projection.toScreenLocation(anchor)
+                        if(!point.x.isFinite()||!point.y.isFinite()||!safe.contains(point.x,point.y))return@mapNotNull null
+                        val box=rect(point.x,point.y-h/2-9*dp,w,h)
+                        if(!safe.contains(box)||occupied.hasOverlap(box,5*dp)||blocked.any{overlaps(box,it,4*dp)})null
+                        else point to box
+                    }.minByOrNull{(point,_)->hypot(point.x-safe.centerX(),point.y-safe.centerY())}
+                    if(choice!=null){
+                        val (point,box)=choice
+                        val accent=if(badge.faster)Color.rgb(19,119,76)else Color.rgb(38,88,133)
+                        paint.style=Paint.Style.STROKE;paint.strokeWidth=2*dp;paint.color=accent
+                        canvas.drawLine(point.x,point.y,box.centerX(),box.bottom,paint)
+                        paint.style=Paint.Style.FILL;paint.color=Color.WHITE
+                        canvas.drawRoundRect(box,9*dp,9*dp,paint)
+                        paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f*dp;paint.color=accent
+                        canvas.drawRoundRect(box,9*dp,9*dp,paint)
+                        paint.style=Paint.Style.FILL;paint.color=accent
+                        canvas.drawText(badge.label,box.centerX(),box.centerY()-(paint.ascent()+paint.descent())/2,paint)
+                        occupied.add(box);drawnRoutes.add(badge.index to box)
+                    }
+                }
+            }
+        }
+        routeHits=drawnRoutes
         // Native vehicle arrow, scaled with zoom. Rotate against the actual
         // projected direction, including map bearing and perspective.
         if(navigation)vehiclePosition?.let{v->
