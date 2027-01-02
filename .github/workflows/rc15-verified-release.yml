@@ -1,0 +1,95 @@
+name: RC15 — publish signed tested prerelease
+on:
+  push:
+    branches: [v30-rc8-staging]
+    paths: ['.github/workflows/rc15-verified-release.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish-verified-rc15:
+    if: github.ref == 'refs/heads/v30-rc8-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require successful completion of the exact pilot build and device tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch 53284836349 --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+          gh run view 53284836349 --repo "$GITHUB_REPOSITORY" --json headSha,status,conclusion --jq '.headSha + " " + .status + " " + .conclusion' | grep -Fx 'ad470d7cedd745a4f6a9328d684a784ade187900 completed success' 
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm exact Android source from the validated RC15 build
+        run: git diff --exit-code ad470d7cedd745a4f6a9328d684a784ade187900 HEAD -- native-alpha/
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-V30-RC81-staging
+          run-id: 53284836349
+          github-token: ${{ github.token }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: HentMat-RC7-Geodata
+          run-id: 53284836349
+          github-token: ${{ github.token }}
+          path: dist/geodata
+      - uses: actions/download-artifact@v4
+        with:
+          name: Native-Beta-Device-Tests
+          run-id: 53284836349
+          github-token: ${{ github.token }}
+          path: checks/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: Native-Alpha-Test-Results
+          run-id: 53284836349
+          github-token: ${{ github.token }}
+          path: checks/unit
+      - name: Verify the actual test reports
+        run: |
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          def verified(directory, expected):
+              files=list(pathlib.Path(directory).rglob('*.xml'))
+              assert files, f'No test report: {directory}'
+              cases=[]
+              for p in files:
+                  root=ET.parse(p).getroot()
+                  assert not list(root.iter('failure')) and not list(root.iter('error')) and not list(root.iter('skipped')), p
+                  cases.extend(c.attrib.get('name','') for c in root.iter('testcase'))
+              for name in expected:
+                  assert any(name in c for c in cases), (name,cases)
+              print(directory, len(cases), 'passed tests')
+              return len(cases)
+          assert verified('checks/android', ['liveProviderRouteContract','relayHttpDiagnostic','liveRouteDecode','incompleteTrafficNotInvented','professionalSearchFiltersSector','regionalGuidanceReturnsSortedRealRoutes','regionalCatalogueAndPostalShapes','madeleineBusinessAndAddress','homeMenuSearchAndStatsAreReachable','restoredArchiveIsObservedBeforePreparation','nativePinStaysSelectableAfterCameraPan']) >= 29
+          assert verified('checks/unit', ['motionDoesNotJumpOrExtrapolate','remainingTimeUsesSegmentSpeeds','routeChoicePrefersActualProviderTimeAndDoesNotInventAlternatives','roadRefinementAvoidsMeasuredDetourAndKeepsAllStops','stationaryGpsNoiseDoesNotMoveTheVehicle','rc9RenderBudgetPreservesMovingFramesAndLimitsHeat','arrivalNeedsFreshAccurateSlowGpsAndNoLongDetour','liveTrafficEstimateRemainsCloseToProviderTime','preparedHundredStopsReuseExactRoadBatches','cacheKeepsDirectionsAndRejectsIncompleteRoute','preparationBudgetIsBoundedAndRecovers','preparationCannotReuseChangedConstraintsOrOldDeparture','sharedAddressKeepsAllDistinctCustomers','refreshTrafficOnlyWhileCruisingAndWithinBudget','rememberedEntranceIsExplicitAndMatchesOnlySameCustomer','restoredTourStartsWithoutEntryDebounceAndRespectsQuota','restoredHundredStopTourCanPrepareInOneBoundedPass','liveArrivalForecastIncludesServiceAndLunchAndSurvivesDelivery','arrivalForecastDoesNotInventChangedOrMissingRoadLinks','liveRemainingUsesProviderAndRejectsMissingProgress','alternativeBadgeUsesSignedComparableTimesAndDistinctGeometry','stationaryGpsNoiseReusesTheExactVerifiedDeparture','duplicatePinOffsetsDoNotChangeWithCameraOrManualTourOrder','gestureRenderBudgetReturnsToNormalAndHonorsThermalLimits','speculativeBudgetRefillsOneLotWithoutThirtyMinuteCliff','editingReserveLeavesEnoughForLoadedHundredStopTour','interruptedPreparationResumesUsingVerifiedRoadBatches','safeClockDriftReusesRoadsButLunchOrNewLateClientInvalidates','actualProviderRetryAfterIsNeverShortenedByLocalBudget','changingListDoesNotRestartLongCooldown','editDuringHttpKeepsCompletedBatchAndStopsObsoletePass','manualOptimizationJoinsOnlyMatchingCurrentPreparation','incrementalOrderPreservesEveryCustomerAndPriority','backgroundRetryRemainsBoundedAndFast']) >= 66
+          PY
+      - name: Verify the APK certificate and version before publishing
+        run: |
+          APK=dist/HentMat-V30-RC81-staging.apk
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --print-certs "$APK" | tee certs.txt
+          grep -qi 0cc3f5785ca5aa4f7023316153f74b38508fff53ca8c2fac0e21853ff461d9b9 certs.txt
+          "$TOOLS/aapt" dump badging "$APK" > apk.txt
+          head -1 apk.txt
+          grep -q "name='fr.matournee.app.nativealpha'" apk.txt
+          grep -q "versionCode='25'" apk.txt
+          grep -q "versionName='30.0-rc15'" apk.txt
+          unzip -l "$APK" | grep "assets/osm-index.bin"
+          unzip -l "$APK" | grep "assets/postal-areas.bin"
+          sha256sum "$APK"
+          cp "$APK" dist/HentMat-Native.apk
+      - name: Publish RC15 prerelease, retaining previous releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view native-v30-build25 >/dev/null 2>&1; then
+            echo "RC15 already exists; verify manually instead of overwriting."
+            exit 1
+          fi
+          gh release create native-v30-build25 dist/HentMat-Native.apk dist/geodata/osm-poi.json.gz dist/geodata/postal-areas.json.gz dist/geodata/geodata-attribution.txt \
+            --target ad470d7cedd745a4f6a9328d684a784ade187900 --title "Hent Mat V30 RC15 — préparation continue" --prerelease --latest=false \
+            --notes "APK signé de validation terrain, issu du build 53284836349. Préparation continue pendant la saisie; réponse routière déjà en cours conservée, liste actualisée sans pause longue, reprise de la préparation lors du clic Optimiser, préparation provisoire des clients lorsque le GPS est indisponible. Réserve locale rechargée toutes les 5 secondes, pauses serveur respectées. Aucun changement de compte, de signature ou de relais TomTom. Le gain réel doit être confirmé lors des tests terrain."
+          gh release view native-v30-build25 --json url,assets --jq '{url,assets:[.assets[]|{name,url}]}'
