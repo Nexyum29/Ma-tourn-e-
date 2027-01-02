@@ -90,3 +90,25 @@ internal object PreparationLaunchPolicy{
         return Decision.START
     }
 }
+
+/** A plan is an overview, not the live GPS leg. Retain the already verified
+ * departure for stationary GPS noise only; navigation still uses a fresh fix. */
+internal object PreparedDeparturePolicy{
+    fun sameStationarySpot(planned:GeoPoint,fix:GpsFix?,ageMs:Long):Boolean{
+        if(fix==null||!FixPolicy.precise(ageMs,fix.accuracy)||fix.accuracy>35f)return false
+        val displacement=distanceMeters(planned,fix.point)
+        // Without a speed measurement retain only a tiny, accurate displacement.
+        // This is a planning overview; launch always uses the real current GPS fix.
+        val speed=fix.speed?:return fix.accuracy<=20f&&displacement<=minOf(8.0,fix.accuracy.toDouble())
+        if(!speed.isFinite()||speed<0f||speed>1.5f)return false
+        val radius=(fix.accuracy*1.5).coerceIn(8.0,25.0)
+        return displacement<=radius
+    }
+    fun reusableInput(solution:TourSolution?,requested:TourInput,departureNow:Double,now:Long,fix:GpsFix?,ageMs:Long,allowStationary:Boolean):TourInput?{
+        if(solution==null||!solution.fullyCompared||!solution.reusableFor(requested,departureNow,now))return null
+        if(solution.input.origin==requested.origin)return requested
+        if(allowStationary&&fix?.point==requested.origin&&sameStationarySpot(solution.input.origin,fix,ageMs))
+            return requested.copy(origin=solution.input.origin)
+        return null
+    }
+}

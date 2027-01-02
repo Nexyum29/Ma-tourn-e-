@@ -62,7 +62,7 @@ internal object RouteChoice {
     }
 }
 internal data class RouteMatrix(val minutes: Array<DoubleArray>, val meters: Array<DoubleArray>)
-internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true,val comparisonMeters:Double?=null,val comparisonMinutes:Double?=null)
+internal data class PlannedTour(val order: List<Long>, val route: RoadRoute, val schedule: Schedule, val originalMinutes: Double, val departure: GeoPoint, val end: GeoPoint?,val estimatedOrder:Boolean=true,val comparisonMeters:Double?=null,val comparisonMinutes:Double?=null,val optimizationMs:Long?=null,val verificationBatches:Int?=null,val reusedPreparation:Boolean=false)
 internal class RoutingFailure(val messageSafe:String,val status:Int=0,val canSplit:Boolean=false,val legIndex:Int?=null):Exception(messageSafe)
 
 /** All displayed paths, guidance instructions and times are from the IGN road

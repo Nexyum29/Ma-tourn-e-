@@ -64,6 +64,9 @@ internal class PlannerMap(
     private var displayPoint: GeoPoint? = null
     private var displayBearing: Float? = null
     private var navigation = false
+    private var manualGesture=false
+    private var nativePinsReady=false
+    private val nativePinImages=HashSet<String>()
     private var activeRoute: RoadRoute? = null
     private var navigationRoutes: List<RoadRoute> = emptyList()
     private var activeIndex = -1
@@ -85,7 +88,7 @@ internal class PlannerMap(
             (power?.currentThermalStatus?:0)>=android.os.PowerManager.THERMAL_STATUS_MODERATE)
         val severe=android.os.Build.VERSION.SDK_INT>=29&&
             (power?.currentThermalStatus?:0)>=android.os.PowerManager.THERMAL_STATUS_SEVERE
-        val cap=DrivingCamera.renderFps(navigation,fix?.speed,restricted,severe)
+        val cap=DrivingCamera.renderFps(navigation,fix?.speed,restricted,severe,manualGesture)
         if(cap!=maxRenderFps){maxRenderFps=cap;mapView.setMaximumFps(cap);overlay.setFrameInterval((1000L+cap-1)/cap)}
     }
     private fun frameInterval()=maxOf(DrivingCamera.frameIntervalMs(fix?.speed,restricted),
@@ -188,10 +191,16 @@ internal class PlannerMap(
             val zoom = restored?.getDouble("zoom", 11.5) ?: 11.5
             m.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).tilt(DrivingCamera.pitch(navigation,_flat.value)).bearing(0.0).build()
             m.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {following=false;onGesture()}
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    following=false;onGesture();manualGesture=true
+                    updateRenderBudget(android.os.SystemClock.uptimeMillis(),true)
+                }
             }
-            m.addOnCameraMoveListener { overlay.frame() }
-            m.addOnCameraIdleListener { overlay.invalidate() }
+            m.addOnCameraMoveListener { if(navigation||!nativePinsReady)overlay.frame() }
+            m.addOnCameraIdleListener {
+                if(manualGesture){manualGesture=false;updateRenderBudget(android.os.SystemClock.uptimeMillis(),true)}
+                overlay.invalidate()
+            }
             m.addOnMapClickListener { p ->
                 if(drawing!=null){onZonePoint(GeoPoint(p.latitude,p.longitude));return@addOnMapClickListener true}
                 val pixel = m.projection.toScreenLocation(p)
@@ -202,7 +211,11 @@ internal class PlannerMap(
                 if(navigationRoutes.isNotEmpty())overlay.hitAlternative(pixel.x,pixel.y)?.let{idx->
                     onAlternative(idx);return@addOnMapClickListener true
                 }
-                val index = overlay.hit(pixel.x, pixel.y)
+                val nativeIndices=if(nativePinsReady)m.queryRenderedFeatures(pixel,"hent-native-stop-icons","hent-native-stop-names")
+                    .mapNotNull{it.getNumberProperty("idx")?.toInt()}.distinct()else emptyList()
+                // If many clients share a single position, tapping again cycles them.
+                val selectedIndex=nativeIndices.indexOfFirst{stopList.getOrNull(it)?.id==selected}
+                val index=if(nativeIndices.isNotEmpty())nativeIndices[(selectedIndex+1)%nativeIndices.size]else overlay.hit(pixel.x,pixel.y)
                 val stop = index?.let { stopList.getOrNull(it) }
                 if (stop != null) { onStop(stop.id); true }
                 else if (navigationRoutes.isNotEmpty()) {
@@ -255,6 +268,7 @@ internal class PlannerMap(
         val m = map ?: return
         val token = ++generation
         style = null
+        nativePinsReady=false;nativePinImages.clear();overlay.setNativeStops(false)
         _status.value = MapStatus.LOADING
         val builder=if(_satellite.value)Style.Builder().fromJson(orthophotoStyle())else Style.Builder().fromUri(STYLE_URL)
         m.setStyle(builder) { s ->
@@ -295,6 +309,12 @@ internal class PlannerMap(
                 s.addLayer(CircleLayer("hent-alpha-preview-dot", "hent-alpha-preview").withProperties(
                     circleRadius(10f), circleColor("#218556"), circleStrokeColor("#FFFFFF"), circleStrokeWidth(3f)))
                 style = s
+                nativePinsReady=runCatching{
+                    NativePinStyle.install(s)
+                    true
+                }.getOrElse{android.util.Log.w("HentMat","Native stop layer unavailable; retaining local overlay.",it);false}
+                overlay.setNativeStops(nativePinsReady)
+                drawNativeStops()
                 lastDrawnGps=null;lastDrawnPreview=null
                 drawPoints(true)
                 drawRoutes()
@@ -416,6 +436,35 @@ internal class PlannerMap(
             .put("lon", stop.longitude).put("name", stop.label).put("color", stop.mapColor)
             .put("priority", stop.priority).put("active", stop.id == selectedId).put("processed", stop.status != "pending"))
         overlay.setStops(data, labels)
+        drawNativeStops()
+    }
+    private fun drawNativeStops(){
+        if(!nativePinsReady)return
+        val s=style?:return
+        runCatching{
+            val offsets=NativePinLayout.offsets(stopList)
+            val features=JSONArray()
+            for((i,stop)in stopList.withIndex()){
+                val processed=stop.status!="pending"
+                if(processed&&!showProcessed)continue
+                val color=if(processed)"#8D969B"else stop.mapColor
+                val priority=if(processed)"auto"else stop.priority.takeIf{it=="first"||it=="last"}?:"auto"
+                val active=stop.id==selected&&!processed
+                val key="hent-pin-${color.removePrefix("#")}-$priority-$active"
+                if(nativePinImages.add(key))s.addImage(key,NativePinGlyph.bitmap(Color.parseColor(color),priority,active))
+                val offset=offsets[stop.id]?:NativePinOffset(0f,0f)
+                val name=if(navigation||labels=="numbers-only"||processed)""else stop.label.take(60)
+                features.put(geoFeature(stop.point,JSONObject().put("idx",i).put("icon",key).put("name",name)
+                    .put("offset",JSONArray().put(offset.x.toDouble()).put(offset.y.toDouble()))))
+            }
+            s.getLayerAs<SymbolLayer>("hent-native-stop-names")?.setMinZoom(if(labels=="names")15f else 16f)
+            s.getSourceAs<GeoJsonSource>("hent-native-stop-source")?.setGeoJson(collection(features))
+        }.onFailure{
+            nativePinsReady=false;overlay.setNativeStops(false)
+            s.getLayerAs<SymbolLayer>("hent-native-stop-icons")?.setProperties(visibility(Property.NONE))
+            s.getLayerAs<SymbolLayer>("hent-native-stop-names")?.setProperties(visibility(Property.NONE))
+            android.util.Log.w("HentMat","Native stop data unavailable; retaining local overlay.",it)
+        }
     }
     fun setPreview(point: GeoPoint?) { if (pending == point) return; pending = point; drawPoints() }
     fun setFix(value: GpsFix?, guidance: Guidance?) {
@@ -426,6 +475,7 @@ internal class PlannerMap(
         if(value==fix&&point==displayPoint&&bearing==displayBearing&&!changedMode)return
         fix=value;displayPoint=point;displayBearing=bearing;navigation=nav
         if(changedMode){
+            drawNativeStops()
             applyRouteWidths()
             if(!_satellite.value)style?.let{applyPalette(it)}
             if(!nav){stopMotion();map?.let{m->m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).padding(0.0,0.0,0.0,viewportBottom.toDouble()).build()))}}

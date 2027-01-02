@@ -76,6 +76,7 @@ internal fun RoutingAnimation(message:String,remaining:Int,canCancel:Boolean,can
                 Text("Optimisation en cours",fontSize=23.sp,fontWeight=FontWeight.Bold)
                 LinearProgressIndicator(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.inversePrimary)
                 Text("$remaining arrêts",style=MaterialTheme.typography.labelLarge)
+                if(message.isNotBlank())Text(message.replace("Optimisation en cours · ",""),style=MaterialTheme.typography.labelSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                 TextButton(onClick=cancel,enabled=canCancel,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.inverseOnSurface)){Text("Annuler")}
             }
         }

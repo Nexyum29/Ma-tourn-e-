@@ -30,9 +30,10 @@ internal object DrivingCamera {
             else->33L
         }
     }
-    fun renderFps(navigating:Boolean,speed:Float?,restricted:Boolean,severe:Boolean):Int=when{
+    fun renderFps(navigating:Boolean,speed:Float?,restricted:Boolean,severe:Boolean,manualGesture:Boolean=false):Int=when{
         severe->12
         restricted->20
+        manualGesture->45
         navigating&&speed!=null&&speed<.9f->15
         else->30
     }

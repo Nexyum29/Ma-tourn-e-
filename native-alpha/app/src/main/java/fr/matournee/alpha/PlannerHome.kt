@@ -308,6 +308,11 @@ internal fun HomeTourSheet(
                 plan.comparisonMinutes?.takeIf{it>=1}?.let{add(formatDuration(it*60))}
             }
             if(save.isNotEmpty())Text("Gain sur l’autre parcours : "+save.joinToString(" · "),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+            plan.optimizationMs?.let{ms->
+                val duration=String.format(java.util.Locale.FRANCE,"%.1f s",ms/1000.0)
+                val mode=if(plan.reusedPreparation)"préparation réutilisée"else "${plan.verificationBatches?:0} lot(s) à vérifier"
+                Text("Calcul : $duration · $mode",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if(plan.schedule.lateCount>0)Text("${plan.schedule.lateCount} contrainte(s) horaire(s) non respectée(s)",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.error)
         }
         if(remaining>0){

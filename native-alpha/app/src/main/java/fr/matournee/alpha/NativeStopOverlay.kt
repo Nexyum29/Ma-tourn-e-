@@ -52,6 +52,8 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var area = RectF()
     private var blocked = emptyList<RectF>()
     private var mode = "numbers-only"
+    private var nativeStops=false
+    fun setNativeStops(value:Boolean){if(nativeStops!=value){nativeStops=value;hits=emptyList();invalidate()}}
     private var dark=false
     fun setDark(value:Boolean){if(dark!=value){dark=value;invalidate()}}
     private var vehiclePosition:LatLng?=null
@@ -60,7 +62,7 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
     private var lastDraw=0L
     private var framePending=false
     private var frameIntervalMs=33L
-    fun setFrameInterval(value:Long){frameIntervalMs=value.coerceAtLeast(33L)}
+    fun setFrameInterval(value:Long){frameIntervalMs=value.coerceAtLeast(22L)}
     private val candidates = (0..14).flatMap { ring ->
         if(ring==0) listOf(PointF(0f,0f)) else (0..11).map { k ->
             val theta=k*Math.PI/6; PointF((cos(theta)*ring*5).roundToInt().toFloat()*dp,(sin(theta)*ring*5).roundToInt().toFloat()*dp)
@@ -147,7 +149,14 @@ internal class NativeStopOverlay(context: Context, private val nativeMap: () -> 
         // Keep the live navigation arrow unobscured, even at the next address.
         vehiclePosition?.let{val p=projection.toScreenLocation(it);if(p.x.isFinite()&&p.y.isFinite())occupied.add(rect(p.x,p.y,(if(z<14)34 else if(z<17)43 else 54)*dp,(if(z<14)34 else if(z<17)43 else 54)*dp))}
 
-        for(s in stops){
+        if(nativeStops){
+            // Native symbols are projected by MapLibre itself; only reserve
+            // nearby space for an alternative-route bubble if needed.
+            if(routeBadges.isNotEmpty())for(s in stops){
+                val p=projection.toScreenLocation(s.point)
+                if(p.x.isFinite()&&p.y.isFinite()&&viewport.contains(p.x,p.y))occupied.add(rect(p.x,p.y-12*dp,36*dp,38*dp))
+            }
+        }else for(s in stops){
             val p=projection.toScreenLocation(s.point)
             if(!p.x.isFinite()||!p.y.isFinite()||p.x<viewport.left-maxShift||p.x>viewport.right+maxShift||p.y<viewport.top-maxShift||p.y>viewport.bottom+maxShift)continue
             val box=rect(p.x,p.y+baseY,sz,h)
